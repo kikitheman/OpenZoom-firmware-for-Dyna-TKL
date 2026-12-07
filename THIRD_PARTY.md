@@ -11,16 +11,16 @@ OpenZoom is built on, and interoperates with, the following work. Full licence t
 | ChibiOS-Contrib AT32 port | HorrorTroll, Zhaqian, Maxjta, Artery Technology | Apache-2.0 | Adapted files, with notices kept in the files: `boards/GENERIC_AT32_F405XX/board.h` (copyright lines of Giovanni Di Sirio, HorrorTroll, Zhaqian and Maxjta) and `ld/zoom_dyna_AT32F405xC.ld` (copyright lines of Artery Technology, HorrorTroll, Zhaqian and Maxjta). `boards/GENERIC_AT32_F405XX/board.mk` is a small local override of QMK's board file and has no notice of its own |
 | zoom-sync | Ossian Mapes, https://github.com/ozboar/zoom-sync (branch `feat/zoom-tkl-dyna`) | MIT | Credit for the Zoom TKL Dyna screen work: Raw HID frame format and command list that this project interoperates with (`zd_screen_hid.c`, `docs/protocol-specs.md` Part B, PC app weather and time frames). No zoom-sync source file is included in this repository; the upstream licence line reads "Copyright (c) Ossian Mapes, 2024". Include the upstream MIT text in a release |
 | bleak | Henrik Blidh and contributors | MIT | PC app Bluetooth LE |
-| Pillow | Pillow contributors | MIT-CMU (HPND) | PC app image conversion |
+| Pillow | Secret Labs AB, Fredrik Lundh, Jeffrey A. Clark and contributors | MIT-CMU (HPND) | PC app image conversion |
 | darkdetect | Alberto Sottile | BSD-3-Clause | PC app dark-mode detection |
-| tkinterdnd2 | pmgagne and contributors | MIT | PC app drag and drop (optional) |
-| psutil | Giampaolo Rodola and contributors | BSD-3-Clause | PC app system monitor (network, sensors) |
+| tkinterdnd2 (bundles the tkdnd Tcl extension, see below) | Philippe Gagné and contributors | MIT | PC app drag and drop (optional) |
+| psutil | Jay Loden, Dave Daeschler, Giampaolo Rodola and contributors | BSD-3-Clause | PC app system monitor (network, sensors) |
 | pytest | pytest-dev | MIT | Tests (development only) |
 | PyInstaller | PyInstaller contributors | GPL-2.0-or-later with a bootloader exception | Build tool for the single-file Windows exe (not part of the source) |
 | LibreHardwareMonitor (LibreHardwareMonitorLib 0.9.6 and bundled HidSharp, DiskInfoToolkit, RAMSPDToolkit-NDD, BlackSharp.Core) | LibreHardwareMonitor contributors, https://github.com/LibreHardwareMonitor/LibreHardwareMonitor | MPL-2.0 | `LibreHardwareMonitorLib.dll` and its libraries are bundled unmodified in the PC app sensor helper (`pc-app/sensors_helper`) for CPU temperature and fan speed. Source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6. See `pc-app/sensors_helper/THIRD-PARTY-NOTICES.txt` |
 | System.Memory, System.Buffers, System.Numerics.Vectors, System.Runtime.CompilerServices.Unsafe | Microsoft | MIT | Dependencies of the sensor helper |
 | PawnIO driver | https://pawnio.eu | See its own licence | Used by LibreHardwareMonitor for CPU sensors. **Not included**; it is installed separately by the user |
-| Open-Meteo | https://open-meteo.com | See the service's terms (free, no key) | Weather and geocoding web service called by the PC app (only the city name goes to the geocoder) |
+| Open-Meteo | https://open-meteo.com | Data CC BY 4.0; free API for non-commercial use only (under 10,000 calls a day, no subscriptions or advertising in the app), checked 2026-12-07 on open-meteo.com/en/terms | Weather and geocoding web service called by the PC app. The app shows the attribution "Weather data by Open-Meteo.com" in Settings > About. A commercial build of this app would need their commercial plan |
 
 Meletrix Zoom TKL Dyna original firmware: proprietary, **not included and not distributed**. It is used only as a
 hardware reference through behaviour measured on the keyboard (pins, serial command behaviour, USB IDs). No vendor code or
@@ -35,3 +35,13 @@ C files that lack an SPDX header or notice: `zd_screen.h` and the `rules.mk` / `
   verified against each upstream).
 - Add the exact QMK commit used for the release build.
 - Project licence: GPL-3.0-or-later.
+
+## Notes for binary releases (PC app exe)
+The single-file exe bundles Python (PSF licence), Tcl/Tk (BSD-style), and the Python packages above. MIT, BSD and HPND
+licences require their copyright notice and licence text to travel with binary copies, so a release must ship the
+licence texts of the bundled packages. The licence files are in each installed package's `.dist-info/licenses`
+folder (checked 2026-12-07 for Pillow, darkdetect, psutil, tkinterdnd2, bleak and PyInstaller).
+tkdnd (Tcl extension bundled inside tkinterdnd2, https://github.com/petasis/tkdnd) uses its own `license.terms`
+(copyright Georgios Petasis, parts Kevin Walzer / WordTech Communications LLC): permission to use, copy, modify and
+distribute for any purpose provided the copyright notices are kept and the notice is included verbatim in
+distributions. Its text must be added to the release package (not yet done).
