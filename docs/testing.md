@@ -100,6 +100,7 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | K6 | Fn+Left Shift+R held 5 s: factory reset | Implemented | built only; clears the settings EEPROM, not Bluetooth bonds or screen data |
 | K7 | Fn+Caps sleeps at once (lights, screen; processor after the settle time) | Implemented | not re-tested after the fix |
 | K8 | Fn+RShift+Del | Not implemented | permanently unmapped (owner decision) |
+| K5a | Hold a key, switch mode (Fn+Z/X/C/V, Fn+Space, cable in or out): no key stays stuck or repeats on any host | Implemented | built only |
 | A1 | PC app: key rebinding (Keyboard tab) | Tested on hardware | owner 2026-12-07 |
 | A2 | PC app: weather icons 1 to 7 (3 cloud, 4 rain, 5 snow, 6 moon, 7 cloudy moon verified; 1 and 2 not individually verified) | Tested on hardware | owner 2026-12-07; icons 0 and 8 are not offered |
 | A3 | PC app: tray icon basics | Tested on hardware | tray menu clicks (Quit, Open), Start with Windows (HKCU Run, `--minimized`) not tested |
