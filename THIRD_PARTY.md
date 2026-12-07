@@ -29,18 +29,15 @@ binary is part of this repository.
 Python files in `pc-app/` do not carry per-file licence headers; the project licence (GPL-3.0-or-later, see `LICENSE`) applies.
 C files that lack an SPDX header or notice: `zd_screen.h` and the `rules.mk` / `board.mk` build files.
 
-## To do before a release
-- Add full licence texts (or a `licenses/` folder) for MIT, MIT-CMU, Apache-2.0, BSD-3-Clause, MPL-2.0 and GPL-2.0/3.0.
-- Python package licences were checked against the installed metadata on 2026-12-07; re-check them when versions change.
-- Add the exact QMK commit used for the release build.
-- Project licence: GPL-3.0-or-later.
+## Build inputs (v0.1.0-beta.2 firmware)
+The firmware is built in the QMK fork with Artery AT32 support, https://github.com/qmk-arterytek/qmk_firmware, at commit
+`12c465554b23b20440a55d2932abe67720e6f4fc` (2026-04-28, "Using board source from ChibiOS instead QMK"), with its submodules
+`lib/chibios` `6170ddf92d55be54c89b708d1882eea229edeb2c` and `lib/chibios-contrib` `5a9ad82b6ba4f649cdb800e8c2bbc9be2d3ce767`.
+Toolchain: arm-none-eabi-gcc 15.2.0 (QMK MSYS). OpenZoom's keyboard folder is copied into that tree by `tools/build_release.sh`.
 
-## Notes for binary releases (PC app exe)
-The single-file exe bundles Python (PSF licence), Tcl/Tk (BSD-style), and the Python packages above. MIT, BSD and HPND
-licences require their copyright notice and licence text to travel with binary copies, so a release must ship the
-licence texts of the bundled packages. The licence files are in each installed package's `.dist-info/licenses`
-folder (checked 2026-12-07 for Pillow, darkdetect, psutil, tkinterdnd2, bleak and PyInstaller).
-tkdnd (Tcl extension bundled inside tkinterdnd2, https://github.com/petasis/tkdnd) uses its own `license.terms`
-(copyright Georgios Petasis, parts Kevin Walzer / WordTech Communications LLC): permission to use, copy, modify and
-distribute for any purpose provided the copyright notices are kept and the notice is included verbatim in
-distributions. Its text is kept in `licenses/tkdnd-license.terms` (copied from the upstream repository, 2026-12-07) and must be included in any release that contains the PC app exe. No exe release exists yet; the firmware flasher zip does not contain tkdnd.
+## Licence texts
+All texts are in `licenses/` (index: `licenses/README.md`). The flasher zip ships the GPL-2.0 and LGPL-2.1 texts; a PC app exe
+release ships the whole folder.
+
+## To do before a release
+- Re-check the Python package licences when versions change (checked 2026-12-07 against the installed metadata).

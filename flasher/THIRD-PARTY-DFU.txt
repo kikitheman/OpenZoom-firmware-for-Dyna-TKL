@@ -10,6 +10,10 @@ libusb (libusb-1.0.dll) - LGPL-2.1-or-later
   Copyright the libusb contributors. Source code and licence: https://libusb.info/ (https://github.com/libusb/libusb)
   Unmodified.
 
+Licence texts: licenses\GPL-2.0.txt (dfu-util) and licenses\LGPL-2.1-libusb.txt (libusb), in this package.
+dfu-util source: https://sourceforge.net/p/dfu-util/dfu-util/ (this copy reports version 0.11-dev; the 0.11 release tarball is at
+https://dfu-util.sourceforge.net/releases/ ).
+
 The OpenZoom firmware image itself is built from the OpenZoom source (GPL-3.0-or-later, with QMK Firmware GPL-2.0-or-later
 and ChibiOS-based files under Apache-2.0); see THIRD_PARTY.md in the project repository. On request through the project's
 issue tracker we point to the exact source of the shipped versions.

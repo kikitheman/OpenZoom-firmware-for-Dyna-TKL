@@ -1,0 +1,19 @@
+# Licence texts
+
+OpenZoom itself is GPL-3.0-or-later (see `LICENSE` in the repository root). This folder holds the licence texts of the
+third-party components that are used or shipped with OpenZoom releases. What each component is and where it is used is
+listed in `THIRD_PARTY.md`.
+
+| File | For |
+|---|---|
+| `GPL-2.0.txt` | dfu-util (in the flasher zip); QMK Firmware (GPL-2.0-or-later) |
+| `LGPL-2.1-libusb.txt` | libusb (`libusb-1.0.dll` in the flasher zip) |
+| `Apache-2.0.txt` | ChibiOS and ChibiOS-Contrib AT32 files (notices are kept in the files) |
+| `MPL-2.0.txt` | LibreHardwareMonitor (sensor helper of the PC app) |
+| `tkdnd-license.terms` | tkdnd (Tcl extension inside tkinterdnd2) |
+| `zoom-sync-LICENSE.txt` | zoom-sync (credit for the screen frame format; no source included) |
+| `python-packages/` | Pillow, darkdetect, psutil, tkinterdnd2, bleak, PyInstaller, Python (PSF), Tcl and Tk: texts bundled in the PC app exe |
+
+Release rules:
+- The **flasher zip** contains `licenses/GPL-2.0.txt` and `licenses/LGPL-2.1-libusb.txt`, added by `tools/make_release_package.sh`.
+- A **PC app exe** release must ship this whole folder next to the exe.

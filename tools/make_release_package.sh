@@ -18,6 +18,8 @@ cp "$ROOT/flasher/Flash_OpenZoom.bat" "$ROOT/flasher/README.txt" "$ROOT/flasher/
 cp "$BIN" "$OUT/openzoom_tkl_dyna.bin.sha256" "$DFU" "$LIBUSB" "$STAGE/"
 cp "$ROOT/LICENSE" "$STAGE/LICENSE-OpenZoom-GPL-3.0.txt"
 cp "$ROOT/DISCLAIMER.md" "$STAGE/DISCLAIMER.txt"
+mkdir -p "$STAGE/licenses"
+cp "$ROOT/licenses/GPL-2.0.txt" "$ROOT/licenses/LGPL-2.1-libusb.txt" "$STAGE/licenses/"
 ( cd "$STAGE" && sha256sum -c openzoom_tkl_dyna.bin.sha256 )
 ( cd "$OUT" && powershell -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip' -Force" )
 ( cd "$OUT" && sha256sum "$NAME.zip" | tee "$NAME.zip.sha256" )
