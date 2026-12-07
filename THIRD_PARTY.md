@@ -44,4 +44,4 @@ folder (checked 2026-12-07 for Pillow, darkdetect, psutil, tkinterdnd2, bleak an
 tkdnd (Tcl extension bundled inside tkinterdnd2, https://github.com/petasis/tkdnd) uses its own `license.terms`
 (copyright Georgios Petasis, parts Kevin Walzer / WordTech Communications LLC): permission to use, copy, modify and
 distribute for any purpose provided the copyright notices are kept and the notice is included verbatim in
-distributions. Its text must be added to the release package (not yet done).
+distributions. Its text is kept in `licenses/tkdnd-license.terms` (copied from the upstream repository, 2026-12-07) and must be included in any release that contains the PC app exe. No exe release exists yet; the firmware flasher zip does not contain tkdnd.
