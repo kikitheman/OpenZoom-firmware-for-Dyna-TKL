@@ -4,6 +4,10 @@ QMK-based firmware for the Meletrix Zoom TKL Dyna (MCU Artery AT32F405, USB ID `
 screen, lighting and keymap. Goal: the features of the original firmware (USB, Bluetooth, 2.4 GHz with the original receiver,
 screen, RGB, battery sleep) with open code.
 
+> **No warranty. Provided as is.** This project comes without any warranty, express or implied, and you use it at your own risk.
+> If something goes wrong, follow the recovery procedure in [docs/flashing.md](docs/flashing.md) and flash the stock firmware
+> from the vendor (your own backup or the vendor's official download). Full text: [DISCLAIMER.md](DISCLAIMER.md).
+
 **Experimental and unofficial.** Not affiliated with or endorsed by Meletrix. Only this one keyboard is supported
 ([compatibility](docs/hardware-compatibility.md)).
 

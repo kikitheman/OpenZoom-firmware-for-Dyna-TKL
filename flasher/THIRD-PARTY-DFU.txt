@@ -1,0 +1,15 @@
+Third-party programs included in the flasher package
+====================================================
+
+dfu-util (dfu-util.exe) - GPL-2.0-or-later
+  Copyright 2005-2009 Weston Schmidt, Harald Welte and OpenMoko Inc.; 2010-2021 Tormod Volden and Stefan Schmidt
+  Source code and licence: https://dfu-util.sourceforge.net/ (https://sourceforge.net/p/dfu-util/dfu-util/)
+  This copy is the build shipped with the QMK MSYS distribution (https://msys.qmk.fm/), unmodified.
+
+libusb (libusb-1.0.dll) - LGPL-2.1-or-later
+  Copyright the libusb contributors. Source code and licence: https://libusb.info/ (https://github.com/libusb/libusb)
+  Unmodified.
+
+The OpenZoom firmware image itself is built from the OpenZoom source (GPL-3.0-or-later, with QMK Firmware GPL-2.0-or-later
+and ChibiOS-based files under Apache-2.0); see THIRD_PARTY.md in the project repository. On request through the project's
+issue tracker we point to the exact source of the shipped versions.

@@ -1,6 +1,6 @@
 # Flashing and recovery
 
-**Flashing can leave the keyboard unusable until you recover it. You do this at your own risk.** OpenZoom is not made or
+**Flashing can leave the keyboard unusable until you recover it. You do this at your own risk.** There is no warranty, see [DISCLAIMER](../DISCLAIMER.md). If something goes wrong, use the recovery steps below ("Keyboard seems dead" and "Go back to the original firmware") and flash the stock firmware from the vendor. OpenZoom is not made or
 supported by Meletrix. No stock (original) firmware is distributed here.
 
 Tested on the owner's keyboard (2026-12-07): OpenZoom flashed many times with `dfu-util` and read back identical; the backup of
@@ -15,6 +15,12 @@ flashed again and verified. VIA and Tool page settings reset to defaults after t
 - Never flash an image built for another MCU or board. This one is the AT32F405, USB ID `5542:C987`.
 - The ROM DFU bootloader (0x1FFFA400) is in ROM and cannot be overwritten. The application starts at 0x08000000, so a bad
   application can be replaced as long as you can enter DFU.
+
+## Easy way on Windows: the flasher
+Download `OpenZoom-TKL-Dyna-<version>-windows-flasher.zip` from the project's GitHub Releases, unzip it and double-click
+`Flash_OpenZoom.bat`. It checks the firmware checksum, waits for the keyboard in DFU mode, saves a backup of the current
+firmware into a `backups` folder and then flashes OpenZoom with `dfu-util`. Keep the backup file. The manual steps below do
+the same by hand.
 
 ## Enter DFU
 The keyboard then shows up as USB `2E3C:DF11` (Artery ROM DFU; WinUSB, no driver needed on Windows 11).
