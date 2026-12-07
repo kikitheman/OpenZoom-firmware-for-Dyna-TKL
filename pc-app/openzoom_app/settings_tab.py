@@ -112,7 +112,9 @@ class SettingsTab(ttk.Frame):
             row=1, column=0, columnspan=3, sticky="w")
         self.about = ttk.Label(ab, justify="left", foreground="gray", wraplength=300,
                                text="Open-source companion app for the Meletrix Zoom TKL Dyna.\nLicence: %s\n"
-                                    "No data leaves this PC except the weather lookup you start." % LICENSE)
+                                    "No data leaves this PC except the weather lookup you start.
+"
+                                    "Weather data by Open-Meteo.com (CC BY 4.0)." % LICENSE)
         self.about.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 8))
         ttk.Button(ab, text="Reset to defaults", command=self.reset).grid(row=3, column=0, columnspan=3, sticky="w")
         self.bind("<Configure>", lambda e: self._wrap())
