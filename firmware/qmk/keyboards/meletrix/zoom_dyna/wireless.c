@@ -156,11 +156,47 @@ static host_driver_t zw_driver = {
 
 // ---------------------------------------------------------------- output selection
 
+// Tell one output's host that nothing is pressed: keyboard, NKRO, consumer, system and mouse buttons.
+// clear_keyboard() only reaches the output that is active at that moment, and a wireless frame is lost when the link is
+// not up. So every mode change also calls this for the NEW output, and again when that output becomes usable
+// (wireless link up, USB configured), so no host is left with a key it thinks is still down.
+static void send_all_up(bool wireless) {
+    if (wireless) {
+        uint8_t kb[7] = {0};
+        uint8_t nk[1 + ZW_NKRO_BYTES] = {0};
+        uint8_t cons[6] = {0};
+        uint8_t sys = 0;
+        uint8_t mouse[7] = {0};
+        radio_send(ZW_FRAME_KEYBOARD, kb, sizeof(kb));
+        radio_send(ZW_FRAME_NKRO, nk, sizeof(nk));
+        radio_send(ZW_FRAME_CONSUMER, cons, sizeof(cons));
+        radio_send(ZW_FRAME_SYSTEM, &sys, 1);
+        radio_send(ZW_FRAME_MOUSE, mouse, sizeof(mouse));
+    } else if (usb_driver && USB_DRIVER.state == USB_ACTIVE) {
+        report_keyboard_t kb = {0};
+        report_nkro_t     nk = {0};
+        report_mouse_t    m  = {0};
+        report_extra_t    sys = {.report_id = REPORT_ID_SYSTEM, .usage = 0};
+        report_extra_t    con = {.report_id = REPORT_ID_CONSUMER, .usage = 0};
+        usb_driver->send_keyboard(&kb);
+        usb_driver->send_nkro(&nk);
+        usb_driver->send_extra(&sys);
+        usb_driver->send_extra(&con);
+        usb_driver->send_mouse(&m);
+    }
+}
+
+// Called on every connection mode change (mode keys, cable in or out) and when the new output comes up.
+static void clear_all_keys(void) {
+    clear_keyboard(); // releases on the output that is still active
+    memset(hi_keys, 0, sizeof(hi_keys));
+}
+
 static void set_output(bool wireless) {
     if (wireless == out_wireless) return;
-    clear_keyboard(); // release everything on the old output
+    clear_all_keys(); // release everything on the old output
     out_wireless = wireless;
-    memset(hi_keys, 0, sizeof(hi_keys));
+    send_all_up(wireless); // and tell the new one that nothing is pressed
     if (wireless) radio_wake();
     zw_status_changed_kb();
 }
@@ -190,7 +226,7 @@ static void settings_save(void) {
 static void request_channel(uint8_t ch, bool pair) {
     auto_wireless  = false; // any manual choice ends the automatic mode
     chose_wireless = true;
-    clear_keyboard();
+    clear_all_keys();
     switch_pending = true;
     switch_channel = ch;
     switch_pair    = pair;
@@ -216,7 +252,7 @@ static uint8_t key_channel(uint16_t keycode) {
 bool zw_process_record(uint16_t keycode, keyrecord_t *record) {
     if (keycode == ZW_USB) {
         if (record->event.pressed) {
-            clear_keyboard();
+            clear_all_keys();
             auto_wireless  = false;
             switch_pending = false;
             selected       = ZW_CH_USB;
@@ -288,7 +324,7 @@ static void power_task(void) {
         } else if (vbus && selected != ZW_CH_USB) {
             // Cable plugged in: always switch to USB.
             auto_wireless = false;
-            clear_keyboard();
+            clear_all_keys();
             switch_pending = false;
             selected       = ZW_CH_USB;
             settings_save();
@@ -383,6 +419,17 @@ void zw_task(void) {
 #endif
 
     if (zw_battery_deep_idle()) radio_sleep();
+
+    // The output just became usable (link up, USB configured): make sure its host sees all keys up.
+    {
+        static bool link_up_seen, usb_active_seen;
+        bool        up = out_wireless && radio_link() == ZW_LINK_UP;
+        if (up && !link_up_seen) send_all_up(true);
+        link_up_seen = up;
+        bool act = !out_wireless && USB_DRIVER.state == USB_ACTIVE;
+        if (act && !usb_active_seen) send_all_up(false);
+        usb_active_seen = act;
+    }
 
     // Right after boot, on cable: drop key state the host may still hold. Shifts held from
     // the DFU entry combo are the known case: the host sees them pressed but their release
