@@ -5,8 +5,7 @@
 //    Mode 0 FOLLOW leaves the LEDs to the main effect / per-key colours (as before). Modes 1..3 are drawn here.
 //  - Fn+Q / Fn+W held 5 s: Windows / Mac layout (Alt and GUI swapped, saved by QMK's keymap config).
 //  - Fn+Left Shift+R held 5 s: factory reset (clears the whole settings EEPROM, then restarts).
-//  - (Space+Z / Space+X while plugging in the cable, a sleep-time choice, was removed 2026-12-07: it made the keyboard
-//    repeat keys on plug-in. The EEPROM byte 'sleep minutes' stays reserved and unused.)
+//  - (Space+Z / Space+X while plugging in the cable, a sleep-time choice, was removed 2026-12-07 at the owner's request.)
 //  - NKRO: on by default (keyboard.json host.default.nkro); Fn+N (NK_TOGG) or Shift+Shift+N toggles it; the N key flashes
 //    green (on) or red (off) for 0.5 s when the setting changes.
 //

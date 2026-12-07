@@ -83,7 +83,7 @@ The bottom light settings are saved after about 2 s without typing.
 |---|---|---|
 | Fn+Caps | Sleep now | Battery only; any other key cancels or wakes. **[HW]** before a later fix; the fix is **[built]** |
 
-Removed 2026-12-07: the Space+Z / Space+X sleep-time choice while plugging in the cable. On the owner's keyboard the keys were held during plug-in and the keyboard then repeated a key. Deep sleep after 10 minutes is the only setting now.
+Removed 2026-12-07: the Space+Z / Space+X sleep-time choice while plugging in the cable. Removed at the owner's request after a hardware test (a key held during plug-in is repeated by the computer; that repeat also happens without this function). Deep sleep after 10 minutes is the only setting now.
 
 ## System and special keys
 
