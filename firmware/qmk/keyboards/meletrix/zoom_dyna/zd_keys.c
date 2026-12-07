@@ -5,7 +5,8 @@
 //    Mode 0 FOLLOW leaves the LEDs to the main effect / per-key colours (as before). Modes 1..3 are drawn here.
 //  - Fn+Q / Fn+W held 5 s: Windows / Mac layout (Alt and GUI swapped, saved by QMK's keymap config).
 //  - Fn+Left Shift+R held 5 s: factory reset (clears the whole settings EEPROM, then restarts).
-//  - Space+Z / Space+X held while the USB cable is plugged in: deep sleep after 10 / 60 min.
+//  - Space+Z / Space+X held while the USB cable is plugged in: deep sleep after 10 / 60 min. The Z key (10 min, green)
+//    or X key (60 min, blue) blinks twice to confirm.
 //  - NKRO: on by default (keyboard.json host.default.nkro); Fn+N (NK_TOGG) or Shift+Shift+N toggles it; the N key flashes
 //    green (on) or red (off) for 0.5 s when the setting changes.
 //
@@ -28,6 +29,7 @@
 #define LAYOUT_HOLD_MS 5000
 #define RESET_HOLD_MS 5000
 #define NKRO_FLASH_MS 500
+#define SLEEP_FLASH_MS 2000
 #define SAVE_IDLE_MS 2000
 
 typedef struct {
@@ -73,6 +75,9 @@ bool zd_is_mac(void) {
     return keymap_config.swap_lalt_lgui;
 }
 
+static uint32_t sleep_flash;     // start of the Space+Z / Space+X confirmation flash, 0 = none
+static uint8_t  sleep_flash_min; // 10 or 60
+
 uint32_t zd_sleep_ms(uint32_t base_ms) {
     load();
     return ug.sleep_min == 60 ? base_ms * 6 : base_ms;
@@ -86,6 +91,10 @@ void zd_keys_usb_plugged(void) {
     if (want && want != ug.sleep_min) {
         ug.sleep_min = want;
         dirty        = true;
+    }
+    if (want) { // confirmation, also when the value was already set: the Z (10 min) or X (60 min) key lights up
+        sleep_flash     = timer_read32() | 1;
+        sleep_flash_min = want;
     }
 }
 
@@ -221,6 +230,7 @@ void zd_keys_task(void) {
         nkro_flash = timer_read32() | 1;
     }
     if (nkro_flash && timer_elapsed32(nkro_flash) >= NKRO_FLASH_MS) nkro_flash = 0;
+    if (sleep_flash && timer_elapsed32(sleep_flash) >= SLEEP_FLASH_MS) sleep_flash = 0;
     if (layout_key && !layout_done && timer_elapsed32(layout_t) >= LAYOUT_HOLD_MS) {
         layout_done = true;
         set_layout(layout_key == ZD_MAC);
@@ -253,6 +263,13 @@ void zd_keys_indicators(uint8_t led_min, uint8_t led_max) {
         if (led != NO_LED && led >= led_min && led < led_max) {
             if (keymap_config.nkro) rgb_matrix_set_color(led, 0, RGB_MATRIX_MAXIMUM_BRIGHTNESS, 0);
             else rgb_matrix_set_color(led, RGB_MATRIX_MAXIMUM_BRIGHTNESS, 0, 0);
+        }
+    }
+    if (sleep_flash) { // Space+Z = 10 min (green), Space+X = 60 min (blue); blinks twice
+        uint8_t led = g_led_config.matrix_co[4][sleep_flash_min == 60 ? 3 : 2];
+        if (led != NO_LED && led >= led_min && led < led_max && (timer_elapsed32(sleep_flash) / 250) % 2 == 0) {
+            if (sleep_flash_min == 60) rgb_matrix_set_color(led, 0, 0, RGB_MATRIX_MAXIMUM_BRIGHTNESS);
+            else rgb_matrix_set_color(led, 0, RGB_MATRIX_MAXIMUM_BRIGHTNESS, 0);
         }
     }
     if (reset_held) { // warning while the factory reset combo is held: R key flashes red

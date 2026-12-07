@@ -82,12 +82,11 @@ The bottom light settings are saved after about 2 s without typing.
 | Keys | Action | Notes |
 |---|---|---|
 | Fn+Caps | Sleep now | Battery only; any other key cancels or wakes. **[HW]** before a later fix; the fix is **[built]** |
-| Plug in USB while holding Space (the first of the three switches, matrix cell 5,3) + Z | Deep sleep after 10 min (default) | Chosen when USB power appears, saved. **[built]** |
-| Plug in USB while holding the same Space switch + X | Deep sleep after 60 min | Scales the screen-off and deep-sleep times by 6; lights still go off after 1 min and the Bluetooth screen blank stays at 3 min. **[built]** |
+| Plug in USB while holding Space (any of the three switches) + Z | Deep sleep after 10 min (default) | Hold Space and Z, then plug in the cable. Chosen when USB power appears, saved. The Z key blinks green twice to confirm (also when 10 min was already set, the default). **[built]** |
+| Plug in USB while holding Space (any of the three switches) + X | Deep sleep after 60 min | Hold Space and X, then plug in the cable; the X key blinks blue twice. Scales the screen-off and deep-sleep times by 6; lights still go off after 1 min and the Bluetooth screen blank stays at 3 min. **[built]** |
 
-Note: the code reads the Space switches at matrix cells (5,3), (5,4) and (5,5), but the board only has cells (5,3), (5,6) and
-(5,7). So only the first Space switch is detected by this combination. This is a known bug to fix; until then hold that
-switch.
+Fixed in the 2026-12-07 build: the code now reads all three Space switches, matrix cells (5,3), (5,6) and (5,7). Still untested
+on hardware.
 
 ## System and special keys
 
