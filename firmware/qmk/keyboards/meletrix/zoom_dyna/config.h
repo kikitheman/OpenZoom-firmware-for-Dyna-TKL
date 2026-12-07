@@ -5,8 +5,8 @@
 // PC14 radio reset, PA0 charger status, PA9 USB power. SPI1/SPI2 untouched.
 
 // Settings live in internal flash: 2 KB sectors 120-123, 0x0803C000-0x0803DFFF.
-// Must stay above the linker script's code limit (ld/). The last sectors
-// (124-127) may hold data of the original firmware and are not touched.
+// Must stay above the linker script's code limit (ld/). Erased in the stock
+// backup; the stock data in sectors 125-127 is not touched.
 #define WEAR_LEVELING_EFL_FLASH_SIZE (256 * 1024)
 #define WEAR_LEVELING_EFL_FIRST_SECTOR 120
 #define WEAR_LEVELING_BACKING_SIZE 8192
@@ -23,7 +23,7 @@
 #define UART_RX_PAL_MODE 10
 
 // RGB: 100 WS2812-type LEDs on PB8 = TMR10_CH1 (AF3), DMA on timer overflow.
-// Pin, timer, DMA stream and bit timing: 800 kHz WS2812 on PB8 (TMR10 + DMA), tested on hardware.
+// Pin, timer, DMA stream and bit timing match the stock V4.0.0 firmware.
 #define WS2812_PWM_DRIVER PWMD10
 #define WS2812_PWM_CHANNEL 1
 #define WS2812_PWM_PAL_MODE 3
@@ -48,7 +48,7 @@
 #endif
 // Radio deep sleep on idle: 1.3 s lag on the first key. 0 (kept, owner 2026-12-07) = stay connected and let the module idle itself: instant wake.
 #define ZW_RADIO_DEEPSLEEP 0
-#define ZW_IDLE_TIMES "600" // seconds, as the original firmware; the 60 s test worked (instant wake, owner 2026-12-07)
+#define ZW_IDLE_TIMES "600" // seconds, as stock; the 60 s test worked (instant wake, owner 2026-12-07)
 #ifndef ZW_SLEEP_MS
 #    define ZW_SLEEP_MS (10UL * 60UL * 1000UL)
 #endif
@@ -57,7 +57,7 @@
 #    define ZW_DEEP_MS (10UL * 60UL * 1000UL)
 #endif
 // On battery the lights go off after this much idle time. The screen stays on until the deep sleep above
-// (a dark screen needs a keep-alive flicker, see docs/investigation-screen-off.md).
+// (a dark screen needs a keep-alive flicker, see docs/investigation-sleep-reset.md).
 #define ZW_LIGHTS_MS (1UL * 60UL * 1000UL)
 
 // Web configurator Tool page settings (zd_tune.c), stored in the VIA custom area.
@@ -92,9 +92,54 @@ extern unsigned char zd_shifts_held(void);
 #ifndef ZD_IDLE_FAST_MS
 #    define ZD_IDLE_FAST_MS 10000
 #endif
+// Length of that sleep per pass, in microseconds (ChibiOS runs tickless at 100 kHz, so 250 us is real). The first key after
+// the idle time waits for the end of the current sleep: 1000 us = about 0.5 ms on average, 250 us = about 0.13 ms.
+// Shorter sleeps keep the processor awake a larger share of the time (battery). On 2.4 GHz the radio latency matters
+// most (owner priority), on Bluetooth the connection interval (7.5 ms and up) hides it, so Bluetooth keeps 1 ms. 0 = no sleep.
+#ifndef ZD_IDLE_SLEEP_US
+#    define ZD_IDLE_SLEEP_US 1000
+#endif
+#ifndef ZD_IDLE_SLEEP_24G_US
+#    define ZD_IDLE_SLEEP_24G_US 250
+#endif
+
+// Bluetooth-only battery savings (docs/bluetooth-battery.md). Active only on battery with a Bluetooth host selected
+// (zw_bt_on_battery); wired USB and 2.4 GHz never see them. All stages start from "no key or knob input for N ms" and
+// end at the first input, so typing is not slowed. 0 turns a stage off.
+// Stage 1: processor sleeps ZD_IDLE_SLEEP_US between scans after this idle time (2.4 GHz and cable keep ZD_IDLE_FAST_MS).
+#ifndef ZD_BT_IDLE_FAST_MS
+#    define ZD_BT_IDLE_FAST_MS 3000
+#endif
+// Stage 2: after this idle time the sleep per pass grows to ZD_BT_IDLE_SLOW_US (first key waits up to that long, well
+// inside one Bluetooth connection interval).
+#ifndef ZD_BT_IDLE_SLOW_MS
+#    define ZD_BT_IDLE_SLOW_MS 30000
+#endif
+#ifndef ZD_BT_IDLE_SLOW_US
+#    define ZD_BT_IDLE_SLOW_US 3000
+#endif
+// Lights dim to ZD_BT_DIM_PERCENT after this idle time, before they go off at ZW_LIGHTS_MS.
+#ifndef ZD_BT_DIM_MS
+#    define ZD_BT_DIM_MS 20000
+#endif
+#ifndef ZD_BT_DIM_PERCENT
+#    define ZD_BT_DIM_PERCENT 25
+#endif
+// Screen off (same path as the 10 min blank, lights already off) after this idle time instead of ZW_SLEEP_MS.
+// Processor and radio deep sleep still wait for ZW_DEEP_MS. 0 = same as ZW_SLEEP_MS.
+#ifndef ZW_BT_SCREEN_MS
+#    define ZW_BT_SCREEN_MS (3UL * 60UL * 1000UL)
+#endif
 
 // Debug logs (radio AT log, screen link log, PC sampler for ZD_WDT builds; zd_trace.h). 1 = built, as before.
 // A release build sets 0 with "make ... ZD_RELEASE=yes" (rules.mk). The reset log (winhid.py trace) stays in both.
 #ifndef ZD_DIAG
 #    define ZD_DIAG 1
 #endif
+
+// Wear-levelled EEPROM (4096 bytes), top down: weather 16 bytes (zd_screen_keep.c, 4080..4095), per-LED colours
+// 304 bytes (zd_perkey.c, 3776..4079), then the VIA macro buffer ends at 3775. Macro space shrank by 304 bytes.
+#define ZD_PERKEY_EEPROM_ADDR 3776 // = 4096 - 16 - 304
+// 16 bytes below that: bottom light and sleep-time settings (zd_keys.c); the VIA macro buffer now ends at 3759.
+#define ZD_SETTINGS_EEPROM_ADDR 3760 // = 3776 - 16
+#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3759 // literal: QMK data parser cannot evaluate expressions

@@ -39,6 +39,22 @@ typedef struct {
     uint16_t wake_link_ms; // time from the key press that woke the radio to the link coming up (0xFFFF = 65 s or more)
 } zd_trace_run_t;
 
+// Longest time (us, since power-up, DWT cycle counter) one call of each task took. Shows which task can stall the main
+// loop: read with "winhid.py trace" next to loop_max_us (longest whole pass in the last second). 0 = never ran / counter off.
+enum {
+    ZD_STALL_FLUSH,  // RGB frame conversion (ws2812_flush wrapper, zd_rgb_flush.c); a skipped frame counts too
+    ZD_STALL_ZW,     // zw_task (connection management, power pins, radio)
+    ZD_STALL_RADIO,  // radio_task (inside zw_task)
+    ZD_STALL_SCREEN, // zd_screen_task (screen link, status block, weather/time resend)
+    ZD_STALL_SLEEP,  // sleep_task (lights, screen blank)
+    ZD_STALL_EEPROM, // flash writes for weather and per-key colours (inside zd_screen_task / the raw HID handler)
+    ZD_STALL_HK,     // whole housekeeping_task_kb body
+    ZD_STALL_N = 8,
+};
+typedef struct {
+    uint16_t max_us[ZD_STALL_N];
+} zd_stall_t;
+
 typedef struct {
     uint32_t       magic;
     uint8_t        boots;
@@ -53,8 +69,10 @@ typedef struct {
     uint8_t        off_skip_usb;   // blank wanted the screen off but USB power was seen
     uint8_t        off_skip_state; // blank wanted the screen off but the driver thought it was already off
     uint8_t        blank_ctx;      // state at the last blank: b0 VBUS, b1 charging, b2 wireless out, b3 USB suspended, b4 USB active, b5 Fn+Caps pending, b6 screen on
-    uint8_t        blank_ctx_pad;
+    uint8_t        scan_rejects; // matrix columns whose changed reading was a glitch (second reading = previous scan), saturating
+    uint16_t       loop_max_us;  // longest main-loop pass (us, DWT cycle counter) in the last full second, 0 = counter not running
     zd_trace_run_t run[ZD_TRACE_RUNS]; // run[0] = current run
+    zd_stall_t     stall;              // appended after run[]: the offsets above did not move
 } zd_trace_t;
 
 extern zd_trace_t zd_trace;
@@ -63,6 +81,8 @@ void              zd_trace_task(uint8_t state);
 void              zd_trace_mark(uint8_t mark);
 void              zd_trace_screen(uint16_t tx, uint16_t rx);
 void              zd_trace_stage(uint8_t stage);
+uint32_t          zd_cyc(void);                          // DWT cycle counter (0 until it is switched on)
+void              zd_stall_since(uint8_t id, uint32_t t0); // keep the longest (now - t0) in us for task id
 
 // ZD_DIAG (config.h): 1 = the debug logs below are built (default build). 0 = release build
 // (make ... ZD_RELEASE=yes): screen link log, radio AT log and PC sampler are left out, their

@@ -2,9 +2,11 @@
 // Clean-room driver for the screen module link. Written from docs/protocol-specs.md Part B and
 // docs/lcd.md (frame format, commands, boot and wake timing, status block layout, pin sets),
 // the host-side zoom-sync project (MIT, Ossian Mapes and contributors) for the Raw-HID side,
-// and public ChibiOS / AT32 register documentation. Written independently; no vendor code.
+// and public ChibiOS / AT32 register documentation. Independently written, no vendor code.
+// See docs/lcd.md for the verification status.
 
 #include "zd_screen_clean.h"
+#include "zd_screen_keep.h"
 
 #include <hal.h>
 #include <string.h>
@@ -20,7 +22,7 @@
 
 // Select pins PA4 / PA11 / PC15 (role unknown, protocol-specs B.2). Bit 0 = PA4, bit 1 = PA11, bit 2 = PC15.
 #define SCR_PINS_USB 0x7
-// Level set used on battery. 0x7 = all high, the same as on USB power (investigation-sleep-reset.md,
+// Level set used on battery. 0x7 = all high, as the original firmware keeps them (investigation-sleep-reset.md,
 // "SOLVED": the pin levels were not the cause of the screen-off hang). 0x4 = PC15 only, the older workaround.
 #ifndef ZD_CLEAN_BATTERY_PINS
 #    define ZD_CLEAN_BATTERY_PINS 0x7
@@ -471,4 +473,5 @@ void zd_screen_task(void) {
     poll_task();
     unplug_wake_task();
     status_task();
+    zd_keep_task();
 }

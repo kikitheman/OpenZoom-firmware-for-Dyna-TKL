@@ -3,15 +3,44 @@
 sv-ttk looked nicer but its image-based widgets cost 60-170 ms per widget per resize step, which made
 the window resize very laggy (measured, see README). 'clam' with plain colours resizes at ~20 ms/step.
 """
+import os
 from tkinter import ttk
 
-DARK = dict(bg="#1c1c1c", panel="#262626", field="#2b2b2b", border="#444444", btn="#333333", btn_hi="#3f3f3f",
-            btn_dn="#2a2a2a", fg="#f2f2f2", dim="#9a9a9a", accent="#4cc2ff", accent_hi="#7ad3ff", accent_fg="#001018",
-            accent_off="#2c4a5a", trough="#3a3a3a", tab="#242424", tab_sel="#333333")
-LIGHT = dict(bg="#f3f3f3", panel="#ffffff", field="#ffffff", border="#c4c4c4", btn="#e6e6e6", btn_hi="#dcdcdc",
-             btn_dn="#cfcfcf", fg="#1b1b1b", dim="#6a6a6a", accent="#0a74c9", accent_hi="#2b8ee0", accent_fg="#ffffff",
-             accent_off="#9ec4e6", trough="#c9c9c9", tab="#e9e9e9", tab_sel="#ffffff")
+DARK = dict(bg="#0d0f13", panel="#151921", field="#0f1218", border="#262c38", btn="#1f2530", btn_hi="#2a3240",
+            btn_dn="#181d26", fg="#eceff4", dim="#8a93a3", accent="#2dd4bf", accent_hi="#5eead4", accent_fg="#04201c",
+            accent_off="#1f4a47", trough="#232a36", tab="#151921", tab_sel="#1f2530", side="#10131a", nav_sel="#1b2230")
+LIGHT = dict(bg="#eef0f4", panel="#ffffff", field="#f6f7f9", border="#d3d7df", btn="#e4e7ed", btn_hi="#d8dce5",
+             btn_dn="#cdd2dc", fg="#171a21", dim="#667085", accent="#0d9488", accent_hi="#14b8a6", accent_fg="#ffffff",
+             accent_off="#a7d8d3", trough="#d3d7df", tab="#ffffff", tab_sel="#e4e7ed", side="#e3e6ec", nav_sel="#ffffff")
 _current = "dark"
+_fs, _scale = 13, 100
+
+
+def ui_family(bold=False):
+    if os.name == "nt":
+        return "Segoe UI Semibold" if bold else "Segoe UI"
+    return "DejaVu Sans Bold" if bold else "DejaVu Sans"  # shipped with practically every Linux desktop
+
+
+def mono_family():
+    return "Consolas" if os.name == "nt" else "DejaVu Sans Mono"
+
+
+def font(px, bold=False, family=None):
+    """Tk font tuple in pixels, scaled by the user's font size (base 13) and UI scale settings."""
+    n = -max(8, int(round(px * _fs / 13.0 * _scale / 100.0)))
+    return (family or ui_family(bold), n)
+
+
+def resolve_mode(pref):
+    """'dark' / 'light' / 'system' -> 'dark' or 'light'."""
+    if pref in ("dark", "light"):
+        return pref
+    try:
+        import darkdetect
+        return "light" if (darkdetect.theme() or "Dark").lower() == "light" else "dark"
+    except Exception:
+        return "dark"
 
 
 def get_theme():
@@ -22,13 +51,28 @@ def colors():
     return LIGHT if _current == "light" else DARK
 
 
-def apply(root, mode="dark"):
-    global _current
+_CARD_MAP = {"TLabel": "Card.TLabel", "TFrame": "CardIn.TFrame", "TCheckbutton": "Card.TCheckbutton",
+             "TRadiobutton": "Card.TRadiobutton", "TScale": "Card.Horizontal.TScale"}
+
+
+def skin_cards(widget, in_card=False):
+    """Widgets inside a card use the card's background (ttk children do not inherit it): restyle them."""
+    cls = widget.winfo_class()
+    is_card = cls == "TFrame" and str(widget.cget("style")) == "Card.TFrame"
+    if in_card and not is_card and cls in _CARD_MAP and not str(widget.cget("style")):
+        widget.configure(style=_CARD_MAP[cls])
+    for ch in widget.winfo_children():
+        skin_cards(ch, in_card or is_card)
+
+
+def apply(root, mode="dark", font_size=13, scale=100):
+    global _current, _fs, _scale
+    _fs, _scale = int(font_size), int(scale)
     _current = "light" if mode == "light" else "dark"
     c = colors()
     st = ttk.Style(root)
     st.theme_use("clam")
-    F = ("Segoe UI", -13)  # pixel sizes: stay legible and proportional at any Windows scaling
+    F = font(13)  # pixel sizes: stay legible and proportional at any Windows scaling
     root.configure(bg=c["bg"])
     root.option_add("*Font", F)
     for cls in ("Listbox", "Text"):
@@ -46,7 +90,27 @@ def apply(root, mode="dark"):
                  lightcolor=c["border"], darkcolor=c["border"], troughcolor=c["trough"], focuscolor=c["bg"],
                  font=F, insertcolor=c["fg"], selectbackground=c["accent"], selectforeground=c["accent_fg"])
     st.configure("TFrame", background=c["bg"])
-    st.configure("Card.TFrame", background=c["bg"], relief="solid", borderwidth=1, bordercolor=c["border"])
+    st.configure("Card.TFrame", background=c["panel"], relief="solid", borderwidth=1, bordercolor=c["border"])
+    st.configure("CardIn.TFrame", background=c["panel"])
+    st.configure("Side.TFrame", background=c["side"])
+    st.configure("Side.TLabel", background=c["side"], foreground=c["fg"])
+    st.configure("Brand.TLabel", background=c["side"], foreground=c["fg"], font=font(20, True))
+    st.configure("Tag.TLabel", background=c["side"], foreground=c["dim"], font=font(11))
+    st.configure("Title.TLabel", background=c["bg"], foreground=c["fg"], font=font(24, True))
+    st.configure("Sub.TLabel", background=c["bg"], foreground=c["dim"], font=font(12))
+    st.configure("Card.TLabel", background=c["panel"], foreground=c["fg"])
+    st.configure("Card.TCheckbutton", background=c["panel"], foreground=c["fg"])
+    st.configure("Card.TRadiobutton", background=c["panel"], foreground=c["fg"])
+    st.configure("Card.Horizontal.TScale", background=c["accent"], troughcolor=c["trough"], bordercolor=c["trough"],
+                 lightcolor=c["accent"], darkcolor=c["accent"], sliderlength=18, sliderrelief="flat", troughrelief="flat", borderwidth=0)
+    st.layout("Hidden.TNotebook.Tab", [])
+    st.configure("Hidden.TNotebook", background=c["bg"], borderwidth=0, tabmargins=0)
+    st.layout("Nav.TRadiobutton", [("Radiobutton.border", {"sticky": "nswe", "children": [
+        ("Radiobutton.padding", {"sticky": "nswe", "children": [("Radiobutton.label", {"sticky": "w"})]})]})])
+    st.configure("Nav.TRadiobutton", background=c["side"], foreground=c["dim"], padding=(18, 11), anchor="w",
+                 relief="flat", borderwidth=0, font=font(14, True), bordercolor=c["side"], lightcolor=c["side"], darkcolor=c["side"])
+    st.map("Nav.TRadiobutton", background=[("selected", c["nav_sel"]), ("active", c["btn"])],
+           foreground=[("selected", c["accent"]), ("active", c["fg"])])
     st.configure("TLabel", background=c["bg"], foreground=c["fg"])
     st.configure("TLabelframe", background=c["bg"], bordercolor=c["border"])
     st.configure("TLabelframe.Label", background=c["bg"], foreground=c["fg"])
@@ -55,7 +119,7 @@ def apply(root, mode="dark"):
     st.map("TButton", background=[("disabled", c["bg"]), ("pressed", c["btn_dn"]), ("active", c["btn_hi"])],
            foreground=[("disabled", c["dim"])], bordercolor=[("disabled", c["trough"])])
     st.configure("Accent.TButton", background=c["accent"], foreground=c["accent_fg"], lightcolor=c["accent"],
-                 darkcolor=c["accent"], bordercolor=c["accent"], font=("Segoe UI Semibold", -14))
+                 darkcolor=c["accent"], bordercolor=c["accent"], font=font(14, True))
     st.map("Accent.TButton", background=[("disabled", c["accent_off"]), ("pressed", c["accent"]), ("active", c["accent_hi"])],
            foreground=[("disabled", c["dim"])], bordercolor=[("disabled", c["accent_off"])])
     for w in ("TEntry", "TCombobox", "TSpinbox"):
@@ -68,7 +132,7 @@ def apply(root, mode="dark"):
     st.map("TEntry", fieldbackground=[("disabled", c["bg"])], foreground=[("disabled", c["dim"])])
     st.configure("TNotebook", background=c["bg"], borderwidth=0, tabmargins=(0, 4, 0, 0))
     st.configure("TNotebook.Tab", background=c["tab"], foreground=c["dim"], padding=(18, 8), borderwidth=0,
-                 font=("Segoe UI Semibold", -13))
+                 font=font(13, True))
     st.map("TNotebook.Tab", background=[("selected", c["tab_sel"])], foreground=[("selected", c["fg"])])
     st.configure("Horizontal.TScale", background=c["accent"], troughcolor=c["trough"], bordercolor=c["trough"],
                  lightcolor=c["accent"], darkcolor=c["accent"], sliderlength=18, sliderrelief="flat", troughrelief="flat", borderwidth=0)

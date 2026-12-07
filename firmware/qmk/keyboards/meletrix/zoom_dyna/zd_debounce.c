@@ -8,7 +8,10 @@
 #include "timer.h"
 #include "zd_tune.h"
 
-static uint8_t      debounce_mode = ZD_DEBOUNCE_DEFER;
+// Default eager (docs/latency.md): a press or release is reported on the first scan that sees it, then that
+// key ignores further changes for debounce_ms. Deferred mode (report only after the change held for debounce_ms)
+// adds debounce_ms to every press and release.
+static uint8_t      debounce_mode = ZD_DEBOUNCE_EAGER;
 static uint8_t      debounce_ms   = 5;
 static uint8_t      counters[MATRIX_ROWS][MATRIX_COLS];
 static fast_timer_t last_time;

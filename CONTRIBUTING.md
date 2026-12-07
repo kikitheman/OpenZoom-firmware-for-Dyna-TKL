@@ -23,9 +23,11 @@ commit in that file). Copy `firmware/qmk/keyboards/meletrix` into its `keyboards
 - Ask before anything that could brick the keyboard (flashing, option bytes, `AT+OTA`, `AT+FTYRESET`). Establish recovery first ([docs/flashing.md](docs/flashing.md)).
 
 ## Clean-room rule
-- **Never paste vendor code** (stock firmware, disassembly or decompiler output, phone-app code) into the project, issues or pull requests.
-  Write from [docs/protocol-specs.md](docs/protocol-specs.md), public documentation and behaviour you observed on the wire or on hardware.
-- Never commit the stock firmware image, flash dumps or disassembly.
+- **Never paste vendor code** (original firmware, disassembly or other reverse-engineered output, phone-app, PC-software or web-page code) into
+  the project, issues or pull requests, and do not paraphrase it line by line. Write from [docs/protocol-specs.md](docs/protocol-specs.md),
+  public documentation and behaviour you observed on the wire or on hardware.
+- Never commit the original firmware image, flash dumps, disassembly or other reverse-engineered output.
+- Describe facts as facts about the hardware or protocol (a pin, a frame format, a timing you measured), not as quotes from vendor code.
 - Credit sources (zoom-sync is MIT).
 
 ## Reporting issues
@@ -35,4 +37,4 @@ Include: firmware commit, connection mode, what you did, what happened. Attach o
     python tools/winhid.py screen   # screen link counters
     python tools/winhid.py flog     # screen link events while the screen was off
 
-Say whether you were on USB or battery. Do not attach the stock firmware.
+Say whether you were on USB or battery. Do not attach the original firmware.

@@ -8,14 +8,15 @@ import tkinter as tk
 
 from . import kbd_layout as L
 from . import via as V
+from . import theme
 
 PHOTO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "keyboard_photo.png")
 
 PAL = {
-    "dark": dict(bg="#1c1c1c", case="#9aa1ab", case_hi="#c9ced6", plate="#2a2d33", cap="#d9dde3", cap_top="#eef0f4",
+    "dark": dict(bg="#0d0f13", case="#9aa1ab", case_hi="#c9ced6", plate="#2a2d33", cap="#d9dde3", cap_top="#eef0f4",
                  cap_side="#aab0ba", shadow="#15171a", text="#20242b", accent="#4cc2ff", mod="#ffb454",
                  fn="#e3d3f5", knob="#3a3f47"),
-    "light": dict(bg="#f3f3f3", case="#aab0b9", case_hi="#d7dbe1", plate="#3b3f46", cap="#e4e7ec", cap_top="#f7f8fa",
+    "light": dict(bg="#eef0f4", case="#aab0b9", case_hi="#d7dbe1", plate="#3b3f46", cap="#e4e7ec", cap_top="#f7f8fa",
                   cap_side="#b6bcc6", shadow="#8b9099", text="#20242b", accent="#0a74c9", mod="#d97706",
                   fn="#e7dcf5", knob="#555b64"),
 }
@@ -133,17 +134,17 @@ class KeyboardView(tk.Canvas):
             # screen module next to the knob (approximate position)
             sx = ox + 19.2 * unit
             self.create_rectangle(sx, oy + 0.1 * unit, sx + 2.4 * unit, oy + 1.5 * unit, fill="#050607", outline="#454b55", width=2)
-            self.create_text(sx + 1.2 * unit, oy + 0.8 * unit, text="screen", fill="#58606c", font=("Segoe UI", -max(7, int(unit * 0.28))))
+            self.create_text(sx + 1.2 * unit, oy + 0.8 * unit, text="screen", fill="#58606c", font=(theme.ui_family(), -max(7, int(unit * 0.28))))
         fs = -max(7, int(unit * 0.30))  # canvas fonts in pixels so legends scale with the key size
         for k, a, b, c, d in self._rects:
             names = [V.keycode_name(self.get_code(cell)) for cell in k.cells[:1]]
             txt = names[0]
             sel = self.selected is k
             if k.kind == "knob":
-                self.create_text((a + c) / 2, d + unit * 0.3, text="knob press", fill="#9aa1ab", font=("Segoe UI", -max(6, int(unit * 0.24))))
+                self.create_text((a + c) / 2, d + unit * 0.3, text="knob press", fill="#9aa1ab", font=(theme.ui_family(), -max(6, int(unit * 0.24))))
                 self.create_oval(a, b, c, d, fill=p["knob"], outline=p["accent"] if sel else "#7b828d", width=3 if sel else 1)
                 self.create_oval(a + unit * .3, b + unit * .3, c - unit * .3, d - unit * .3, fill="#4a5059", outline="")
-                self.create_text((a + c) / 2, (b + d) / 2, text=txt, fill="#e8eaee", font=("Segoe UI", fs))
+                self.create_text((a + c) / 2, (b + d) / 2, text=txt, fill="#e8eaee", font=(theme.ui_family(), fs))
                 continue
             if photo is None:
                 self.create_rectangle(a, b + 2, c, d + 2, fill=p["shadow"], outline="")
@@ -156,11 +157,11 @@ class KeyboardView(tk.Canvas):
                 self.create_rectangle(a, b, c, d, outline="#ffffff", width=1)
             if k.kind == "enc":
                 self.create_text((a + c) / 2, d + unit * 0.22, text="knob left" if k.cells[0][1] == 0 else "knob right",
-                                 fill="#9aa1ab", font=("Segoe UI", -max(6, int(unit * 0.24))))
+                                 fill="#9aa1ab", font=(theme.ui_family(), -max(6, int(unit * 0.24))))
             if sel:
                 self.create_rectangle(a - 2, b - 2, c + 2, d + 2, outline=p["accent"], width=4)
             self.create_text((a + c) / 2, (b + d) / 2 - 1, text=txt[:10], fill=p["text"] if photo is None else "#ffffff",
-                             font=("Segoe UI Semibold", -max(6, int(-fs * (1.0 if len(txt) <= 3 else 3.2 / len(txt) + 0.1)))))
+                             font=(theme.ui_family(True), -max(6, int(-fs * (1.0 if len(txt) <= 3 else 3.2 / len(txt) + 0.1)))))
             if any(cell in self.flash for cell in k.cells):
                 self.create_oval(c - 9, b + 3, c - 3, b + 9, fill=p["mod"], outline="")
 

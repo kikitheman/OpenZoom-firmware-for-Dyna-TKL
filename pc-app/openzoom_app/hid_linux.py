@@ -1,0 +1,99 @@
+"""Linux raw-HID transport through /dev/hidraw (no extra packages). Usage page 0xFF60 / usage 0x61.
+
+Same interface as hid_win: find_raw_path() and Transport(path).exchange(bytes32) -> bytes32.
+The keyboard's raw-HID interface has no report ID, so exactly 32 bytes are written and read.
+Needs read/write access to the hidraw node: see docs/linux.md (udev rule).
+Written without access to a Linux machine with the keyboard: tested only against fake sysfs data.
+"""
+import errno
+import glob
+import os
+import select
+import time
+
+from .via import TransportError, REPORT
+
+VID, PID = 0x5542, 0xC987
+USAGE_PAGE, USAGE = 0xFF60, 0x61
+SYS = "/sys/class/hidraw"
+_DESC_MARK = bytes([0x06, 0x60, 0xFF, 0x09, 0x61])  # Usage Page (0xFF60), Usage (0x61)
+
+
+def _read(path, mode="rb"):
+    try:
+        with open(path, mode) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _matches(sysdir):
+    """True when this hidraw node is the VIA raw interface of our keyboard."""
+    uevent = _read(os.path.join(sysdir, "device", "uevent"), "r") or ""
+    want = "HID_ID=0003:%08X:%08X" % (VID, PID)
+    if want not in uevent.upper():
+        return False
+    desc = _read(os.path.join(sysdir, "device", "report_descriptor")) or b""
+    return _DESC_MARK in desc
+
+
+def find_raw_path(sys_root=SYS):
+    """Path of the VIA raw-HID interface (/dev/hidrawN), or None."""
+    for d in sorted(glob.glob(os.path.join(sys_root, "hidraw*"))):
+        if _matches(d):
+            return "/dev/" + os.path.basename(d)
+    return None
+
+
+class Transport:
+    def __init__(self, path, timeout=1.0):
+        self.timeout = timeout
+        self.fd = None
+        try:
+            self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        except OSError as e:
+            hint = " Add the udev rule from docs/linux.md." if e.errno in (errno.EACCES, errno.EPERM) else ""
+            raise TransportError("Cannot open the keyboard (%s).%s" % (e.strerror, hint))
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = None
+
+    def _drain(self, max_reports=16):
+        """Discard reports the keyboard sent on its own, so the next one read answers our request."""
+        for _ in range(max_reports):
+            if not select.select([self.fd], [], [], 0)[0]:
+                return
+            try:
+                os.read(self.fd, REPORT + 1)
+            except OSError:
+                return
+
+    def exchange(self, data: bytes) -> bytes:
+        if self.fd is None:
+            raise TransportError("The keyboard is not open.")
+        self._drain()
+        try:
+            os.write(self.fd, bytes(data[:REPORT]).ljust(REPORT, b"\0"))
+        except OSError:
+            raise TransportError("Write to the keyboard failed (was it unplugged?).")
+        end = time.monotonic() + self.timeout
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise TransportError("The keyboard did not answer.")
+            if not select.select([self.fd], [], [], left)[0]:
+                continue
+            try:
+                d = os.read(self.fd, REPORT + 1)
+            except BlockingIOError:
+                continue
+            except OSError:
+                raise TransportError("Read from the keyboard failed (was it unplugged?).")
+            if not d:
+                raise TransportError("Read from the keyboard failed (was it unplugged?).")
+            return d[1:] if len(d) == REPORT + 1 else d

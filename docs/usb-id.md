@@ -1,27 +1,29 @@
 # USB ID and names plan
 
-Decision date: 2026-12-07 (owner: "let's set that").
+Decision date: 2026-12-07 (owner).
 
 ## Now (development builds)
-- Names are already ours: manufacturer `OpenZoom`, product `OpenZoom TKL Dyna` (`keyboard.json`).
-- VID:PID stays **0x5542:0xC987** (the stock ID). Reason: it keeps the stock web configurator, the PC app and
-  existing host drivers/profiles working while we test, and it makes switching back to stock painless.
-- 0x5542 belongs to the vendor's chipset/OEM, not to us. We do not own it.
+- Names are ours: manufacturer `OpenZoom`, product `OpenZoom TKL Dyna` (`keyboard.json`).
+- VID:PID stays **0x5542:0xC987**, the ID the original firmware uses. Reason: it keeps existing host drivers and profiles, the
+  PC app and VIA-style tools working while we test, and it makes switching back to the original firmware painless.
+- 0x5542 belongs to the keyboard's chipset or OEM vendor, not to this project. We do not own it. The same ID is also sent to the
+  radio module (`AT+VIDPID=5542C987`).
 
-## Before the public release
-1. Request a free **pid.codes** allocation (open-source hardware/firmware, VID 0x1209) via a pull request to
-   github.com/pidcodes/pidcodes.github.com. Needs a public repo with GPL-3.0 licence and a short description.
-   Do this only after the repo is public (owner decides when).
+## Before a public release
+1. Request a free **pid.codes** allocation (open-source hardware and firmware, VID 0x1209) by pull request to
+   github.com/pidcodes/pidcodes.github.com. It needs a public repository with an open licence and a short description. Do this
+   only after the repository is public.
 2. Switch `keyboard.json` to `vid 0x1209`, `pid <allocated>`.
-3. Update everything that matches the old ID: PC app (`openzoom_app/via.py`, HID discovery), `tools/winhid.py`,
-   docs/flashing.md. Search for `5542` and `C987`.
-4. Windows keeps per-ID driver/profile state; the first connection after the change is treated as a new device
-   (re-pair Bluetooth hosts; 2.4 GHz receiver binding is not affected by the USB ID of the keyboard, but test it).
-5. The DFU bootloader ID (AT32 ROM DFU) is chip-defined and is **not** changed.
+3. Update everything that matches the old ID: PC app (`openzoom_app/via.py`, HID discovery, the Linux udev rule in
+   [linux.md](linux.md)), `tools/winhid.py`, `AT+VIDPID=` in the radio driver, and [flashing.md](flashing.md). Search for `5542`
+   and `C987`.
+4. Windows keeps per-ID driver and profile state, so the first connection after the change is treated as a new device (re-pair
+   Bluetooth hosts; test the 2.4 GHz binding).
+5. The DFU bootloader ID (`2E3C:DF11`) is defined by the chip and is not changed.
 
 ## Risks
-- Shipping with the stock vendor ID publicly would be impersonation of the vendor's ID space: avoid in releases.
-- Changing the ID makes the vendor's web configurator stop recognising the keyboard (intended; our PC app replaces it).
+- Shipping a public release with the vendor's ID would reuse an ID from the vendor's ID space: avoid it in releases.
+- Changing the ID makes tools that match that ID stop recognising the keyboard (intended: the OpenZoom PC app replaces them).
 
 ## Status
-Names: done. pid.codes ID: pending public release. Not yet tested on hardware: the ID switch.
+Names: done. pid.codes ID: pending a public repository. The ID switch has not been tested on hardware.

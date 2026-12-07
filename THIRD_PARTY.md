@@ -1,24 +1,37 @@
-# Third-party notices (draft)
+# Third-party notices
 
-OpenZoom is built on and uses the following work. Licence texts must be included or linked in the release.
+OpenZoom is built on, and interoperates with, the following work. Full licence texts must be included or linked in a release
+(see the end of this file).
 
 | Component | Author / source | Licence | Used for |
 |---|---|---|---|
-| QMK Firmware | QMK contributors, https://github.com/qmk/qmk_firmware | GPL-2.0-or-later | Keyboard framework. This repo is a keyboard folder built inside a QMK tree |
-| QMK AT32 support | QMK pull request #25215 (AT32F405 / AT32 platform) and its authors | GPL-2.0-or-later | MCU support; a QMK tree containing this PR is needed to build |
-| ChibiOS | Giovanni Di Sirio | Apache-2.0 (v21+) | RTOS and HAL used by QMK |
-| ChibiOS-Contrib AT32 port | HorrorTroll, Zhaqian, Maxjta, Artery Technology | Apache-2.0 | `boards/GENERIC_AT32_F405XX/*`, `ld/zoom_dyna_AT32F405xC.ld` are adapted from their files; notices kept in the files |
-| zoom-sync | ozboar, https://github.com/ozboar/zoom-sync (branch `feat/zoom-tkl-dyna`) | MIT | Credit for the Zoom TKL Dyna LCD work: screen protocol and host-side tool that this project interoperates with. `zd_screen_hid.c` speaks its host protocol. Include the MIT text and copyright line from upstream |
-| Meletrix Zoom Dyna stock firmware | Meletrix | Proprietary, not included | Hardware behaviour reference only (pins, module commands, USB IDs, measured on hardware). No vendor code or binary is distributed |
-| bleak | Henrik Blidh and contributors | MIT | pc-app BLE |
-| Pillow | Pillow contributors | MIT-CMU (HPND) | pc-app image conversion |
-| sv-ttk | rdbende | MIT | pc-app theme |
-| darkdetect | Alberto Sottile | BSD-3-Clause | pc-app dark mode detection |
-| tkinterdnd2 | pmgagne and contributors | MIT | pc-app drag and drop |
-| pytest | pytest-dev | MIT | tests |
+| QMK Firmware | QMK contributors, https://github.com/qmk/qmk_firmware | GPL-2.0-or-later | Keyboard framework. This repository is a keyboard folder built inside a QMK tree. Files derived from QMK keep their GPL-2.0-or-later headers |
+| QMK AT32 support | QMK pull request #25215 (AT32F402/405 platform) and its authors, branch `at32f402_405_pr` of `qmk-arterytek/qmk_firmware`, commit `12c465554b23b20440a55d2932abe67720e6f4fc` | GPL-2.0-or-later (QMK); ChibiOS-Contrib parts Apache-2.0 | MCU support. A QMK tree containing this PR is needed to build. Not included here |
+| ChibiOS | Giovanni Di Sirio | Apache-2.0 (v21 and later) | RTOS and HAL used by QMK. Not included here |
+| ChibiOS-Contrib AT32 port | HorrorTroll, Zhaqian, Maxjta, Artery Technology | Apache-2.0 | Adapted files, with notices kept in the files: `boards/GENERIC_AT32_F405XX/board.h` (copyright lines of Giovanni Di Sirio, HorrorTroll, Zhaqian and Maxjta) and `ld/zoom_dyna_AT32F405xC.ld` (copyright lines of Artery Technology, HorrorTroll, Zhaqian and Maxjta). `boards/GENERIC_AT32_F405XX/board.mk` is a small local override of QMK's board file and has no notice of its own |
+| zoom-sync | Ossian Mapes, https://github.com/ozboar/zoom-sync (branch `feat/zoom-tkl-dyna`) | MIT | Credit for the Zoom TKL Dyna screen work: Raw HID frame format and command list that this project interoperates with (`zd_screen_hid.c`, `docs/protocol-specs.md` Part B, PC app weather and time frames). No zoom-sync source file is included in this repository; the upstream licence line reads "Copyright (c) Ossian Mapes, 2024". Include the upstream MIT text in a release |
+| bleak | Henrik Blidh and contributors | MIT | PC app Bluetooth LE |
+| Pillow | Pillow contributors | MIT-CMU (HPND) | PC app image conversion |
+| darkdetect | Alberto Sottile | BSD-3-Clause | PC app dark-mode detection |
+| tkinterdnd2 | pmgagne and contributors | MIT | PC app drag and drop (optional) |
+| psutil | Giampaolo Rodola and contributors | BSD-3-Clause | PC app system monitor (network, sensors) |
+| pytest | pytest-dev | MIT | Tests (development only) |
+| PyInstaller | PyInstaller contributors | GPL-2.0-or-later with a bootloader exception | Build tool for the single-file Windows exe (not part of the source) |
+| LibreHardwareMonitor (LibreHardwareMonitorLib 0.9.6 and bundled HidSharp, DiskInfoToolkit, RAMSPDToolkit-NDD, BlackSharp.Core) | LibreHardwareMonitor contributors, https://github.com/LibreHardwareMonitor/LibreHardwareMonitor | MPL-2.0 | `LibreHardwareMonitorLib.dll` and its libraries are bundled unmodified in the PC app sensor helper (`pc-app/sensors_helper`) for CPU temperature and fan speed. Source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6. See `pc-app/sensors_helper/THIRD-PARTY-NOTICES.txt` |
+| System.Memory, System.Buffers, System.Numerics.Vectors, System.Runtime.CompilerServices.Unsafe | Microsoft | MIT | Dependencies of the sensor helper |
+| PawnIO driver | https://pawnio.eu | See its own licence | Used by LibreHardwareMonitor for CPU sensors. **Not included**; it is installed separately by the user |
+| Open-Meteo | https://open-meteo.com | See the service's terms (free, no key) | Weather and geocoding web service called by the PC app (only the city name goes to the geocoder) |
 
-## To do before release
-- Add full licence texts (or a `licenses/` folder) for MIT, Apache-2.0, BSD-3-Clause.
-- Check licence and copyright line of every package at the version used (this table is from memory, not verified against upstream).
-- Add the QMK commit and the PR #25215 commit used to build.
-- Project licence: GPL-3.0-or-later (see LICENSE).
+Meletrix Zoom TKL Dyna original firmware: proprietary, **not included and not distributed**. It is used only as a
+hardware reference through behaviour measured on the keyboard (pins, serial command behaviour, USB IDs). No vendor code or
+binary is part of this repository.
+
+Python files in `pc-app/` do not carry per-file licence headers; the project licence (GPL-3.0-or-later, see `LICENSE`) applies.
+C files that lack an SPDX header or notice: `zd_screen.h` and the `rules.mk` / `board.mk` build files.
+
+## To do before a release
+- Add full licence texts (or a `licenses/` folder) for MIT, MIT-CMU, Apache-2.0, BSD-3-Clause, MPL-2.0 and GPL-2.0/3.0.
+- Check the licence and copyright line of every Python package at the version used (the table above is from memory and not
+  verified against each upstream).
+- Add the exact QMK commit used for the release build.
+- Project licence: GPL-3.0-or-later.

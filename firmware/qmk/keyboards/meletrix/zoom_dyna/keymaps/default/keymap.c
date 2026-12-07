@@ -3,7 +3,12 @@
 //   Z/X/C = Bluetooth 1-3, V = 2.4 GHz (hold 3 s to pair), Space = USB
 //   knob turn/press = screen menu move/select, Esc = screen menu back
 //   as stock: PgUp = menu 2 (down), PgDn = menu 1 (up), Enter = select, RShift+Enter = back (to be checked on hardware)
+//   Backspace = screen menu back / exit submenu (nav 4, event 8; same as Esc; battery level is on Fn+Insert; the physical Backspace key is the matrix cell at row 3 col 12, so both cells are SCR_BACK)
 //   RGB keys sit where stock has them.
+//   Fn+Left Shift + the RGB keys (Up/Down brightness, Left/Right speed, backslash on/off, ] mode, P/; hue, [/' saturation) = bottom light only
+//   Fn+Win = Windows key lock on/off (saved). Fn+Q 5 s = Windows layout, Fn+W 5 s = Mac layout (Alt and GUI swapped, saved).
+//   Fn+N = NKRO on/off (default on; N key flashes green/red). Fn+Left Shift+R held 5 s = factory reset (R key flashes red). Fn+Insert = battery level.
+//   Plugging in the USB cable while holding Space+Z = deep sleep after 10 min (default), Space+X = after 60 min.
 // LAYOUT_matrix is a row/column grid, not the physical key shape.
 #include QMK_KEYBOARD_H
 #include "wireless.h"
@@ -20,16 +25,16 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     ),
     [1] = LAYOUT_matrix(
         SCR_BACK, KC_BRID, KC_BRIU, _______, _______, _______, _______, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, ZD_BATT, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, UG_HUEU, UG_SATU, UG_NEXT, UG_TOGG, SCR_TOG, _______,
-        ZD_SLEEP, _______, _______, _______, _______, _______, _______, _______, _______, _______, UG_HUED, UG_SATD, ZD_BATT, SCR_ENT, _______, SCR_DOWN,
-        _______, _______, ZW_BT1, ZW_BT2, ZW_BT3, ZW_24G, _______, _______, _______, _______, _______, _______, MO(2), MO(2), UG_VALU, SCR_UP,
-        _______, _______, _______, ZW_USB, ZW_USB, ZW_USB, _______, SCR_ENT, _______, _______, UG_SPDD, UG_VALD, UG_SPDU
+        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, SCR_BACK, ZD_BATT, _______,
+        _______, ZD_WIN, ZD_MAC, _______, ZD_FRESET, _______, _______, _______, _______, _______, RM_HUEU, RM_SATU, RM_NEXT, RM_TOGG, SCR_TOG, _______,
+        ZD_SLEEP, _______, _______, _______, _______, _______, _______, _______, _______, _______, RM_HUED, RM_SATD, SCR_BACK, SCR_ENT, _______, SCR_DOWN,
+        _______, _______, ZW_BT1, ZW_BT2, ZW_BT3, ZW_24G, _______, NK_TOGG, _______, _______, _______, _______, MO(2), MO(2), RM_VALU, SCR_UP,
+        _______, GU_TOGG, _______, ZW_USB, ZW_USB, ZW_USB, _______, SCR_ENT, _______, _______, RM_SPDD, RM_VALD, RM_SPDU
     ),
     [2] = LAYOUT_matrix(
         QK_REBOOT, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
-        _______, _______, _______, _______, QK_BOOT, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
+        _______, _______, _______, _______, QK_REBOOT, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, SCR_BACK, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, MO(2), MO(2), _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______

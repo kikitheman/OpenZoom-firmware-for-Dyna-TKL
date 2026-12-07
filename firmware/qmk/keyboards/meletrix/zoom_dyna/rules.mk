@@ -9,14 +9,17 @@ WEAR_LEVELING_DRIVER = embedded_flash
 
 # Screen module (USART5) and wireless radio module (USART2).
 UART_DRIVER_REQUIRED = yes
-SRC += zd_screen_clean.c zd_screen_hid.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c
+SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_hid.c zd_screen_keep.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c zd_keys.c
 
 # Web configurator Tool page: run-time debounce and USB polling rate.
 DEBOUNCE_TYPE = custom
-SRC += zd_debounce.c zd_tune.c
+SRC += zd_debounce.c zd_tune.c zd_matrix.c zd_perkey.c
+
+# Custom RGB Matrix effect ZD_PERKEY (rgb_matrix_kb.inc)
+RGB_MATRIX_CUSTOM_KB = yes
 
 # Release build: "make <keyboard>:default ZD_RELEASE=yes" leaves the debug logs out (ZD_DIAG 0, config.h).
 ifeq ($(strip $(ZD_RELEASE)), yes)
     OPT_DEFS += -DZD_DIAG=0
 endif
-EXTRALDFLAGS += -Wl,--wrap=get_usb_descriptor
+EXTRALDFLAGS += -Wl,--wrap=get_usb_descriptor -Wl,--wrap=ws2812_flush

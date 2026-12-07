@@ -56,6 +56,14 @@ class Via:
     def _x(self, *cmd):
         data = pad(bytes(cmd))
         r = bytes(self.t.exchange(data))
+        # The keyboard also sends report 0x1C on its own (screen status, acks of other programs' screen
+        # data, e.g. the system monitor). That is not the answer to this command: ask again (VIA commands
+        # are idempotent), a few times.
+        for _ in range(6):
+            if len(r) == REPORT and r[0] != cmd[0] and r[0] != UNHANDLED:
+                r = bytes(self.t.exchange(data))
+            else:
+                break
         if len(r) != REPORT:
             raise ViaError("short reply (%d bytes)" % len(r))
         if r[0] == UNHANDLED:

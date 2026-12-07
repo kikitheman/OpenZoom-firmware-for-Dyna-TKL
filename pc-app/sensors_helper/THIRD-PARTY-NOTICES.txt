@@ -1,0 +1,11 @@
+OpenZoom sensor helper - third-party components
+
+LibreHardwareMonitorLib 0.9.6 (and its bundled libraries HidSharp, DiskInfoToolkit, RAMSPDToolkit-NDD,
+BlackSharp.Core) - https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+License: Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/). Unmodified binaries from the official
+release zip LibreHardwareMonitor.zip (SHA-256 086d9f1b5a99e643edc2cfaaac16051685b551e4c5ac0b32a57c58c0e529c001).
+Source code: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6
+
+System.Memory, System.Buffers, System.Numerics.Vectors, System.Runtime.CompilerServices.Unsafe - Microsoft, MIT License.
+
+Reading CPU sensors uses the PawnIO driver (https://pawnio.eu), installed separately; it is not included.

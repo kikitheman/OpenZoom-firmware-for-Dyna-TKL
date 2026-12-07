@@ -1,16 +1,19 @@
 """Tkinter GUI. All BLE work runs in a worker thread with its own event loop."""
 import asyncio
 import os
+import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import protocol as P, settings
+from . import protocol as P, settings, theme, tray
 from .imaging import Source, MODES, MAX_FPS, to_rgb565
 from .ble import Uploader, UploadError, Cancelled
 
 
 def _dpi_aware():
+    if os.name != "nt":
+        return
     try:
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -38,30 +41,35 @@ PREVIEW_SCALE = 2  # 640x344 preview of the 320x172 upload
 class App(_Base):
     def __init__(self):
         super().__init__()
-        from . import theme
+        self.cfg = cfg = settings.load()
+        scale, fsize = settings.get("ui_scale"), settings.get("font_size")
         try:
-            import darkdetect
-            mode = (darkdetect.theme() or "Dark").lower()
-        except Exception:
-            mode = "dark"
-        theme.apply(self, "light" if mode == "light" else "dark")
+            base = self.winfo_fpixels("1i") / 72.0
+            self.tk.call("tk", "scaling", base * scale / 100.0)  # point-sized and "character" based sizes follow the UI scale
+        except tk.TclError:
+            pass
+        theme.apply(self, theme.resolve_mode(settings.get("theme")), fsize, scale)
         self.title("OpenZoom - screen uploader")
-        self.geometry("1280x720")  # default window size (720p); resizable
         self.minsize(860, 560)
+        geo = settings.fit_geometry(settings.get("geometry"), self.winfo_screenwidth(), self.winfo_screenheight()) \
+            if settings.get("remember_window") else None
+        k = max(1.0, scale / 125.0)  # bigger default window when the UI is scaled up
+        dw, dh = min(int(1280 * k), self.winfo_screenwidth() - 80), min(int(720 * k), self.winfo_screenheight() - 120)
+        self.geometry(geo or "%dx%d" % (dw, dh))  # resizable
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._start_tray()
         self.src, self.frames = None, []
         self.mode = tk.StringVar(value=MODES[0])
         self.photos, self.anim_i, self.anim_job = [], 0, None
         self.uploader = None
         self.path = tk.StringVar()
-        cfg = settings.load()
-        self.cfg = cfg
-        lvl = cfg.get("speed_level", P.delay_to_speed(6))
+        lvl = settings.get("default_gif_speed") or cfg.get("speed_level", P.delay_to_speed(6))
         try:
             lvl = max(1, min(P.SPEED_LEVELS, int(lvl)))
         except (TypeError, ValueError):
             lvl = P.delay_to_speed(6)
         self.speed = tk.IntVar(value=lvl)
-        self.slot = tk.IntVar(value=2)  # Slot 1 (experimental) is NOT exposed: it wiped slot 2, see pc-app/README.md "GIF slot"
+        self.slot = tk.IntVar(value=2)  # Slot 1 (experimental) is NOT exposed: it wiped slot 2, see docs/investigation-gif-slots.md
         self.status = tk.StringVar(value="Idle")
         self.info = tk.StringVar(value="No file selected. Select a GIF/image or drop one here.")
         self.file_name = tk.StringVar(value="No file selected")
@@ -70,23 +78,33 @@ class App(_Base):
         pad = 16
         self.statusbar = ttk.Frame(self, padding=(pad, 6))
         self.statusbar.pack(fill="x", side="bottom")
-        nb = ttk.Notebook(self)
+        self.side = ttk.Frame(self, style="Side.TFrame", padding=(10, 22, 10, 14))
+        self.side.pack(fill="y", side="left")
+        content = ttk.Frame(self)
+        content.pack(fill="both", expand=True, side="left")
+        head = ttk.Frame(content, padding=(pad + 6, 10, pad, 4))
+        head.pack(fill="x")
+        self.page_title = ttk.Label(head, text="Screen", style="Title.TLabel", font=theme.font(22, True))
+        self.page_title.pack(anchor="w")
+        self.page_sub = ttk.Label(head, text="", style="Sub.TLabel", font=theme.font(12))
+        self.page_sub.pack(anchor="w")
+        nb = ttk.Notebook(content, style="Hidden.TNotebook")
         nb.pack(fill="both", expand=True)
         self._nb = nb
-        self._ph = tk.Frame(self, bg=theme.colors()["bg"])
+        self._ph = tk.Frame(content, bg=theme.colors()["bg"])
         self._frozen, self._last_size, self._ready = False, None, False
         self.bind("<Configure>", self._on_root_configure)
         self.after(800, lambda: setattr(self, "_ready", True))
         root = ttk.Frame(nb, padding=pad)
         nb.add(root, text="Screen")
-        root.columnconfigure(0, weight=3)
-        root.columnconfigure(1, weight=2, minsize=360)
+        root.columnconfigure(0, weight=3, uniform="screen")  # uniform: fixed 3:2 split at every window size
+        root.columnconfigure(1, weight=2, minsize=360, uniform="screen")
         root.rowconfigure(0, weight=1)
 
         # ---- left: preview card
         left = ttk.Frame(root, style="Card.TFrame", padding=pad)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, pad))
-        ttk.Label(left, text="Preview", font=("Segoe UI Semibold", -17)).pack(anchor="w")
+        ttk.Label(left, text="Preview", font=theme.font(17, True)).pack(anchor="w")
         ttk.Label(left, text="Exactly what will be uploaded (320 x 172)", foreground="gray").pack(anchor="w", pady=(0, 10))
         holder = ttk.Frame(left)
         holder.pack(fill="both", expand=True)
@@ -98,7 +116,7 @@ class App(_Base):
         self.canvas.place(relx=0.5, rely=0.5, anchor="center")
         holder.bind("<Configure>", lambda e: self._later("holder", self._fit_preview, 80))
         self._holder = holder
-        ttk.Label(left, textvariable=self.file_name, font=("Segoe UI Semibold", -15)).pack(anchor="w", pady=(10, 0))
+        ttk.Label(left, textvariable=self.file_name, font=theme.font(15, True)).pack(anchor="w", pady=(10, 0))
         self.info_lbl = ttk.Label(left, textvariable=self.info, justify="left", wraplength=500, foreground="gray")
         self.info_lbl.pack(anchor="w", fill="x")
         left.bind("<Configure>", lambda e: self._later("wrap", self._rewrap, 80))
@@ -108,7 +126,7 @@ class App(_Base):
         right.grid(row=0, column=1, sticky="nsew")
         c1 = ttk.Frame(right, style="Card.TFrame", padding=pad)
         c1.pack(fill="x", pady=(0, pad))
-        ttk.Label(c1, text="Image", font=("Segoe UI Semibold", -17)).pack(anchor="w")
+        ttk.Label(c1, text="Image", font=theme.font(17, True)).pack(anchor="w")
         ttk.Button(c1, text="Select GIF/Image...", command=self.browse).pack(fill="x", pady=(10, 8))
         mrow = ttk.Frame(c1)
         mrow.pack(fill="x")
@@ -119,7 +137,7 @@ class App(_Base):
 
         c2 = ttk.Frame(right, style="Card.TFrame", padding=pad)
         c2.pack(fill="x", pady=(0, pad))
-        ttk.Label(c2, text="GIF speed", font=("Segoe UI Semibold", -17)).pack(anchor="w")
+        ttk.Label(c2, text="GIF speed", font=theme.font(17, True)).pack(anchor="w")
         r1 = ttk.Frame(c2)
         r1.pack(fill="x", pady=(10, 2))
         ttk.Label(r1, text="Slower").pack(side="left")
@@ -139,10 +157,10 @@ class App(_Base):
         self._snap_ui_ready = True
 
         c3 = ttk.Frame(right, style="Card.TFrame", padding=pad)
-        c3.pack(fill="x")
+        c3.pack(fill="x", side="bottom")  # always visible, even in a small window
         self.up_btn = ttk.Button(c3, text="Upload to keyboard", style="Accent.TButton",
                                  command=self.upload, state="disabled")
-        self.up_btn.pack(fill="x", ipady=10)
+        self.up_btn.pack(fill="x", ipady=8)
         self.cancel_btn = ttk.Button(c3, text="Cancel", command=self.cancel, state="disabled")
         self.cancel_btn.pack(fill="x", pady=(8, 0))
         self.bar = ttk.Progressbar(c3, maximum=1.0)
@@ -150,24 +168,41 @@ class App(_Base):
 
         # ---- log (collapsible, hidden by default)
         self.log_btn = ttk.Button(right, text="Show log", command=self.toggle_log)
-        self.log_btn.pack(anchor="w", pady=(pad, 0))
+        self.log_btn.pack(anchor="w", pady=(pad, 0), side="bottom")
         self.log_frame = ttk.Frame(right)
-        self.logbox = tk.Text(self.log_frame, height=8, width=50, relief="flat", font=("Consolas", -12))
+        self.logbox = tk.Text(self.log_frame, height=8, width=50, relief="flat", font=theme.font(12, family=theme.mono_family()))
         self.logbox.pack(fill="both", expand=True)
 
         # ---- status bar
         bar = self.statusbar
         self.chip = tk.Label(bar, textvariable=self.status, fg="white", bg=CHIP["Idle"],
-                             font=("Segoe UI Semibold", -13), padx=12, pady=2)
+                             font=theme.font(13, True), padx=12, pady=2)
         self.chip.pack(side="left")
         self.detail = ttk.Label(bar, text="Not connected", foreground="gray")
         self.detail.pack(side="left", padx=10)
         ttk.Label(bar, text="OpenZoom " + __import__("openzoom_app").__version__, foreground="gray").pack(side="right")
 
         from .keyboard_tab import KeyboardTab
-        nb.add(KeyboardTab(nb, self.set_status), text="Keyboard")
+        self.kbd_tab = KeyboardTab(nb, self.set_status)
+        nb.add(self.kbd_tab, text="Keyboard")
         from .weather_tab import WeatherTab
-        nb.add(WeatherTab(nb, self.set_status), text="Weather")
+        self.weather_tab = WeatherTab(nb, self.set_status)
+        nb.add(self.weather_tab, text="Weather")
+        self.kbd_tab.on_connected = self.weather_tab.keyboard_connected
+        from .settings_tab import SettingsTab
+        nb.add(SettingsTab(nb, self), text="Settings")
+        if settings.get("start_last_tab"):
+            try:
+                nb.select(max(0, min(len(nb.tabs()) - 1, settings.get("last_tab"))))
+            except tk.TclError:
+                pass
+        self._build_nav(nb)
+        nb.bind("<<NotebookTabChanged>>", lambda e: (settings.update(last_tab=nb.index("current")), self._nav_sync(),
+                                                     self._anim_resume()))
+        self.bind("<Map>", lambda e: e.widget is self and self._anim_resume())
+        self.bind("<Unmap>", lambda e: e.widget is self and self._later("trim", self._on_minimized, 1500))
+        self._nav_sync()
+        theme.skin_cards(self)
         self._snap()
         if DND_FILES:
             try:
@@ -175,6 +210,96 @@ class App(_Base):
                 self.dnd_bind("<<Drop>>", lambda e: self.load_path(self.tk.splitlist(e.data)[0]))
             except Exception:
                 pass
+
+    PAGES = (("Screen", "Upload a picture or GIF to the keyboard's display"),
+             ("Keyboard", "Lighting, keymap and per-key colours"),
+             ("Weather", "Weather and time shown on the keyboard screen"),
+             ("Settings", "How the app itself behaves"))
+
+    def _build_nav(self, nb):
+        ttk.Label(self.side, text="OpenZoom", style="Brand.TLabel", font=theme.font(20, True)).pack(anchor="w", padx=8)
+        ttk.Label(self.side, text="Zoom TKL Dyna", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=8, pady=(0, 22))
+        self.nav_var = tk.IntVar(value=0)
+        for i, (name, _) in enumerate(self.PAGES):
+            ttk.Radiobutton(self.side, text=name, value=i, variable=self.nav_var, style="Nav.TRadiobutton",
+                            command=lambda i=i: nb.select(i)).pack(fill="x", pady=1)
+        ttk.Frame(self.side, style="Side.TFrame").pack(fill="y", expand=True)
+        ttk.Label(self.side, text="Open source - GPL-3.0", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=8)
+
+    def _nav_sync(self):
+        try:
+            i = self._nb.index("current")
+        except tk.TclError:
+            return
+        self.nav_var.set(i)
+        name, sub = self.PAGES[min(i, len(self.PAGES) - 1)]
+        self.page_title.config(text=name)
+        self.page_sub.config(text=sub)
+
+    def pref_changed(self, key, val):
+        """Called by the Settings tab after a value was saved; applies what can change live."""
+        if key == "start_with_windows":
+            if not tray.set_startup(val):
+                messagebox.showwarning("Start with Windows", "Windows did not allow changing the startup entry.")
+        elif key == "auto_connect":
+            self.kbd_tab.set_auto_connect(val)
+        elif key in ("weather_interval_min", "weather_units", "time_autosync", "time_interval_min",
+                     "sysinfo_enabled", "sysinfo_interval_s"):
+            self.weather_tab.prefs_changed()
+
+    # ---- tray (Windows): the app keeps running with the window hidden
+    def _start_tray(self):
+        self.tray = None
+        try:
+            self.iconbitmap(default=tray.asset("openzoom.ico"))
+        except tk.TclError:
+            pass
+        if os.name != "nt":
+            return
+        t = tray.Tray("OpenZoom", lambda: self.after(0, self.show_window), lambda: self.after(0, self.quit_app))
+        if t.start():
+            self.tray = t
+            if "--minimized" in sys.argv[1:]:
+                self.after(0, self._hide_window)
+
+    def show_window(self):
+        self.deiconify()
+        self.state("normal")
+        self.lift()
+        self.focus_force()
+
+    def _hide_window(self):
+        self._save_geometry()
+        self.withdraw()
+        self._later("trim", self._trim_memory, 1500)
+
+    def _save_geometry(self):
+        if settings.get("remember_window") and self.state() == "normal":
+            settings.update(geometry=self.geometry())
+
+    def _on_close(self):
+        """The window's X button: hide to the tray when there is one, otherwise quit."""
+        if self.tray is not None and settings.get("close_to_tray"):
+            self._hide_window()
+        else:
+            self.quit_app()
+
+    def quit_app(self):
+        self._save_geometry()
+        if self.tray is not None:
+            self.tray.stop()
+        self.destroy()
+
+    def restart(self):
+        import subprocess
+        from .settings_tab import restart_command
+        tray.release_single_instance()  # the new copy must not see this one as "already running"
+        self.quit_app()
+        env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+        try:
+            subprocess.Popen(restart_command(), env=env, close_fds=True)
+        except OSError:
+            pass
 
     def _on_root_configure(self, e):
         """Resizing: every Tk widget is a Windows child window (~1.3 ms each to move), so ~100 widgets make
@@ -303,7 +428,35 @@ class App(_Base):
         self._animate()
         self.up_btn.config(state="normal")
 
+    def _preview_visible(self):
+        try:
+            return self.state() != "iconic" and self.winfo_ismapped() and self._nb.index("current") == 0
+        except tk.TclError:
+            return False
+
+    def _anim_resume(self):
+        """Window shown again or Screen page selected: restart the preview animation if it was paused."""
+        if self.anim_job is None and len(self.photos) > 1 and self._preview_visible():
+            self._animate()
+
+    def _on_minimized(self):
+        if self.state() == "iconic":
+            self._trim_memory()
+
+    def _trim_memory(self):
+        """Hidden or minimized: hand unused memory pages back to Windows (they come back on demand)."""
+        if os.name == "nt" and self.state() in ("iconic", "withdrawn"):
+            try:
+                import ctypes
+                k32 = ctypes.WinDLL("kernel32")
+                k32.SetProcessWorkingSetSize(k32.GetCurrentProcess(), ctypes.c_size_t(-1), ctypes.c_size_t(-1))
+            except (OSError, AttributeError):
+                pass
+
     def _animate(self):
+        self.anim_job = None
+        if not self._preview_visible():
+            return  # paused: no timer while minimized or on another page; _anim_resume restarts it
         self.canvas.config(image=self.photos[self.anim_i])
         self.anim_i = (self.anim_i + 1) % len(self.photos)
         if len(self.photos) > 1:
@@ -341,5 +494,7 @@ class App(_Base):
 
 
 def main():
+    if not tray.acquire_single_instance():
+        return  # another copy is running; it was brought to the front
     _dpi_aware()
     App().mainloop()

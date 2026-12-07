@@ -20,7 +20,7 @@
 /*
  * AT32F405xC memory setup, OpenZoom variant: code limited to 240 KB.
  * 0x0803C000-0x0803DFFF (sectors 120-123) is wear-leveling storage and
- * 0x0803E000-0x0803FFFF (sectors 124-127) is left alone (may hold data of the original firmware).
+ * 0x0803E000-0x0803FFFF (sectors 124-127) is left alone (stock data).
  */
 MEMORY
 {

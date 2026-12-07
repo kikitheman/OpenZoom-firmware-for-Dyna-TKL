@@ -32,7 +32,8 @@ def test_matches_firmware_json_if_present():
     j = json.load(open(KB))
     leds = [(k["matrix"][0], k["matrix"][1], k["x"], k["y"]) for k in j["rgb_matrix"]["layout"] if k.get("flags") == 4 and "matrix" in k]
     cells = [tuple(k["matrix"]) for k in j["layouts"]["LAYOUT_matrix"]["layout"]]
-    assert sorted(leds) == sorted(LEDS) and sorted(cells) == sorted(MATRIX_CELLS)
+    from openzoom_app.layout_data import DRAW_ONLY_CELLS
+    assert sorted(leds) == sorted(l for l in LEDS if l[:2] not in DRAW_ONLY_CELLS) and sorted(cells) == sorted(MATRIX_CELLS)
 
 
 def test_categories():

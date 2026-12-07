@@ -3,7 +3,7 @@
 #include <hal.h>
 #include "zd_trace.h"
 
-#define TRACE_MAGIC 0x5A545245u // change when the layout changes
+#define TRACE_MAGIC 0x5A545246u // change when the layout changes
 
 // .ram0 is a no-init section in the ChibiOS linker rules.
 __attribute__((section(".ram0"))) zd_trace_t zd_trace;
@@ -60,6 +60,15 @@ void zd_trace_task(uint8_t state) {
     zd_trace.run[0].end_uptime_s = now / 1000;
     zd_trace.run[0].end_ms       = now > 0xFFFF ? 0xFFFF : now;
     if (zd_trace.run[0].stage < ZD_STAGE_RUNNING) zd_trace.run[0].stage = ZD_STAGE_RUNNING;
+}
+
+uint32_t zd_cyc(void) {
+    return DWT->CYCCNT;
+}
+
+void zd_stall_since(uint8_t id, uint32_t t0) {
+    uint32_t us = (DWT->CYCCNT - t0) / (CPU_CLOCK / 1000000UL);
+    if (id < ZD_STALL_N && us > zd_trace.stall.max_us[id]) zd_trace.stall.max_us[id] = us > 0xFFFF ? 0xFFFF : (uint16_t)us;
 }
 
 void zd_trace_screen(uint16_t tx, uint16_t rx) {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Clean-room driver for the screen module link (UART5, 115200 8N1).
+// Same public interface as zd_screen.h of the current driver, so it can replace it.
 // Written from docs/protocol-specs.md Part B and docs/lcd.md only.
+// Not tested on hardware.
 #pragma once
 
 #include <stdbool.h>

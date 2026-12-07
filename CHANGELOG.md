@@ -1,0 +1,93 @@
+# Changelog
+
+All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
+**Unreleased (0.1.0-dev)**: experimental, no public release yet.
+
+Test status tags (from [docs/testing.md](docs/testing.md)):
+- **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
+- **[built]** compiles and is in the image, but not recorded as tested on hardware
+
+## 2026-12-07, later changes (Unreleased, 0.1.0-dev)
+
+### Added
+- Fn+Backspace = screen menu back / exit submenu (both Backspace cells). **[HW]**
+- Fn+Insert = battery level on the number row while held; it overrides the lights setting (lights switch on only while held). **[HW]**
+- Extra keys (`zd_keys.c`): Fn+N NKRO toggle with green/red flash (NKRO on by default) **[HW]**; Fn+Win Windows key lock **[HW]**; Fn+Q / Fn+W held 5 s Windows / Mac layout, Fn+Shift + light keys bottom light (4 modes), Space+Z / Space+X while plugging in USB sets deep sleep after 10 / 60 min, Fn+Left Shift+R held 5 s factory reset. The last four are **[built]**.
+- 16 bytes of settings EEPROM for the bottom light and sleep time; the VIA macro buffer shrank by 16 bytes. Keymap version is now 10 (VIA keymap resets once). **[built]**
+- Bluetooth-only battery savings (earlier idle yield, LED dim after 20 s, screen blank after 3 min). **[built]**, not measured.
+- PC app: sidebar redesign; system monitor (CPU/GPU temperature, fan, network) and the optional elevated sensor helper (LibreHardwareMonitor, scheduled task `OpenZoom Sensors`, UDP 127.0.0.1:47613, windowless, Update button when outdated, message when administrator rights are missing); tray icon, close to tray, single instance, Start with Windows (`--minimized`); overlapped USB reads; app icon (`scripts/make_icon.py`); Linux hidraw backend (never run on real Linux). **[built]**; tray basics confirmed on the owner's PC.
+- PC app: per-key colours page switches the keyboard to the per-key effect by itself. **[built]**
+
+### Changed
+- Fn+RShift+R now restarts the keyboard instead of entering DFU. DFU entry by keys is LShift+RShift+B only (Esc at plug-in bootmagic and the DFU button remain). **[built]**
+- Fn+RShift+Del is permanently unmapped (owner decision).
+- PC app weather icons follow what the screen draws (verified by the owner): 1 sunny, 2 partly cloudy, 3 cloud, 4 rain (also thunderstorm), 5 snow, 6 clear night, 7 cloudy night; icons 0 and 8 are not offered. **[HW]**
+- The screen keep-alive pulse is off (`ZD_SCREEN_KEEPALIVE_MS 0`) since the UART break-flag fix. **[HW]**
+- Test-build DFU fallback (`DFU_FALLBACK_MS`) removed from `config.h`.
+
+### Fixed
+- LED matrix labels of the bottom letter row (Z to slash on columns 2 to 11, right Shift 12 and 13): the N flash and the BT host key flashes hit the wrong keys. **[built]**
+- PC app: stray 0x1C screen reports no longer break VIA commands; narrow Settings cards no longer squeeze spin boxes.
+
+## 2026-12-07 (Unreleased, 0.1.0-dev)
+
+### Added
+- Two-stage battery idle: lights turn off after 1 minute, screen and radio sleep and the processor deep-sleeps after 10 minutes. Wake by key, knob or cable. **[HW]** with 1-minute test timers; the 10-minute release timers are **[built]**.
+- Hot standby: while the cable is in, the last wireless host stays connected, so unplugging switches to wireless almost at once. **[HW]**
+- Screen driver and radio driver rewritten from the protocol notes ([docs/protocol-specs.md](docs/protocol-specs.md)). **[HW]**
+- Caps Lock indicator on the Caps key LED (white, state-based). **[HW]**
+- Pairing shows a fast blue flash on the selected host key. **[HW]** for Bluetooth pairing; the blue flash is not separately confirmed on Bluetooth.
+- Link lights: the selected host key blinks green while connecting and stays green when connected. **[HW]** partly.
+- RGB keys on the Fn layer: Fn+Up/Down brightness, Fn+Left/Right effect speed, effect, hue and saturation keys. **[HW]** for RGB effects and brightness (basic); the speed and hue keys are **[built]**.
+- Per-LED colour effect and a per-key colour page in the PC app. **[built]**
+- USB keyboard endpoints poll at 8 kHz by default. **[HW]** as part of the lat1 build.
+- Eager debounce option (set from the web configurator Tool page). **[HW]** basic, lat1 build.
+- Release build script and a release image without debug logs. **[HW]** basic.
+- Debug logs (radio and screen logs) behind a build flag, `ZD_DIAG`. **[built]**
+- Weather and time: the PC app's Weather tab sends the weather to the screen. **[HW]** weather; automatic lookup and one-click send **[built]**.
+- Time and date sync from the PC to the screen. **[built]**
+- Weather and time are remembered and sent again to the screen after a restart. **[built]**
+- PC app: Keyboard tab with a keymap editor (drawn keyboard, click a key, click a code), Lighting page with a colour wheel, and a Tool page for USB polling rate and debounce. Reading settings works; writing changes is **[built]**, not yet recorded as tested.
+- PC app: layout options Split Space, Split Left Shift, Split Right Shift, Split Backspace and ISO-Enter. Split Space is stored in the keyboard and **[HW]**; the other four are kept in the app only and **[built]**.
+- PC app: knob keys (knob down and up per layer). **[built]**
+- PC app: Settings tab (UI scale, theme, auto-connect, default GIF speed, weather units), auto-connect to the keyboard, and a resizable window. **[built]**
+- PC app: GIF speed control (1 to 40) and a frame-by-frame preview before upload. **[HW]** GIF upload works.
+
+### Changed
+- Fn+Up and Fn+Down now send RGB brightness keys instead of the previous keys. **[HW]** basic.
+- The default debounce is eager with 5 ms, per the latest commit (the Tool page can change it). **[HW]** basic on the lat1 build.
+- Faster key matrix scan, on by default. **[HW]** lat1 build: about 8,000 scans per second on the cable, up from about 1,700.
+- Debug logs are off in the release build. **[HW]** basic.
+- Keys pressed before the wireless link is up are dropped, not stored and typed later. **[HW]**
+- The web configurator still uses the keyboard's original USB ID until the project gets its own. **[built]**
+
+### Fixed
+- Screen off no longer hangs the keyboard: a break or framing error on the screen line no longer traps the main loop. **[HW]**
+- Radio line break and error interrupts are cleared at start-up, so a break cannot hang the radio link. **[HW]**
+- Receiver shows green but sends no keys: the radio's "+CONN: Connected" reply is now read correctly. **[HW]**
+- While pairing, the keyboard no longer polls the radio for its connection state. **[HW]** (pairing and reconnection basic).
+- Fn+Caps (sleep now) on battery: the screen and processor sleep path was corrected. The fix is **[built]** and was not retested after the change.
+
+## 2026-12-06 (Unreleased, 0.1.0-dev)
+
+### Added
+- Wired USB keyboard: HID keys, N-key rollover, layers, knob, and the VIA keymap in flash. **[HW]**
+- Cable plug and unplug switch between USB and the last wireless host. **[HW]**
+- Bluetooth with three host profiles (BT1, BT2, BT3). Tap Fn+Z/X/C to switch, hold 3 seconds to pair. **[HW]** basic.
+- 2.4 GHz with the original receiver: Fn+V switches, hold 3 seconds to pair. Pairing needs the receiver unplugged and plugged in again, which the original firmware also needs. **[HW]** basic.
+- Screen: Fn+Del turns it on and off, the knob moves through the screen menu, and Fn+Esc goes back. **[HW]**
+- Screen blanks on battery and wakes at once on a key press. **[HW]**
+- Battery level on the number row while Fn+Backspace is held. **[HW]**
+- Fn+Caps sleep now, on battery only. **[HW]** before the later fix, not retested.
+- Idle yield on battery: after 10 seconds without input the processor pauses briefly between scans. **[HW]**
+- Reset log, scan rate and counters, read with `tools/winhid.py trace`. **[HW]**
+- Radio and screen AT log, read with `tools/winhid.py rlog`. **[built]**
+- Bluetooth GIF and image upload to the screen, with a command-line tool and the first PC app (v0.1). **[HW]**
+- DFU entry by LShift+RShift+B and Fn+RShift+R (Fn+RShift+R only restarts since 2026-12-07). **[HW]**. Entry by holding Esc while plugging in, and by the DFU button, is **[built]**.
+- Restore-from-backup round trip tested with the original image. **[HW]**
+- Documentation: architecture, hardware, flashing and recovery, testing checklist, and contributing guide.
+
+### Changed
+- Keyboard name is now OpenZoom TKL Dyna; Bluetooth names are OpenZoom TKL BT1 to BT3. **[built]**
+- Wireless and screen run in their own modules; the main processor talks to them over serial links.

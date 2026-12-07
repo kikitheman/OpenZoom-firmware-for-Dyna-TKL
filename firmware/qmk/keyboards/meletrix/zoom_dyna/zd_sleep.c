@@ -47,7 +47,7 @@ static uint32_t wake_on(pin_t pin, bool rising, bool falling) {
 
 // As stock does before it stops the processor (all GPIO ports to analog): every pin except the wake
 // pins and the driven columns is switched to analog, and put back after the wake. A pin left driven
-// or pulled may keep the screen module's reset line active (docs/investigation-screen-off.md).
+// or pulled may keep the screen module's reset line active (docs/investigation-sleep-reset.md).
 #if ZD_SLEEP_ANALOG_PINS
 static at32_gpio_t *const sleep_ports[] = {GPIOA, GPIOB, GPIOC, GPIOD};
 static uint32_t            saved_cfgr[ARRAY_SIZE(sleep_ports)];
@@ -179,5 +179,8 @@ void zd_sleep_task(bool blanked) {
     woke = timer_read32();
     // The key that woke us is often released before the scan sees it. Without
     // this the keyboard stays dark and goes straight back to sleep.
-    if (!gpio_read_pin(VBUS_PIN)) last_matrix_activity_trigger();
+    if (!gpio_read_pin(VBUS_PIN)) {
+        last_matrix_activity_trigger();
+        zw_wake_hint(); // start the radio module's wake-up now, not at the first key frame
+    }
 }

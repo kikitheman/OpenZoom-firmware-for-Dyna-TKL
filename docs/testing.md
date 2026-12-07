@@ -1,24 +1,27 @@
 # Testing checklist
 
 Levels: **Implemented** (code exists) / **Compiles** / **Tested on hardware** (works once or basic use) / **Fully verified** (repeated, all cases, long run).
-"Untested" = nothing documented. Nothing is Fully verified yet. Last update: 2026-12-07 (build `LAST_KNOWN_WORKING.bin` = radio_fix4:
-clean-room screen and radio drivers, see docs/flashing.md). Test IDs (W1, B1, ...) are used in the procedures at the end.
+"Untested" = nothing documented. Nothing is Fully verified yet. Last update: 2026-12-07. Every "Tested on hardware" entry is
+one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in the procedures at the end.
 
 ## Wired USB
 | ID | Item | Level | Notes |
 |---|---|---|---|
 | W1 | USB detection, enumeration | Tested on hardware | |
-| W2 | Keyboard input, knob | Tested on hardware | owner-tested, clean-room build too |
+| W2 | Keyboard input, knob | Tested on hardware | owner-tested |
 | W3 | Key combinations / NKRO / rollover | Tested on hardware | owner 2026-12-07: N-key rollover works |
 | W4 | Layer switching (Fn, Fn+RShift) | Tested on hardware | basic |
-| W5 | DFU entry: LShift+RShift+B, Fn+RShift+R | Tested on hardware | both used many times 2026-12-07 |
+| W5 | DFU entry: LShift+RShift+B (Fn+RShift+R entered DFU in early builds, now it only restarts) | Tested on hardware | LShift+RShift+B is the only documented key way; Fn+RShift+R as a restart key is built, not recorded as tested |
 | W6 | DFU entry: Esc held at plug-in, DFU button | Implemented | not recorded as tested |
 | W7 | Cable plug/unplug mode switch | Tested on hardware | owner-tested; goes wireless on unplug, keys arrive (after the 2026-12-07 radio fix); hot standby (link kept up on cable, build standby1): unplug to wireless almost instant, no receiver replug needed (owner 2026-12-07) |
 | W8 | USB suspend / resume, host wake | Untested | |
-| W9 | Scan rate on cable | Tested on hardware (measure) | about 1,700 scans/s (`winhid.py trace`, loops_per_s) |
+| W9 | Scan rate on cable | Tested on hardware (measure) | about 1,700 scans/s before the lat1 build; about 8,000 with the fast scanner (W15) (`winhid.py trace`, loops_per_s) |
 | W10 | Caps Lock LED (white on Caps key LED, state-based) | Tested on hardware | owner 2026-12-07; second LED under the key not found |
-| W11 | Web configurator (VIA, Tool page) | Implemented | values read back; effect not verified; settings reset after reflash |
+| W11 | VIA configurator and Tool page (web page or PC app) | Implemented | values read back; effect not verified; settings reset after reflash |
 | W12 | PC app layout options (Split Space = bit 0 verified by owner 2026-12-07; Split Left Shift, ISO-Enter, Split right Shift, Split BSpace) | Split Space tested on hardware | other four untested by owner (does not use them); to be confirmed by community feedback. Bit order of the four assumed from VIA packing |
+| W13 | PC app Weather tab (send weather to the screen) | Tested on hardware | owner 2026-12-07: weather shows on the screen |
+| W14 | Release build (build/release/openzoom_tkl_dyna.bin: ZD_RELEASE, debug logs off) | Tested on hardware (basic) | owner 2026-12-07: typing on cable snappier than the original firmware, all connection modes, screen, RGB, PC app work. 2.4 GHz has slightly more latency than cable. 10-min deep sleep not yet tested |
+| W15 | Wired latency build lat1 (eager debounce, new matrix scanner, 8 kHz USB polling) | Tested on hardware (basic) | owner 2026-12-07: keyboard acts ok, feels snappier. loops_per_s=8042 (was ~1,700), boots=1, dropped_keys=0 over 313 s. Not yet checked: double presses, ghosting, hot-plug, suspend/resume, latency measured with a test page |
 
 ## Bluetooth
 | ID | Item | Level | Notes |
@@ -27,7 +30,7 @@ clean-room screen and radio drivers, see docs/flashing.md). Test IDs (W1, B1, ..
 | B2 | Keyboard input | Tested on hardware | basic |
 | B3 | Reconnection after sleep / out of range | Untested | |
 | B4 | Host switching Z/X/C | Tested on hardware | basic |
-| B5 | Sleep and wake on battery | Tested on hardware | wake "decently fast, similar to stock" (owner 2026-12-07) |
+| B5 | Sleep and wake on battery | Tested on hardware | wake "decently fast, similar to the original firmware" (owner 2026-12-07) |
 | B6 | Battery reporting to host | Untested | |
 | B7 | Keys held back until the link is back (no stored keys typed at wake) | Tested on hardware | owner saw no stuck-key spam after wake; dropped_keys counter 1-2 |
 | B8 | Image/GIF upload over BLE to the screen module | Tested on hardware | PC tool and PC app (app: upload of the new GUI not yet recorded) |
@@ -35,20 +38,20 @@ clean-room screen and radio drivers, see docs/flashing.md). Test IDs (W1, B1, ..
 ## 2.4 GHz (original receiver)
 | ID | Item | Level | Notes |
 |---|---|---|---|
-| G1 | Binding / pairing | Tested on hardware | needs the receiver unplugged and replugged after starting pairing; **same on stock** (owner 2026-12-07), so a receiver quirk |
+| G1 | Binding / pairing | Tested on hardware | needs the receiver unplugged and replugged after starting pairing; **same on the original firmware** (owner 2026-12-07), so a receiver quirk |
 | G2 | Keyboard input | Tested on hardware | works after unplug; earlier bug (receiver green but no keys) fixed by parsing "+CONN: Connected" |
 | G3 | Reconnection after sleep, host switching | Untested | partly seen in use |
-| G4 | Latency and stability (gaming) | Tested on hardware (latency) | owner 2026-12-07: latency ok, same as stock; long-run stability not yet |
+| G4 | Latency and stability (gaming) | Tested on hardware (latency) | owner 2026-12-07: latency ok, same as the original firmware; long-run stability not yet |
 
 ## LCD (screen module)
 | ID | Item | Level | Notes |
 |---|---|---|---|
-| L1 | Link, power on/off (Fn+Del), menu navigation by knob | Tested on hardware | owner-tested, clean-room driver too |
-| L2 | Screen off on battery, key wake, no reset | Tested on hardware | **fixed 2026-12-07**: UART break-flag interrupt loop (docs/investigation-sleep-reset.md) |
+| L1 | Link, power on/off (Fn+Del), menu navigation by knob | Tested on hardware | owner-tested |
+| L2 | Screen off on battery, key wake, no reset | Tested on hardware | **fixed 2026-12-07**: UART break-flag interrupt loop ([investigation-sleep-reset.md](investigation-sleep-reset.md)) |
 | L3 | Screen off stays off until a key press, then back (not when Fn+Del turned it off) | Tested on hardware | |
 | L4 | Time sync | Untested | |
 | L5 | Status updates (battery, connection, layer) | Implemented | not recorded in detail |
-| L6 | Image upload through the keyboard (USB passthrough) | Tested on hardware (negative) | module ignores uploads over the link; parked (docs/investigation-usb-upload.md) |
+| L6 | Image upload through the keyboard (USB passthrough) | Tested on hardware (negative) | module ignores uploads over the link; parked ([investigation-usb-upload.md](investigation-usb-upload.md)) |
 | L7 | Brightness / dimming | Not implemented | no command known |
 | L8 | Long-term stability | Untested | |
 
@@ -57,17 +60,19 @@ clean-room screen and radio drivers, see docs/flashing.md). Test IDs (W1, B1, ..
 |---|---|---|---|
 | R1 | Initialization, lighting, effects, brightness, hue/sat | Tested on hardware | basic |
 | R2 | Lights off after 1 min idle on battery, back on key press | Tested on hardware | |
-| R3 | Battery level keys (Fn+Backspace) | Tested on hardware | |
+| R3 | Battery level keys (Fn+Insert since 2026-12-07; Fn+Backspace before) | Tested on hardware | owner confirmed Fn+Insert 2026-12-07; the lights-off case was not recorded separately |
 | R4 | Link lights (selected host flashes green connecting, blue pairing) | Tested on hardware (partly) | blue pairing seen; green seen |
 | R5 | Settings persistence | Untested | |
 | R6 | Power consumption | Untested | not measured |
-| R7 | onLine RGB (website) | Not implemented | |
+| R8 | Per-key colours from the PC app (raw HID 0x2A), per-key page selects the per-key effect itself | Tested on hardware | colours owner-verified 2026-12-07; the automatic effect switch is built |
+| R9 | Bottom light keys (Fn+Left Shift + light keys, 4 modes, saved) | Implemented | built only, not tested |
+| R10 | N key flash on NKRO change; link-light keys hit the right key after the row 4 label fix | Tested on hardware (N flash) | owner confirmed Fn+N 2026-12-07 |
 
 ## Power
 | ID | Item | Level | Notes |
 |---|---|---|---|
 | P1 | Two-stage idle: lights 1 min, screen/radio 10 min | Tested on hardware | with 1-min test timers |
-| P2 | MCU deep sleep (after deep-sleep timer), key / cable / knob wake | Tested on hardware | 1-minute timers tested 2026-12-07; wake similar to stock. Release uses 10 min |
+| P2 | MCU deep sleep (after deep-sleep timer), key / cable / knob wake | Tested on hardware | 1-minute timers tested 2026-12-07; wake similar to the original firmware. Release uses 10 min |
 | P3 | Fn+Caps sleep now | Tested on hardware | lights out; screen and MCU path fixed 2026-12-07, not re-tested after the fix |
 | P4 | Idle yield on battery (1 ms sleep after 10 s no input) | Tested on hardware | first key after idle instant (owner); saving not measured |
 | P5 | Charging status, low-battery warning | Untested | |
@@ -83,13 +88,30 @@ clean-room screen and radio drivers, see docs/flashing.md). Test IDs (W1, B1, ..
 | I4 | No lost/duplicated keys on mode switch | Untested | |
 | I5 | Fault resets keyboard, reset log (`winhid.py trace`) | Tested on hardware | diagnostics in use; radio log (`winhid.py rlog`) added 2026-12-07 |
 | I6 | Simultaneous subsystems, long run (days) | Untested | |
-| I7 | Clean-room screen and radio drivers (replace the first-generation ones) | Tested on hardware | all basic features work; no latency/battery comparison yet |
+| I7 | Independently written screen and radio drivers | Tested on hardware | all basic features work; no latency/battery comparison yet |
+
+## Keys and PC app added 2026-12-07
+| ID | Item | Level | Notes |
+|---|---|---|---|
+| K1 | Fn+Backspace = screen menu back (both Backspace cells) | Tested on hardware | owner 2026-12-07 |
+| K2 | Fn+N NKRO toggle (default on, N key flashes green / red) | Tested on hardware | owner 2026-12-07; whether more than 6 keys arrive over Bluetooth / 2.4 GHz is untested |
+| K3 | Fn+Win Windows key lock | Tested on hardware | owner 2026-12-07 |
+| K4 | Fn+Q / Fn+W held 5 s: Windows / Mac layout | Implemented | built only; the Mac icon on the screen (status byte 15 = 2) is inferred |
+| K5 | Space+Z / Space+X while plugging in USB: sleep 10 / 60 min | Implemented | built only |
+| K6 | Fn+Left Shift+R held 5 s: factory reset | Implemented | built only; clears the settings EEPROM, not Bluetooth bonds or screen data |
+| K7 | Fn+Caps sleeps at once (lights, screen; processor after the settle time) | Implemented | not re-tested after the fix |
+| K8 | Fn+RShift+Del | Not implemented | permanently unmapped (owner decision) |
+| A1 | PC app: key rebinding (Keyboard tab) | Tested on hardware | owner 2026-12-07 |
+| A2 | PC app: weather icons 1 to 7 (3 cloud, 4 rain, 5 snow, 6 moon, 7 cloudy moon verified; 1 and 2 not individually verified) | Tested on hardware | owner 2026-12-07; icons 0 and 8 are not offered |
+| A3 | PC app: tray icon basics | Tested on hardware | tray menu clicks (Quit, Open), Start with Windows (HKCU Run, `--minimized`) not tested |
+| A4 | PC app: system monitor (CPU/GPU temperature, fan, network) and the elevated sensor helper (task `OpenZoom Sensors`, UDP 127.0.0.1:47613) | Implemented | not recorded as tested on the keyboard; screen scaling of fan and network values unverified |
+| A5 | PC app on Linux (hidraw backend) | Implemented | never run on a real Linux machine; sysfs lookup unit-tested with fake data |
 
 ## Test procedures (what the owner does; record date and result in the Notes column)
 - **W3 rollover:** open any key tester page, hold 6+ keys at once, including modifiers; every key must show. Repeat in wireless mode.
 - **W8 suspend/resume:** with the cable on, put the PC to sleep, wake it with a key press; the keyboard must wake the PC and type at once.
 - **B3/G3 reconnection:** on battery, leave it idle past the deep-sleep time (10 min), press a key; it must reconnect and type within a few seconds without switching modes. Repeat on BT and 2.4 GHz. Move the PC out of range and back (BT).
-- **B6 battery reporting:** check the battery level shown by the host OS (Bluetooth device page) against the Fn+Backspace key lights.
+- **B6 battery reporting:** check the battery level shown by the host OS (Bluetooth device page) against the Fn+Insert key lights.
 - **G4 latency:** on 2.4 GHz play a game or a key-latency test page for 30 min; note any missed or stuck keys. Compare to cable.
 - **L4/L5:** change the layer and mode, watch the screen status; set the PC time and check the screen clock.
 - **R5 persistence:** set an effect and brightness, unplug the battery side/power-cycle by the sleep path, check it comes back.
@@ -97,3 +119,8 @@ clean-room screen and radio drivers, see docs/flashing.md). Test IDs (W1, B1, ..
 - **P6 battery life:** full charge, 2.4 GHz connected, typical use; log the time until empty, once with lights at your normal setting and once with lights off.
 - **I1-I4:** type fast while the screen changes (knob menu) and while a GIF plays; compare with the screen off. Switch Z/X/C/V quickly 10 times while typing; look for stuck or doubled keys.
 - **I6 long run:** leave connected for 3 days with normal use; check the reset log (`winhid.py trace`) for unexpected resets (boots count).
+
+## Per-LED colours: hardware findings (2026-12-07, owner-verified)
+- Per-key colour writes from the PC app work on hardware (per-key effect, raw HID 0x2A).
+- LED chain: left shift has two LEDs (65, 66), Z to slash are 67..76, right shift has two LEDs (77, 78), Up is 79, left Ctrl 80, Right arrow 91. keyboard.json and the app map follow this.
+- Underglow: 8 LEDs (92..99). Front, next to the arrow keys, left to right: F1=98, F2=93, F3=94. Case corner, from the case edge to the inside: C1=99, C2=92, C3=97, C4=96, C5=95. The app draws them that way with an arrow.

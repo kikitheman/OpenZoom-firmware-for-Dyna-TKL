@@ -40,7 +40,7 @@
 // NAME per channel (3 x 300 ms), DISCONN (2 x 300 ms).
 // GAP: every other value below is a guess.
 #define SCRIPT_TRIES 3        // GAP: tries for init-script commands other than AT
-#define SCRIPT_TIMEOUT_MS 1000 // GAP: 1000 ms per command, spec A.4
+#define SCRIPT_TIMEOUT_MS 1000 // GAP: stock figure is 1000 ms per command (older image), spec A.4
 #define VERSION_TRIES 1       // GAP: spec A.3 says "no +VERSION line = reset"; tries not given
 #define CONNECT_TRIES 3       // GAP: tries for AT+CONN=3 / AT+DISCOVER=2
 #define CONNECT_TIMEOUT_MS 500 // GAP
@@ -61,14 +61,31 @@
 #define BATTERY_REFRESH_MS 60000      // spec A.6
 #define RECONNECT_MIN_INTERVAL_MS 2000 // spec A.6
 #define KEY_MAX_AGE_MS 5000           // spec A.6
-#define OTA_QUIET_MS 60000            // spec A.5 ("OTA:02": quiet for 60 s)
+#define OTA_QUIET_MS 60000            // spec A.5 ("OTA:02": stock stays quiet 60 s)
 
-// Pacing (spec A.5 / A.7)
-#define HID_GAP_BT_MS 5
-#define HID_GAP_24G_MS 2
+// Pacing (spec A.5 / A.7). The gap between two HID frames is an OpenZoom design value (protocol-specs.md A.7 [DESIGN]),
+// not a module limit that is known from the specs. The gaps may be changed at build time (-DHID_GAP_24G_MS=1) to test;
+// the default stays 2 ms until a fast-roll test on hardware shows no dropped or stuck keys
+// (docs/latency-wireless-and-wake.md, test W3). The module's own pause request (event 0x200) still applies on top.
+#ifndef HID_GAP_BT_MS
+#    define HID_GAP_BT_MS 5
+#endif
+#ifndef HID_GAP_24G_MS
+#    define HID_GAP_24G_MS 2
+#endif
 #define PAUSE_BT_MS 50
 #define PAUSE_24G_MS 20
 #define HID_TO_CMD_GAP_MS 10 // spec A.2
+
+// Queries (battery, LED page) are optional work: they must not sit in front of a key frame. While a key frame is queued
+// or one left less than QUERY_TYPING_QUIET_MS ago they are held back, but never longer than QUERY_MAX_DEFER_MS past their
+// due time (so the Caps/Num LED state and the battery level still arrive during long typing). Design values.
+#ifndef QUERY_TYPING_QUIET_MS
+#    define QUERY_TYPING_QUIET_MS 60
+#endif
+#ifndef QUERY_MAX_DEFER_MS
+#    define QUERY_MAX_DEFER_MS 1000
+#endif
 
 // Queue sizes
 #define FRAME_QUEUE_SIZE 32 // spec A.7 (OpenZoom value)
@@ -214,6 +231,9 @@ static struct {
     uint16_t bat_mv;
     uint8_t  host_leds;
 
+    // trace: time of the wake that started the module (0 = none pending), for wake_link_ms
+    uint32_t woke_at;
+
     // pacing
     uint32_t next_tx_ms;
     uint32_t last_hid_ms;
@@ -247,6 +267,11 @@ static void set_link(zw_link_t l, uint32_t now) {
     if (g.link == l) return;
     g.link       = l;
     g.link_since = now;
+    if (l == ZW_LINK_UP && g.woke_at) { // wake (from module sleep) to link up, shown by winhid.py trace
+        uint32_t d                   = now - g.woke_at;
+        zd_trace.run[0].wake_link_ms = d > 0xFFFF ? 0xFFFF : (uint16_t)d;
+        g.woke_at                    = 0;
+    }
     zw_status_changed_kb();
 }
 
@@ -516,6 +541,7 @@ static bool ensure_awake(void) {
     if (g.sleeping || g.phase == PH_ASLEEP || g.phase == PH_RETRY_WAIT) {
         g.fail_count = 0;
         begin_start();
+        g.woke_at = timer_read32() | 1; // begin_start() does not touch it; never 0
         return true;
     }
     return false;
@@ -573,6 +599,7 @@ static void tq_age(uint32_t now) {
     for (uint8_t i = 0; i < g.tq_n;) {
         if (!g.tq[i].keep && (uint32_t)(now - g.tq[i].t) >= KEY_MAX_AGE_MS) {
             dropped |= (uint8_t)(1u << g.tq[i].type);
+            if (zd_trace.dropped_keys != 0xFF) zd_trace.dropped_keys++;
             tq_remove(i);
         } else {
             i++;
@@ -806,6 +833,12 @@ static void rx_poll(uint32_t now) {
 
 // ---------------------------------------------------------------- periodic work
 
+// False while a key frame is waiting or one went out a moment ago: optional queries wait (until `due + QUERY_MAX_DEFER_MS`).
+static bool query_may_start(uint32_t now, uint32_t due) {
+    bool busy = g.tq_n != 0 || (uint32_t)(now - g.last_hid_ms) < QUERY_TYPING_QUIET_MS;
+    return !busy || (uint32_t)(now - due) >= QUERY_MAX_DEFER_MS;
+}
+
 static void run_jobs(uint32_t now) {
     if (g.phase != PH_RUN || g.in_script || g.sleeping) return;
 
@@ -835,7 +868,7 @@ static void run_jobs(uint32_t now) {
         if (g.link == ZW_LINK_CONNECTING) step_push(OP_CONNQ, 0);
         return;
     }
-    if (g.ledpage_pending && reached(now, g.ledpage_due) && g.link == ZW_LINK_UP) {
+    if (g.ledpage_pending && reached(now, g.ledpage_due) && g.link == ZW_LINK_UP && query_may_start(now, g.ledpage_due)) {
         g.ledpage_pending = false;
         step_push(OP_LEDPAGE, 0);
         return;
@@ -849,7 +882,7 @@ static void run_jobs(uint32_t now) {
         return;
     }
     // GAP: "in use" is taken as link up or USB power present.
-    if (reached(now, g.bat_due) && (g.link == ZW_LINK_UP || zw_usb_power())) {
+    if (reached(now, g.bat_due) && (g.link == ZW_LINK_UP || zw_usb_power()) && query_may_start(now, g.bat_due)) {
         g.bat_due = now + BATTERY_REFRESH_MS;
         step_push(OP_BATSTATE, 0);
     }

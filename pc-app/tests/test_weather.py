@@ -11,12 +11,13 @@ def test_temp_encoding():
     assert W.encode_temp(5000) == 0x7FFF
 
 
-def test_icon_mapping_follows_vendor_page():
+def test_icon_mapping_matches_screen_icons():
     assert W.icon_for(0, True) == 1 and W.icon_for(1, False) == 6
     assert W.icon_for(2, True) == 2 and W.icon_for(2, False) == 7
-    assert W.icon_for(3, True) == 5 and W.icon_for(45, True) == 5
-    assert W.icon_for(63, True) == 6 and W.icon_for(73, True) == 7 and W.icon_for(95, True) == 8
-    assert W.icon_for(999, True) == 0
+    assert W.icon_for(3, True) == 3 and W.icon_for(45, False) == 3
+    assert W.icon_for(63, True) == 4 and W.icon_for(73, False) == 5 and W.icon_for(95, True) == 4
+    assert W.icon_for(999, True) == 3
+    assert sorted(W.ICON_NAMES) == [1, 2, 3, 4, 5, 6, 7]
 
 
 def test_payload_and_frame():
@@ -65,7 +66,7 @@ def test_lookup_with_fake_fetch():
         return {"current": {"temperature_2m": 12.3, "weather_code": 61, "is_day": 1},
                 "daily": {"temperature_2m_max": [14.0], "temperature_2m_min": [9.5]}}
     d = W.lookup("Testville", fetch)
-    assert d["icon"] == 6 and d["temp"] == 12.3 and d["tmax"] == 14.0 and d["text"] == "Light rain"
+    assert d["icon"] == 4 and d["temp"] == 12.3 and d["tmax"] == 14.0 and d["text"] == "Light rain"
     with pytest.raises(W.WeatherError):
         W.lookup("", fetch)
     with pytest.raises(W.WeatherError):

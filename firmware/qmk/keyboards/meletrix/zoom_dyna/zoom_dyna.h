@@ -10,6 +10,9 @@ enum zd_screen_keycodes {
     SCR_ENT,
     SCR_BACK,
     SCR_TOG,
-    ZD_BATT, // Fn + Backspace: show the battery level on the number row while held
+    ZD_BATT, // Fn + Insert: show the battery level on the number row while held
     ZD_SLEEP, // Fn + Caps: sleep now (on battery; any other key cancels or wakes)
+    ZD_WIN,    // Fn + Q held 5 s: Windows layout
+    ZD_MAC,    // Fn + W held 5 s: Mac layout (Alt and GUI swapped)
+    ZD_FRESET, // Fn + Left Shift + R held 5 s: factory reset
 };

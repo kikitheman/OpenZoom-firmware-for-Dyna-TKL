@@ -10,6 +10,7 @@
 #include "host_driver.h"
 #include "usb_main.h"
 #include "zd_screen.h"
+#include "zd_keys.h"
 
 #define VBUS_PIN A9   // high = USB power present
 #define CHARGE_PIN A0 // low = charging (inferred)
@@ -276,6 +277,7 @@ static void power_task(void) {
     bool changed = false;
     if (vbus_raw != vbus && timer_elapsed32(vbus_time) >= 100) {
         vbus = vbus_raw;
+        if (vbus) zd_keys_usb_plugged(); // Space+Z / Space+X held while plugging in: sleep time
         // Unplugging counts as activity: the idle timer must not already be
         // running out, or lights and screen would blank the moment the cable leaves.
         last_matrix_activity_trigger();
@@ -368,9 +370,17 @@ void zw_task(void) {
         radio_init(radio_ch);
         zd_trace_stage(ZD_STAGE_RADIO_INIT);
     }
-    if (radio_started) radio_task();
+    if (radio_started) {
+        uint32_t t0 = zd_cyc();
+        radio_task();
+        zd_stall_since(ZD_STALL_RADIO, t0);
+    }
 #else
-    radio_task();
+    {
+        uint32_t t0 = zd_cyc();
+        radio_task();
+        zd_stall_since(ZD_STALL_RADIO, t0);
+    }
 #endif
 
     if (zw_battery_deep_idle()) radio_sleep();
@@ -404,11 +414,18 @@ bool zw_sleep_requested(void) {
     return sleep_requested;
 }
 
+bool zw_bt_on_battery(void) {
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && selected >= ZW_CH_BT1 && selected <= ZW_CH_BT3;
+}
+
 bool zw_battery_idle(void) {
     if (vbus || charging) sleep_requested = false; // a cable ends the request
     if (sleep_requested) return true;
+#if ZW_BT_SCREEN_MS > 0
+    if (zw_bt_on_battery() && last_input_activity_elapsed() > ZW_BT_SCREEN_MS) return true; // Bluetooth only: screen off earlier
+#endif
 #if ZW_SLEEP_MS > 0
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > ZW_SLEEP_MS;
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > zd_sleep_ms(ZW_SLEEP_MS);
 #else
     return false;
 #endif
@@ -426,10 +443,18 @@ bool zw_battery_lights_idle(void) {
 bool zw_battery_deep_idle(void) {
     if (sleep_requested && !vbus && !charging) return true;
 #if ZW_DEEP_MS > 0
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > ZW_DEEP_MS;
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > zd_sleep_ms(ZW_DEEP_MS);
 #else
     return false;
 #endif
+}
+
+// The radio module sleeps while the processor does (zw_ready_for_mcu_sleep). Waking it takes the reset sequence and the
+// start-up script (hundreds of ms), which otherwise starts only when the first key frame is queued, a scan pass later.
+// Same call that radio_send() makes, only earlier: the activity timer is restarted by the caller, so the module is not
+// put back to sleep before the idle time has run out again.
+void zw_wake_hint(void) {
+    if (selected != ZW_CH_USB && !vbus) radio_wake();
 }
 
 bool zw_ready_for_mcu_sleep(void) {

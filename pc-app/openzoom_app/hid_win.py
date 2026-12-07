@@ -4,8 +4,6 @@ hidapi was tried first, but no wheel exists for this Python, so ctypes is used (
 """
 import ctypes as C
 import ctypes.wintypes as W
-import threading
-
 from .via import TransportError, REPORT
 
 VID, PID = 0x5542, 0xC987
@@ -16,6 +14,7 @@ try:
     hidd = C.WinDLL("hid", use_last_error=True)
     k32 = C.WinDLL("kernel32", use_last_error=True)
     k32.CreateFileW.restype = W.HANDLE
+    k32.CreateEventW.restype = W.HANDLE
     setupapi.SetupDiGetClassDevsW.restype = W.HANDLE
 except (OSError, AttributeError):  # not Windows (tests)
     setupapi = hidd = k32 = None
@@ -81,43 +80,85 @@ def find_raw_path():
     return None
 
 
+class _OVERLAPPED(C.Structure):
+    _fields_ = [("Internal", C.c_size_t), ("InternalHigh", C.c_size_t), ("Offset", W.DWORD),
+                ("OffsetHigh", W.DWORD), ("hEvent", W.HANDLE)]
+
+
+_FILE_FLAG_OVERLAPPED = 0x40000000
+_ERROR_IO_PENDING = 997
+_WAIT_OBJECT_0 = 0
+
+
+class _Read:
+    """One overlapped ReadFile: no helper thread, the wait happens on an event with a timeout."""
+
+    def __init__(self, t):
+        self.t = t
+        self.buf = C.create_string_buffer(REPORT + 1)
+        self.ov = _OVERLAPPED()
+        self.ov.hEvent = t.ev
+        k32.ResetEvent(W.HANDLE(t.ev))
+        self.got = W.DWORD()
+        self.failed = False
+        if not k32.ReadFile(W.HANDLE(t.rh), self.buf, REPORT + 1, None, C.byref(self.ov)):
+            self.failed = C.get_last_error() != _ERROR_IO_PENDING
+
+    def result(self, timeout_s):
+        """-> bytes, b"" when the read failed (unplugged), or None on timeout (the read is cancelled)."""
+        if self.failed:
+            return b""
+        h = W.HANDLE(self.t.rh)
+        if k32.WaitForSingleObject(W.HANDLE(self.t.ev), int(timeout_s * 1000)) != _WAIT_OBJECT_0:
+            k32.CancelIoEx(h, C.byref(self.ov))
+            # wait for the cancel to finish: the buffer must stay valid until Windows is done with it
+            if k32.GetOverlappedResult(h, C.byref(self.ov), C.byref(self.got), True) and self.got.value:
+                return self.buf.raw[:self.got.value]  # arrived just before the cancel
+            return None
+        if k32.GetOverlappedResult(h, C.byref(self.ov), C.byref(self.got), False) and self.got.value:
+            return self.buf.raw[:self.got.value]
+        return b""
+
+
 class Transport:
     def __init__(self, path, timeout=1.0):
         self.timeout = timeout
-        self.rh = _open(path, 0x80000000)
+        self.ev = None
+        self.rh = k32.CreateFileW(path, 0x80000000, 3, None, 3, _FILE_FLAG_OVERLAPPED, None)
+        if self.rh in (None, W.HANDLE(-1).value):
+            self.rh = None
         self.wh = _open(path, 0x40000000)
-        if self.rh is None or self.wh is None:
+        self.ev = k32.CreateEventW(None, True, False, None)
+        if self.rh is None or self.wh is None or not self.ev:
             self.close()
             raise TransportError("Cannot open the keyboard (another program may be using it).")
 
     def close(self):
-        for h in (getattr(self, "rh", None), getattr(self, "wh", None)):
+        for h in (getattr(self, "rh", None), getattr(self, "wh", None), getattr(self, "ev", None)):
             if h:
                 k32.CloseHandle(W.HANDLE(h))
-        self.rh = self.wh = None
+        self.rh = self.wh = self.ev = None
+
+    def _drain(self, max_reports: int = 16):
+        """Discard reports the keyboard sent on its own (screen status, late replies) so the
+        next reply we read is really the answer to our request."""
+        for _ in range(max_reports):
+            if not _Read(self).result(0.015):
+                return
 
     def exchange(self, data: bytes) -> bytes:
-        res = {}
-
-        def rd():
-            buf = C.create_string_buffer(REPORT + 1)
-            got = W.DWORD()
-            if k32.ReadFile(W.HANDLE(self.rh), buf, REPORT + 1, C.byref(got), None) and got.value:
-                res["d"] = buf.raw[:got.value]
-
-        t = threading.Thread(target=rd, daemon=True)
-        t.start()
+        if self.rh is None:
+            raise TransportError("The keyboard is not open.")
+        self._drain()
+        rd = _Read(self)  # queued before the write, so the answer cannot be missed
         out = b"\x00" + data
         n = W.DWORD()
         if not k32.WriteFile(W.HANDLE(self.wh), out, len(out), C.byref(n), None):
-            k32.CancelIoEx(W.HANDLE(self.rh), None)
+            rd.result(0)
             raise TransportError("Write to the keyboard failed (was it unplugged?).")
-        t.join(self.timeout)
-        if t.is_alive():
-            k32.CancelIoEx(W.HANDLE(self.rh), None)
-            t.join(1)
+        d = rd.result(self.timeout)
+        if d is None:
             raise TransportError("The keyboard did not answer.")
-        d = res.get("d")
         if not d:
             raise TransportError("Read from the keyboard failed (was it unplugged?).")
         return d[1:] if len(d) == REPORT + 1 else d

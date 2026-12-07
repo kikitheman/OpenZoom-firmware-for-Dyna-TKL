@@ -3,12 +3,17 @@
 Every write happens only on a button press. Controls are labelled with how they were verified:
 all of them are "from firmware source" until the owner has tested them on hardware.
 """
+import threading
+import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import via as V
-from . import settings
+from . import settings, theme
 from .kbd_layout import OPTION_NAMES
+from .colorwheel import hex_color
+from .autoconnect import Watcher, next_action
+from .perkey import PerKeyClient
 
 # VIA layout-options bits (VIA packs the LAST label of via.json at bit 0):
 OPTION_BITS = {"split_space": 0, "split_lshift": 1, "iso_enter": 2, "split_rshift": 3, "split_bspace": 4}
@@ -39,10 +44,13 @@ class KeyboardTab(ttk.Frame):
         self.opts = dict(settings.load().get("layout_opts", {}))
         self.layer = tk.IntVar(value=0)
         self._rgb_job = None
+        self._busy, self._next_try, self._conn_time = False, 0.0, 0.0
+        self.auto_connect = bool(settings.get("auto_connect"))
+        self.on_connected = None  # callback: the keyboard was just connected (gui wires the screen time sync)
 
         top = ttk.Frame(self)
         top.pack(fill="x")
-        self.state = ttk.Label(top, text="", font=("Segoe UI Semibold", -15))
+        self.state = ttk.Label(top, text="", font=theme.font(15, True))
         self.state.pack(side="left")
         ttk.Button(top, text="Connect / refresh", command=self.connect).pack(side="right")
         self.info = ttk.Label(self, text="", foreground="gray")
@@ -55,10 +63,17 @@ class KeyboardTab(ttk.Frame):
         self._build_tool()
         self._enable(False)
         self.state.config(text="Not connected")
-        self.info.config(text="Use the USB cable. Press Connect / refresh.")
+        self.watcher = Watcher(self._probe)
+        if self.auto_connect:
+            self.info.config(text="Use the USB cable. The app connects by itself when the keyboard is plugged in.")
+            self.watcher.start()
+        else:
+            self.info.config(text="Use the USB cable. Press Connect / refresh.")
+        self._tick_job = self.after(500, self._watch_tick)
 
     # ---------------------------------------------------------------- connect
     def _enable(self, on):
+        self.wheel.enabled = on
         for w in self._writers:
             try:
                 w.config(state="normal" if on else "disabled")
@@ -66,57 +81,148 @@ class KeyboardTab(ttk.Frame):
                 pass
 
     def connect(self):
+        """Manual connect/refresh (button). The HID work runs on a worker thread; the UI stays responsive."""
+        self._start_connect()
+
+    def _probe(self):
+        if self.connect_fn:
+            return True
+        from . import hid
+        return bool(hid.find_raw_path())
+
+    def _start_connect(self):
+        if self._busy:
+            return
+        self._busy = True
         self._close()
+        self._enable(False)
+        self.state.config(text="Connecting...")
+        self.set_status("Connecting", "Looking for the keyboard...")
+        box = {}
+
+        def work():
+            try:
+                box["r"] = self._do_connect()
+            except Exception as e:  # reported on the UI thread
+                box["e"] = e
+            box["done"] = True
+        threading.Thread(target=work, daemon=True, name="hid-connect").start()
+        self.after(40, self._poll_connect, box)
+
+    def _do_connect(self):
+        """Worker thread: open the device and read everything (reads only). Returns a dict or None if not found."""
+        if self.connect_fn:
+            tr = self.connect_fn()
+        else:
+            from . import hid
+            path = hid.find_raw_path()
+            tr = hid.Transport(path) if path else None
+        if tr is None:
+            return None
         try:
-            if self.connect_fn:
-                self.transport = self.connect_fn()
-            else:
-                from . import hid_win
-                path = hid_win.find_raw_path()
-                self.transport = hid_win.Transport(path) if path else None
-        except V.TransportError as e:
+            via = V.Via(tr)
+            r = {"transport": tr, "via": via, "pv": via.protocol_version(), "fw": via.firmware_version()}
+            r["layers"] = max(1, min(8, via.layer_count()))
+            r["keymap"] = via.read_keymap(r["layers"])
+            r["enc"] = self._read_encoders(via, r["layers"])
+            r["lopts"] = via.layout_options()
+            r["rgb"] = via.rgb_get()
+            r["tool"] = via.tool_get()
+            r["kcv"] = via.keycodes_version() & 0xFF
+            return r
+        except Exception:
+            try:
+                tr.close()
+            except Exception:
+                pass
+            raise
+
+    def _poll_connect(self, box):
+        if not box.get("done"):
+            self.after(40, self._poll_connect, box)
+            return
+        self._busy = False
+        self._next_try = time.monotonic() + 3.0  # back-off before the auto-connector tries again
+        e = box.get("e")
+        if isinstance(e, V.TransportError):
             self._fail(str(e))
             return
-        if self.transport is None:
-            self._fail("Keyboard not found. Connect it with the USB cable (Bluetooth and 2.4 GHz cannot be configured).")
-            return
-        self.via = V.Via(self.transport)
-        try:
-            pv = self.via.protocol_version()
-            fw = self.via.firmware_version()
-            self.layers = max(1, min(8, self.via.layer_count()))
-            self.keymap = self.via.read_keymap(self.layers)
-            self.enc = self._read_encoders()
-            self.lopts = self.via.layout_options()
-            self.rgb = self.via.rgb_get()
-            self.tool = self.via.tool_get()
-        except (V.TransportError, V.ViaError) as e:
+        if isinstance(e, V.ViaError):
             self._fail("Keyboard found but did not answer correctly: %s" % e)
             return
+        if e is not None:
+            self._fail("Unexpected error: %r" % (e,))
+            return
+        r = box.get("r")
+        if r is None:
+            self._fail("Keyboard not found. Connect it with the USB cable (Bluetooth and 2.4 GHz cannot be configured).")
+            return
+        self.transport, self.via = r["transport"], r["via"]
+        self._conn_time = time.monotonic()
+        self.layers, self.keymap, self.enc, self.lopts, self.rgb, self.tool = (
+            r["layers"], r["keymap"], r["enc"], r["lopts"], r["rgb"], r["tool"])
         self.state.config(text="Connected (USB)")
         self.info.config(text="VIA protocol 0x%04X, firmware value 0x%08X, %d layers, keycodes %s"
-                         % (pv, fw, self.layers, "0.0.%d" % (self.via.keycodes_version() & 0xFF)))
+                         % (r["pv"], r["fw"], self.layers, "0.0.%d" % r["kcv"]))
         self.set_status("Idle", "Keyboard connected")
         self.opts = unpack_options(self.lopts)  # firmware value wins
         for k, v in self.opt_vars.items():
             v.set(self.opts[k])
         self.view.set_options(self.opts)
+        self.perkey.view.set_options(self.opts)
         self._enable(True)
         self._draw_keys()
+        if getattr(self.via, "t", None) is not None:
+            self.perkey.attach(PerKeyClient(self.via.t))
         self._load_rgb()
         self._load_tool()
+        if self.on_connected:
+            self.on_connected()
 
-    def _read_encoders(self):
+    # ---------------------------------------------------------------- auto-connect
+    def set_auto_connect(self, on):
+        self.auto_connect = bool(on)
+        if on:
+            self.watcher.start()
+        else:
+            self.watcher.stop()
+
+    def _watch_tick(self):
+        try:
+            # the watcher result can be up to 2 s old: do not call a just-made connection "unplugged"
+            seen = (self.watcher.present or time.monotonic() - self._conn_time < 3.5 or not self.watcher.running)                 if self.via is not None else self.watcher.present
+            act = next_action(self.auto_connect, seen, self.via is not None, self._busy)
+            if act == "connect" and time.monotonic() >= self._next_try:
+                self._start_connect()
+            elif act == "disconnect":
+                self._fail("Keyboard unplugged. It reconnects by itself when plugged in again."
+                           if self.auto_connect else "Keyboard unplugged. Press Connect / refresh after plugging it in.")
+                self.set_status("Idle", "Keyboard disconnected")
+        finally:
+            self._tick_job = self.after(1000, self._watch_tick)
+
+    def destroy(self):
+        self.watcher.stop()
+        if getattr(self, "_tick_job", None):
+            self.after_cancel(self._tick_job)
+        super().destroy()
+
+    @staticmethod
+    def _read_encoders(via, layers):
         out = {}
-        for l in range(self.layers):
+        for l in range(layers):
             for cw in (0, 1):
                 try:
-                    out[(l, cw)] = self.via.get_encoder(l, 0, cw)
+                    out[(l, cw)] = via.get_encoder(l, 0, cw)
                 except V.ViaError:
                     return {}  # firmware without dynamic encoders
         return out
 
+    def _perkey_label(self, cell):
+        return V.keycode_name(self._code(0, *cell)) if self.keymap else ""
+
     def _fail(self, msg):
+        self.perkey.detach()
         self._close()
         self.state.config(text="Keyboard not connected")
         self.info.config(text=msg)
@@ -160,17 +266,16 @@ class KeyboardTab(ttk.Frame):
             self.opt_vars[key] = v
             self._opt_btns.append(ttk.Checkbutton(opt, text=label, variable=v, command=lambda k=key: self._opt_changed(k)))
         left.bind("<Configure>", lambda e: self._lazy("optflow", self._flow_options, left))
-        from . import theme as _theme
         self.view = KeyboardView(left, self.pick, lambda cell: self._code(self.layer.get(), *cell),
-                                 _theme.get_theme())
+                                 theme.get_theme())
         self.view.set_options(self.opts)
         self.view.grid(row=1, column=0, sticky="nsew")
         info = ttk.Frame(left, style="Card.TFrame", padding=10)
         info.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         self.sel_lbl = ttk.Label(info, text="Click a key on the keyboard, then click a code in the list.",
-                                 font=("Segoe UI Semibold", -15))
+                                 font=theme.font(15, True))
         self.sel_lbl.pack(side="left")
-        self.applied = tk.Label(info, text="", fg="white", bg="#5b6470", font=("Segoe UI Semibold", -12), padx=8)
+        self.applied = tk.Label(info, text="", fg="white", bg="#5b6470", font=theme.font(12, True), padx=8)
         r = ttk.Button(info, text="Reset keymap to firmware defaults", command=self.reset_keymap)
         r.pack(side="right")
         self._writers.append(r)
@@ -181,7 +286,7 @@ class KeyboardTab(ttk.Frame):
         right = ttk.Frame(f, style="Card.TFrame", padding=10)
         right.grid(row=0, column=1, sticky="ns", padx=(12, 0))
         f.columnconfigure(1, minsize=230)
-        ttk.Label(right, text="Key codes", font=("Segoe UI Semibold", -17)).pack(anchor="w")
+        ttk.Label(right, text="Key codes", font=theme.font(17, True)).pack(anchor="w")
         self.cats = V.categories()
         self.cat = tk.StringVar(value="Basic")
         cb = ttk.Combobox(right, textvariable=self.cat, values=["All"] + list(self.cats), state="readonly", width=24)
@@ -193,7 +298,7 @@ class KeyboardTab(ttk.Frame):
         lf = ttk.Frame(right)
         lf.pack(fill="both", expand=True)
         self.lb = tk.Listbox(lf, width=22, exportselection=False, activestyle="none", relief="flat",
-                             font=("Segoe UI", -13))
+                             font=theme.font(13))
         sb = ttk.Scrollbar(lf, command=self.lb.yview)
         self.lb.config(yscrollcommand=sb.set)
         self.lb.pack(side="left", fill="both", expand=True)
@@ -213,6 +318,7 @@ class KeyboardTab(ttk.Frame):
         self.opts[key] = self.opt_vars[key].get()
         settings.update(layout_opts=dict(self.opts))
         self.view.set_options(self.opts)
+        self.perkey.view.set_options(self.opts)
         if self.via:  # all five options live in the keyboard (via.json layout options)
             def go():
                 cur = self.via.layout_options()
@@ -298,7 +404,7 @@ class KeyboardTab(ttk.Frame):
         def go():
             self.via.reset_keymap()
             self.keymap = self.via.read_keymap(self.layers)
-            self.enc = self._read_encoders()
+            self.enc = self._read_encoders(self.via, self.layers)
             return True
         if self._do(go, "Resetting the keymap"):
             self.view.flash.clear()
@@ -307,41 +413,56 @@ class KeyboardTab(ttk.Frame):
 
     # ---------------------------------------------------------------- RGB
     def _build_rgb(self):
-        f = ttk.Frame(self.nb, padding=16)
-        self.nb.add(f, text="Lighting")
-        ttk.Label(f, text="Live changes; press Save to keep them after unplugging. " + SRC_NOTE
-                  + " Effect numbering is derived from the firmware's enabled effects.", foreground="gray",
-                  wraplength=700).pack(anchor="w", pady=(0, 10))
+        from .colorwheel import ColorWheel
+        outer = ttk.Frame(self.nb, padding=6)
+        self.nb.add(outer, text="Lighting")
+        self.light_nb = ttk.Notebook(outer)
+        self.light_nb.pack(fill="both", expand=True)
+        f = ttk.Frame(self.light_nb, padding=16)
+        self.light_nb.add(f, text="Effects")
+        f.columnconfigure(0, weight=3, minsize=300)
+        f.columnconfigure(1, weight=2, minsize=200)
+        f.rowconfigure(1, weight=1)
+        self.rgb_note = ttk.Label(f, text="Live changes; press Save to keep them after unplugging. " + SRC_NOTE
+                                  + " Effect numbering is derived from the firmware's enabled effects.", foreground="gray",
+                                  wraplength=600, justify="left")
+        self.rgb_note.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        f.bind("<Configure>", lambda e: self._lazy("rgbw", lambda: self.rgb_note.config(wraplength=max(200, f.winfo_width() - 40)), ms=60))
+        ctl = ttk.Frame(f)
+        ctl.grid(row=1, column=0, sticky="new", padx=(0, 16))
+        ctl.columnconfigure(1, weight=1)
         self.v_eff = tk.StringVar()
-        row = ttk.Frame(f)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Effect", width=12).pack(side="left")
-        cb = ttk.Combobox(row, textvariable=self.v_eff, values=[n for _, n in V.EFFECTS], state="readonly", width=24)
-        cb.pack(side="left")
+        ttk.Label(ctl, text="Effect").grid(row=0, column=0, sticky="w", pady=4)
+        cb = ttk.Combobox(ctl, textvariable=self.v_eff, values=[n for _, n in V.EFFECTS], state="readonly", width=24)
+        cb.grid(row=0, column=1, columnspan=2, sticky="ew", padx=(12, 0), pady=4)
         cb.bind("<<ComboboxSelected>>", lambda e: self._send_effect())
-        self.vars = {}
-        self.spins = {}
-        self._scales = []
-        f.bind("<Configure>", lambda e: self._lazy("rgbw", self._size_scales, f))
+        self.vars, self.spins = {}, {}
         ws = [cb]
-        for key, label in (("brightness", "Brightness"), ("speed", "Speed"), ("hue", "Hue"), ("sat", "Saturation")):
+        for i, (key, label) in enumerate((("brightness", "Brightness"), ("speed", "Speed"), ("sat", "Saturation"), ("hue", "Hue (0-255)")), 1):
             v = tk.IntVar(value=0)
             self.vars[key] = v
-            row = ttk.Frame(f)
-            row.pack(fill="x", pady=4)
-            ttk.Label(row, text=label, width=12).pack(side="left")
-            sp = ttk.Spinbox(row, from_=0, to=255, width=5, command=lambda k=key: self._from_spin(k))
-            sp.pack(side="left")
+            ttk.Label(ctl, text=label).grid(row=i, column=0, sticky="w", pady=4)
+            if key != "hue":  # hue is picked on the wheel; the number box gives exact entry
+                s = ttk.Scale(ctl, from_=0, to=255, variable=v, command=lambda _=None, k=key: self._rgb_changed(k))
+                s.grid(row=i, column=1, sticky="ew", padx=12, pady=4)
+                ws.append(s)
+            sp = ttk.Spinbox(ctl, from_=0, to=255, width=5, command=lambda k=key: self._from_spin(k))
+            sp.grid(row=i, column=2 if key != "hue" else 1, sticky="w" if key == "hue" else "e", padx=(12, 0) if key == "hue" else 0, pady=4)
             sp.bind("<Return>", lambda e, k=key: self._from_spin(k))
             sp.bind("<FocusOut>", lambda e, k=key: self._from_spin(k))
             self.spins[key] = sp
-            s = ttk.Scale(row, from_=0, to=255, variable=v, length=240, command=lambda _=None, k=key: self._rgb_changed(k))
-            s.pack(side="left", padx=12)
-            self._scales.append(s)
-            ws += [s, sp]
-        sv = ttk.Button(f, text="Save lighting to keyboard", style="Accent.TButton", command=self.rgb_save)
-        sv.pack(anchor="w", pady=10)
+            ws.append(sp)
+        ttk.Label(ctl, text="Colour").grid(row=5, column=0, sticky="w", pady=4)
+        self.swatch = tk.Frame(ctl, height=28, highlightthickness=1, highlightbackground=theme.colors()["border"])
+        self.swatch.grid(row=5, column=1, columnspan=2, sticky="ew", padx=(12, 0), pady=4)
+        sv = ttk.Button(ctl, text="Save lighting to keyboard", style="Accent.TButton", command=self.rgb_save)
+        sv.grid(row=6, column=0, columnspan=3, sticky="w", pady=14)
+        self.wheel = ColorWheel(f, self._wheel_picked, bg=theme.colors()["bg"])
+        self.wheel.grid(row=1, column=1, sticky="nsew")
         self._writers += ws + [sv]
+        from .perkey_tab import PerKeyPanel
+        self.perkey = PerKeyPanel(self.light_nb, self._perkey_label, self.set_status)
+        self.light_nb.add(self.perkey, text="Per-key colours")
 
     def _flow_options(self, left):
         """Layout toggles: one row if the width allows it, otherwise wrap onto several rows."""
@@ -360,12 +481,6 @@ class KeyboardTab(ttk.Frame):
             self.after_cancel(jobs[key])
         jobs[key] = self.after(ms, lambda: (jobs.pop(key, None), fn(*a)))
 
-    def _size_scales(self, f):
-        n = max(160, min(560, f.winfo_width() - 260))  # stretch with the window, capped
-        for sc in self._scales:
-            if int(float(sc.cget("length"))) != n:
-                sc.config(length=n)
-
     def _load_rgb(self):
         r = self.rgb
         names = dict(V.EFFECTS)
@@ -375,6 +490,27 @@ class KeyboardTab(ttk.Frame):
             self.vars[k].set(r[k])
             self.spins[k].set(r[k])
         self._loading = False
+        self._sync_wheel()
+
+    def _wheel_picked(self, hue, sat):
+        """Wheel click/drag: same debounced VIA colour write as the number boxes."""
+        if not self.via:
+            return
+        self._loading = True  # set the boxes without sending each one
+        self.vars["hue"].set(hue)
+        self.vars["sat"].set(sat)
+        self.spins["hue"].set(hue)
+        self.spins["sat"].set(sat)
+        self._loading = False
+        self._sync_wheel()
+        if self._rgb_job:
+            self.after_cancel(self._rgb_job)
+        self._rgb_job = self.after(120, self._send_rgb, "hue")
+
+    def _sync_wheel(self):
+        h, s = int(float(self.vars["hue"].get())), int(float(self.vars["sat"].get()))
+        self.wheel.set(h, s)
+        self.swatch.config(bg=hex_color(h, s))
 
     def _from_spin(self, key):
         try:
@@ -398,6 +534,7 @@ class KeyboardTab(ttk.Frame):
         v = max(0, min(255, int(round(float(self.vars[key].get())))))
         if str(self.spins[key].get()) != str(v):
             self.spins[key].set(v)
+        self._sync_wheel()
         if self._rgb_job:
             self.after_cancel(self._rgb_job)
         self._rgb_job = self.after(120, self._send_rgb, key)

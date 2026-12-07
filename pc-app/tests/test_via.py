@@ -151,3 +151,20 @@ def test_layout_options_and_encoder():
     v.set_encoder(0, 0, True, 0x00AE)
     assert k.sent[-1][:6] == bytes([0x15, 0, 0, 1, 0, 0xAE])
     assert v.get_encoder(0, 0, True) == 0xAE
+
+
+def test_stray_screen_report_is_skipped():
+    """A 0x1C report from the keyboard in place of the reply must not fail the command."""
+    class T:
+        def __init__(self):
+            self.n = 0
+
+        def exchange(self, data):
+            self.n += 1
+            if self.n == 1:
+                return bytes([0x1C, 0x03]) + bytes(30)
+            return bytes(data)
+
+    v = V.Via(T())
+    v.set_keycode(0, 1, 13, 0x7E00)
+    assert v.t.n == 2

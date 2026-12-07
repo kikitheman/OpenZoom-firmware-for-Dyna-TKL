@@ -8,6 +8,7 @@
 #include "zd_trace.h"
 #include "zd_sleep.h"
 #include "zd_tune.h"
+#include "zd_keys.h"
 #include "ws2812.h"
 #include <hal.h>
 #include "usb_main.h"
@@ -19,6 +20,8 @@ _Static_assert(WEAR_LEVELING_EFL_FIRST_SECTOR * 2048 == 240 * 1024, "must match 
 _Static_assert(WEAR_LEVELING_EFL_FIRST_SECTOR * 2048 + WEAR_LEVELING_BACKING_SIZE <= 248 * 1024, "sectors 124-127 are reserved");
 
 // ---------------------------------------------------------------- RGB power
+
+extern ws2812_led_t ws2812_leds[WS2812_LED_COUNT]; // defined in the PWM driver (also used by zd_rgb_flush.c)
 
 // No CIE curve, so max_brightness is a hard limit on the PWM level.
 rgb_t rgb_matrix_hsv_to_rgb(hsv_t hsv) {
@@ -101,7 +104,7 @@ static void sleep_task(void) {
         if (zd_trace.blanks != 0xFF) zd_trace.blanks++;
         zd_trace.blank_ctx = (zw_usb_power() ? 1 : 0) | (zw_is_charging() ? 2 : 0) | (zw_output_is_wireless() ? 4 : 0) | (USB_DRIVER.state == USB_SUSPENDED ? 8 : 0) | (USB_DRIVER.state == USB_ACTIVE ? 16 : 0) | (zw_sleep_requested() ? 32 : 0) | (zd_screen_is_on() ? 64 : 0);
         // Stock never blanks the screen while USB power is present (except Fn+Del): a screen left off
-        // for ~10 s resets the keyboard (docs/investigation-screen-off.md). Lights still blank.
+        // for ~10 s resets the keyboard (docs/investigation-sleep-reset.md). Lights still blank.
         if (zw_usb_power()) {
             if (zd_trace.off_skip_usb != 0xFF) zd_trace.off_skip_usb++;
         } else {
@@ -118,9 +121,10 @@ static void sleep_task(void) {
 
 // ---------------------------------------------------------------- screen
 
-// Offsets are inferred from observed behaviour (docs/lcd.md).
+// Offsets were found by observing the screen (docs/lcd.md).
 void zd_screen_status_user(uint8_t status[ZD_SCREEN_STATUS_LEN]) {
     uint8_t percent = zw_battery_percent();
+    if (zd_is_mac()) status[15] = 2; // 2 = Mac icon (INFERRED from the screen firmware, not seen on hardware)
     status[13]      = zw_is_charging() ? 2 : (zw_usb_power() ? 1 : 0);
     status[14]      = percent == ZW_BATTERY_UNKNOWN ? 0 : percent;
     zd_trace.run[0].batt_percent = percent;
@@ -168,6 +172,8 @@ void keyboard_pre_init_kb(void) {
 
 void keyboard_post_init_kb(void) {
     zd_trace_stage(ZD_STAGE_POST_INIT);
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; // cycle counter for loop_max_us (housekeeping_task_kb)
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     zd_tune_keymap_check();
     led_power_on();
     zd_trace_stage(ZD_STAGE_LED_POWER);
@@ -182,21 +188,7 @@ void keyboard_post_init_kb(void) {
     keyboard_post_init_user();
 }
 
-// Faster matrix scan, OPT-IN and NOT tested on hardware (docs/performance.md). QMK waits MATRIX_IO_DELAY
-// (30 us) after every one of the 16 columns, about 480 us of the ~590 us loop (1,700 scans/s measured).
-// That wait lets rows pulled low through a pressed key recover; after a column with no pressed key no row
-// was pulled low, so here the wait is kept only for such columns. Known risk: a key pressed in the
-// ~0.3 us between two column reads can show as a one-scan press of the same row in the next column (the deferred
-// debounce filters that, eager and "none" would not). Default 0 = QMK behaviour, unchanged.
-#ifndef ZD_FAST_SCAN
-#    define ZD_FAST_SCAN 0
-#endif
-#if ZD_FAST_SCAN
-void matrix_output_unselect_delay(uint8_t line, bool key_pressed) {
-    (void)line;
-    if (key_pressed) matrix_io_delay();
-}
-#endif
+// Matrix scan: see zd_matrix.c (ZD_FAST_SCAN, default on, 0 = QMK's reader).
 
 // Shift keys in the matrix (row 4: left at columns 0/1, right at 12/13).
 static bool left_shift_down(void) {
@@ -250,18 +242,44 @@ static void wdt_feed(void) {
 }
 #endif
 
+// Opt-in (default 0 = every pass, as before): on cable with USB active, run the slow housekeeping (radio, screen,
+// sleep, stuck-Shift) only every ZD_HK_PERIOD_US microseconds, so most main-loop passes are just scan + report.
+// Needs the DWT cycle counter; if it is not running every pass runs everything. Test builds only (docs/latency.md).
+#ifndef ZD_HK_PERIOD_US
+#    define ZD_HK_PERIOD_US 0
+#endif
+#if ZD_HK_PERIOD_US
+static bool hk_due(void) {
+    static uint32_t last;
+    if (!(DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) || !zw_usb_power() || USB_DRIVER.state != USB_ACTIVE) return true;
+    uint32_t cyc = DWT->CYCCNT;
+    if (cyc - last < (uint32_t)(CPU_CLOCK / 1000000UL) * ZD_HK_PERIOD_US) return false;
+    last = cyc;
+    return true;
+}
+#endif
+
 void housekeeping_task_kb(void) {
 #if ZD_WDT
     wdt_feed();
 #endif
     static uint32_t loop_t0;
     static uint16_t loop_n;
+    static uint32_t cyc_last, cyc_max;
+    // Pass time = CPU cycles between two calls (DWT cycle counter, 216 MHz). Longest pass per second goes
+    // to the trace (loop_max_us). The counter is switched on in keyboard_post_init_kb; if the chip does not run it, it stays 0.
+    uint32_t cyc = DWT->CYCCNT;
+    if (cyc - cyc_last > cyc_max) cyc_max = cyc - cyc_last;
+    cyc_last = cyc;
     loop_n++;
     if (timer_elapsed32(loop_t0) >= 1000) {
         zd_trace.loops_per_s = loop_n;
+        zd_trace.loop_max_us = cyc_max / (CPU_CLOCK / 1000000UL) > 0xFFFF ? 0xFFFF : cyc_max / (CPU_CLOCK / 1000000UL);
+        cyc_max              = 0;
         loop_n               = 0;
         loop_t0              = timer_read32();
     }
+    zd_keys_task();
     zd_trace_task((zw_usb_power() ? 1 : 0) | (zw_output_is_wireless() ? 2 : 0) | ((get_mods() & MOD_MASK_SHIFT) ? 4 : 0) | (zd_screen_is_on() ? 8 : 0) | (sleeping ? 16 : 0) | (USB_DRIVER.state == USB_SUSPENDED ? 32 : 0));
 #ifdef ZD_STAGGER_START
     static bool screen_started;
@@ -271,10 +289,22 @@ void housekeeping_task_kb(void) {
         zd_trace_stage(ZD_STAGE_SCREEN_INIT);
     }
 #endif
-    stuck_shift_task();
-    zw_task();
-    zd_screen_task();
-    sleep_task();
+#if ZD_HK_PERIOD_US
+    if (hk_due())
+#endif
+    {
+        uint32_t t0 = zd_cyc(), t1 = t0;
+        stuck_shift_task();
+        zw_task();
+        zd_stall_since(ZD_STALL_ZW, t1);
+        t1 = zd_cyc();
+        zd_screen_task();
+        zd_stall_since(ZD_STALL_SCREEN, t1);
+        t1 = zd_cyc();
+        sleep_task();
+        zd_stall_since(ZD_STALL_SLEEP, t1);
+        zd_stall_since(ZD_STALL_HK, t0);
+    }
 #ifdef DFU_FALLBACK_MS
     dfu_fallback_task();
 #endif
@@ -283,13 +313,26 @@ void housekeeping_task_kb(void) {
 #if ZD_IDLE_YIELD
     // Battery only: after ZD_IDLE_FAST_MS of no input let the processor sleep (idle thread, WFI) 1 ms
     // between scans instead of spinning. Not on cable (USB timing).
-    if (!zw_usb_power() && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() >= ZD_IDLE_FAST_MS) {
-        wait_ms(1);
+    // Bluetooth on battery only: starts sooner (ZD_BT_IDLE_FAST_MS) and sleeps longer after a long idle (ZD_BT_IDLE_SLOW_*).
+    if (!zw_usb_power() && USB_DRIVER.state != USB_ACTIVE) {
+        uint32_t idle     = last_input_activity_elapsed();
+        uint32_t fast_ms  = ZD_IDLE_FAST_MS;
+        uint32_t sleep_us = (zw_output_is_wireless() && zw_radio_channel() == ZW_CH_24G) ? ZD_IDLE_SLEEP_24G_US : ZD_IDLE_SLEEP_US;
+#    if ZD_BT_IDLE_FAST_MS > 0
+        if (zw_bt_on_battery()) {
+            fast_ms = ZD_BT_IDLE_FAST_MS;
+#        if ZD_BT_IDLE_SLOW_MS > 0
+            if (idle >= ZD_BT_IDLE_SLOW_MS) sleep_us = ZD_BT_IDLE_SLOW_US;
+#        endif
+        }
+#    endif
+        if (idle >= fast_ms && sleep_us) chThdSleepMicroseconds(sleep_us);
     }
 #endif
 }
 
-static bool batt_show; // true while the battery key is held
+static bool batt_show;      // true while the battery key is held
+static bool batt_forced_on; // the battery key switched the RGB matrix on (it was off); only the battery LEDs are lit then
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!process_record_user(keycode, record)) return false;
@@ -307,8 +350,20 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         zw_request_sleep(false); // any other key cancels a pending sleep
         zd_screen_key_wake();    // and brings a blank screen back at once
     }
+    if (!zd_keys_process_record(keycode, record)) return false;
     if (keycode == ZD_BATT) {
         batt_show = record->event.pressed;
+        // The battery display overrides the RGB settings: with the lights switched off nothing would be drawn
+        // (QMK skips the indicators while the matrix is off), so switch it on for as long as the key is held.
+        if (record->event.pressed) {
+            if (!rgb_matrix_is_enabled()) {
+                rgb_matrix_enable_noeeprom();
+                batt_forced_on = true;
+            }
+        } else if (batt_forced_on) {
+            rgb_matrix_disable_noeeprom();
+            batt_forced_on = false;
+        }
         return false;
     }
     if (keycode == SCR_TOG) {
@@ -336,6 +391,25 @@ bool shutdown_kb(bool jump_to_bootloader) {
 // until the radio reports a connection, then returns to its normal colour.
 bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
     if (!rgb_matrix_indicators_advanced_user(led_min, led_max)) return false;
+
+    // Lights were off: show nothing but the battery level.
+    if (batt_forced_on) {
+        for (uint8_t i = led_min; i < led_max; i++) rgb_matrix_set_color(i, 0, 0, 0);
+    }
+
+    zd_keys_indicators(led_min, led_max); // bottom light (before the dim below, so the dim applies to it)
+
+#if ZD_BT_DIM_MS > 0
+    // Bluetooth on battery only: dim everything after a short idle (lights go off at ZW_LIGHTS_MS). Done before the
+    // battery, Caps and link indicators below so those stay at full brightness. The first key restores the next frame.
+    if (zw_bt_on_battery() && last_input_activity_elapsed() > ZD_BT_DIM_MS) {
+        for (uint8_t i = led_min; i < led_max && i < WS2812_LED_COUNT; i++) {
+            ws2812_leds[i].r = (uint8_t)((ws2812_leds[i].r * ZD_BT_DIM_PERCENT) / 100);
+            ws2812_leds[i].g = (uint8_t)((ws2812_leds[i].g * ZD_BT_DIM_PERCENT) / 100);
+            ws2812_leds[i].b = (uint8_t)((ws2812_leds[i].b * ZD_BT_DIM_PERCENT) / 100);
+        }
+    }
+#endif
 
     // Battery level: the ten number-row keys are ten percent each (1 = first 10 %).
     if (batt_show) {

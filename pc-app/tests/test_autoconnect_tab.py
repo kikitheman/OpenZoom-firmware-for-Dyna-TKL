@@ -1,0 +1,93 @@
+import os, sys, time
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import pytest
+tk = pytest.importorskip("tkinter")
+
+
+class FakeTransport:
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def _pump(root, cond, secs=6.0):
+    end = time.time() + secs
+    while time.time() < end:
+        root.update()
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+@pytest.fixture
+def tab(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    from openzoom_app import theme, keyboard_tab as K
+    theme.apply(root, "dark")
+    status = []
+    present = {"v": False}
+    t = K.KeyboardTab(root, lambda s, d="": status.append((s, d)))
+    t.watcher.stop()
+    t.watcher.probe, t.watcher.interval = (lambda: present["v"]), 0.02
+    t.watcher.start()
+    fake = {"r": None}
+
+    def do_connect():
+        r = dict(transport=FakeTransport(), via=object(), pv=9, fw=1, layers=1, keymap=[[[0] * 18 for _ in range(6)]],
+                 enc={}, lopts=0, rgb=dict(effect=1, brightness=10, speed=20, hue=30, sat=40),
+                 tool=dict(usb_rate=0, debounce_mode=0, debounce_ms=5), kcv=1)
+        fake["r"] = r
+        return r
+    t._do_connect = do_connect
+    t._next_try = 0
+    yield root, t, present, status
+    t.watcher.stop()
+    root.destroy()
+
+
+def test_auto_connect_unplug_replug(tab):
+    root, t, present, status = tab
+    present["v"] = True
+    assert _pump(root, lambda: t.via is not None)                # plugged in -> connected by itself
+    assert "Connected" in t.state.cget("text")
+    assert t.wheel.hue == 30 and t.wheel.sat == 40                # lighting loaded into the wheel
+    present["v"] = False
+    assert _pump(root, lambda: t.via is None, 8)                  # unplugged -> disconnected
+    assert "not connected" in t.state.cget("text").lower()
+    assert status[-1][1] == "Keyboard disconnected"
+    t._next_try = 0
+    present["v"] = True
+    assert _pump(root, lambda: t.via is not None, 8)              # replugged -> connected again
+
+
+def test_auto_connect_off_needs_button(tab):
+    root, t, present, status = tab
+    t.set_auto_connect(False)
+    present["v"] = True
+    assert not _pump(root, lambda: t.via is not None, 2.0)
+    t.connect()                                                    # manual button still works
+    assert _pump(root, lambda: t.via is not None)
+
+
+def test_wheel_pick_sends_debounced_color(tab):
+    root, t, present, status = tab
+    present["v"] = True
+    assert _pump(root, lambda: t.via is not None)
+    calls = []
+    class V:
+        def rgb_set(self, *a):
+            calls.append(a)
+    t.via = V()
+    t._wheel_picked(100, 200)
+    t._wheel_picked(110, 210)
+    assert calls == []                                             # debounced, nothing yet
+    assert _pump(root, lambda: calls, 1.0)
+    time.sleep(0.2); root.update()
+    assert calls == [("color", 110, 210)]                          # one write, last value
+    assert t.spins["hue"].get() == "110" and t.spins["sat"].get() == "210"

@@ -4,7 +4,10 @@ import os
 
 
 def path():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
     return os.path.join(base, "OpenZoom", "settings.json")
 
 
@@ -32,3 +35,89 @@ def update(**kv):
     d.update(kv)
     save(d)
     return d
+
+
+# ---------------------------------------------------------------- app preferences (Settings tab)
+DEFAULTS = {
+    "ui_scale": 100,            # percent, 75..200
+    "font_size": 13,            # base font, pixels
+    "theme": "system",          # dark | light | system
+    "start_last_tab": True,
+    "last_tab": 0,
+    "remember_window": True,
+    "geometry": "",             # "WxH+X+Y"
+    "default_gif_speed": 0,     # 0 = not set (use the last used speed)
+    "weather_interval_min": 30,
+    "weather_units": "C",       # C | F (display only; the keyboard frame is always Celsius)
+    "auto_connect": True,
+    "time_autosync": True,      # set the screen clock from the PC (Weather tab)
+    "time_interval_min": 30,
+    "sysinfo_enabled": True,    # System monitor: send CPU/GPU temperature, fan and network speed to the screen
+    "sysinfo_interval_s": 3,
+    "close_to_tray": True,      # closing the window hides it to the tray (Windows); Quit is in the tray menu
+    "start_with_windows": False,  # mirrors the HKCU Run entry (the registry is the truth)
+}
+_RANGES = {"ui_scale": (75, 200), "font_size": (9, 24), "default_gif_speed": (0, 99), "weather_interval_min": (5, 720), "time_interval_min": (5, 720), "sysinfo_interval_s": (1, 600)}
+
+
+def sanitize(key, value):
+    """Coerce a stored/entered value to something valid for `key`; invalid values fall back to the default."""
+    d = DEFAULTS[key]
+    if isinstance(d, bool):
+        return value if isinstance(value, bool) else d
+    if isinstance(d, int):
+        try:
+            v = int(float(value))
+        except (TypeError, ValueError):
+            return d
+        lo, hi = _RANGES.get(key, (0, 10 ** 6))
+        return max(lo, min(hi, v))
+    if key == "theme":
+        return value if value in ("dark", "light", "system") else d
+    if key == "weather_units":
+        return value if value in ("C", "F") else d
+    if key == "geometry":
+        return value if isinstance(value, str) and parse_geometry(value) else d
+    return d
+
+
+def get(key):
+    return sanitize(key, load().get(key, DEFAULTS[key]))
+
+
+def parse_geometry(s):
+    """'WxH+X+Y' -> (w, h, x, y) or None. Tk may write negative positions as '+-8' or '-8'."""
+    import re
+    m = re.fullmatch(r"(\d+)x(\d+)([+-])(-?\d+)([+-])(-?\d+)", s or "")
+    if not m:
+        return None
+    w, h, sx, x, sy, y = m.groups()
+    x, y = int(x), int(y)
+    return int(w), int(h), (-abs(x) if sx == "-" else x), (-abs(y) if sy == "-" else y)
+
+
+def fit_geometry(geo, screen_w, screen_h, min_w=860, min_h=560):
+    """Clamp a saved window rectangle so it is fully usable on the current screen. -> 'WxH+X+Y' or None."""
+    p = parse_geometry(geo)
+    if not p:
+        return None
+    w, h, x, y = p
+    w, h = max(min_w, min(w, screen_w)), max(min_h, min(h, screen_h))
+    x = max(0, min(x, screen_w - w))
+    y = max(0, min(y, screen_h - h))
+    return "%dx%d+%d+%d" % (w, h, x, y)
+
+
+def reset_prefs():
+    d = load()
+    for k in DEFAULTS:
+        d.pop(k, None)
+    save(d)
+
+
+def c_to_f(c):
+    return c * 9.0 / 5.0 + 32.0
+
+
+def fmt_temp(c, units):
+    return "%.1f %s" % ((c_to_f(c), "F") if units == "F" else (c, "C"))

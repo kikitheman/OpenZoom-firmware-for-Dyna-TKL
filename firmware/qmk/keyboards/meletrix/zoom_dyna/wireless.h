@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bluetooth (3 profiles) and 2.4 GHz through the on-board radio module.
-// Protocol notes: docs/protocol-specs.md and docs/wireless.md.
+// Protocol notes: docs/wireless.md.
 #pragma once
 
 #include "quantum.h"
 
-// Same numbers as the original firmware's keycodes (0x7E08..0x7E0D), so existing keymaps stay compatible.
+// Same numbers as the original firmware's keycodes (0x7E08..0x7E0D).
 enum zw_keycodes {
     ZW_USB = QK_KB_8,
     ZW_BT1 = QK_KB_9,
@@ -46,7 +46,9 @@ bool      zw_battery_lights_idle(void); // on battery and untouched for ZW_LIGHT
 bool      zw_sleep_requested(void);
 bool      zw_battery_deep_idle(void);   // on battery and untouched for ZW_DEEP_MS: radio and processor sleep
 bool      zw_battery_idle(void);        // on battery and untouched for ZW_SLEEP_MS
+bool      zw_bt_on_battery(void);       // on battery with a Bluetooth host selected (battery savings apply only here)
 bool      zw_ready_for_mcu_sleep(void); // idle, and the radio is asleep or absent
+void      zw_wake_hint(void);           // the processor just woke from deep sleep on battery: start the radio's wake-up now
 // Weak hook: called when something above (except millivolts) may have changed.
 void zw_status_changed_kb(void);
 

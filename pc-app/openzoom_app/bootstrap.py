@@ -18,8 +18,13 @@ def ensure():
     from tkinter import messagebox
     root = tk.Tk()
     root.withdraw()
+    if os.name != "nt":  # Linux distributions block pip in the system Python (PEP 668)
+        messagebox.showerror("OpenZoom - missing packages",
+                             "Install the requirements in a virtual environment:"+BS+"n"+BS+"n"
+                             "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"+BS+"n"+BS+"nSee docs/linux.md.")
+        return False
     if not messagebox.askyesno("OpenZoom - first run",
-                               "Required packages (bleak, pillow) are missing.\n"
+                               "Required packages (bleak, pillow) are missing."+BS+"n"
                                "Install them now? (needs internet, takes a minute)"):
         return False
     exe = sys.executable
@@ -27,7 +32,7 @@ def ensure():
         exe = exe[:-11] + "python.exe"
     try:
         r = subprocess.run([exe, "-m", "pip", "install", "bleak>=0.22", "pillow>=10.0", "darkdetect>=0.8", "tkinterdnd2>=0.4"],
-                           capture_output=True, text=True, creationflags=0x08000000)  # CREATE_NO_WINDOW (Windows process flag)
+                           capture_output=True, text=True, creationflags=0x08000000 if os.name == "nt" else 0)
         ok = r.returncode == 0
         err = (r.stderr or r.stdout)[-800:]
     except Exception as e:
