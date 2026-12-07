@@ -11,7 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## 2026-12-07, later changes (Unreleased, 0.1.0-dev)
 
 ### Changed
-- Connection mode changes now clear all keys on both outputs: `clear_all_keys()` on every switch (mode keys, cable in or out), an all-keys-up report (keyboard, NKRO, media, system, mouse) to the new output, and again when that output becomes usable (wireless link up, USB configured), so no host keeps a key it thinks is still down. **[built]**, not tested on hardware.
+- Connection mode changes now clear all keys on both outputs: `clear_all_keys()` on every switch (mode keys, cable in or out), an all-keys-up report (keyboard, NKRO, media, system, mouse) to the new output, and again when that output becomes usable (wireless link up, USB configured), so no host keeps a key it thinks is still down. A key held while the cable is plugged in (or while booting on the cable) is dropped at the first USB connection, so the computer does not repeat it; it works again once released and pressed anew. **[built]**, not tested on hardware.
 
 ### Removed
 - Removed 2026-12-07: the Space+Z / Space+X sleep-time choice while plugging in the cable. Removed at the owner's request after a hardware test (a key held during plug-in is repeated by the computer; that repeat also happens without this function). Deep sleep after 10 minutes is the only setting now.

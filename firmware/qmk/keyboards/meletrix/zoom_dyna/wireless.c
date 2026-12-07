@@ -35,6 +35,7 @@ static uint8_t  switch_channel;
 static uint32_t switch_time;
 
 static bool    vbus, charging;
+static bool    usb_fresh; // cable just plugged in or booted on the cable: the first USB connection starts with no key down
 static uint8_t hi_keys[6]; // NKRO usages above the module's bitmap
 
 void last_matrix_activity_trigger(void); // quantum/keyboard.c
@@ -313,6 +314,7 @@ static void power_task(void) {
     bool changed = false;
     if (vbus_raw != vbus && timer_elapsed32(vbus_time) >= 100) {
         vbus = vbus_raw;
+        if (vbus) usb_fresh = true;
         // Unplugging counts as activity: the idle timer must not already be
         // running out, or lights and screen would blank the moment the cable leaves.
         last_matrix_activity_trigger();
@@ -367,6 +369,7 @@ void zw_init(void) {
     gpio_set_pin_input_high(CHARGE_PIN);
     wait_us(50);
     vbus     = gpio_read_pin(VBUS_PIN);
+    usb_fresh = vbus;
     charging = !gpio_read_pin(CHARGE_PIN);
     settings_load();
     if (selected == ZW_CH_USB && !vbus) {
@@ -427,7 +430,16 @@ void zw_task(void) {
         if (up && !link_up_seen) send_all_up(true);
         link_up_seen = up;
         bool act = !out_wireless && USB_DRIVER.state == USB_ACTIVE;
-        if (act && !usb_active_seen) send_all_up(false);
+        if (act && !usb_active_seen) {
+            // First connection after plugging in (or booting on the cable) with a key held down: that key was registered
+            // before the host existed. Drop it from the key state, or the host sees it pressed and repeats it. The key
+            // stays down physically; it is ignored until released and works again when pressed anew.
+            if (usb_fresh) {
+                clear_keyboard();
+                usb_fresh = false;
+            }
+            send_all_up(false);
+        }
         usb_active_seen = act;
     }
 
