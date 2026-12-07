@@ -9,7 +9,7 @@ OpenZoom is built on, and interoperates with, the following work. Full licence t
 | QMK AT32 support | QMK pull request #25215 (AT32F402/405 platform) and its authors, branch `at32f402_405_pr` of `qmk-arterytek/qmk_firmware`, commit `12c465554b23b20440a55d2932abe67720e6f4fc` | GPL-2.0-or-later (QMK); ChibiOS-Contrib parts Apache-2.0 | MCU support. A QMK tree containing this PR is needed to build. Not included here |
 | ChibiOS | Giovanni Di Sirio | Apache-2.0 (v21 and later) | RTOS and HAL used by QMK. Not included here |
 | ChibiOS-Contrib AT32 port | HorrorTroll, Zhaqian, Maxjta, Artery Technology | Apache-2.0 | Adapted files, with notices kept in the files: `boards/GENERIC_AT32_F405XX/board.h` (copyright lines of Giovanni Di Sirio, HorrorTroll, Zhaqian and Maxjta) and `ld/zoom_dyna_AT32F405xC.ld` (copyright lines of Artery Technology, HorrorTroll, Zhaqian and Maxjta). `boards/GENERIC_AT32_F405XX/board.mk` is a small local override of QMK's board file and has no notice of its own |
-| zoom-sync | Ossian Mapes, https://github.com/ozboar/zoom-sync (branch `feat/zoom-tkl-dyna`) | MIT | Credit for the Zoom TKL Dyna screen work: Raw HID frame format and command list that this project interoperates with (`zd_screen_hid.c`, `docs/protocol-specs.md` Part B, PC app weather and time frames). No zoom-sync source file is included in this repository; the upstream licence line reads "Copyright (c) Ossian Mapes, 2024". Include the upstream MIT text in a release |
+| zoom-sync | Ossian Mapes, https://github.com/ozboar/zoom-sync (branch `feat/zoom-tkl-dyna`) | MIT | Credit for the Zoom TKL Dyna screen work: Raw HID frame format and command list that this project interoperates with (`zd_screen_hid.c`, `docs/protocol-specs.md` Part B, PC app weather and time frames). No zoom-sync source file is included in this repository; the upstream licence line reads "Copyright (c) Ossian Mapes, 2024". Upstream MIT text kept in `licenses/zoom-sync-LICENSE.txt` |
 | bleak | Henrik Blidh and contributors | MIT | PC app Bluetooth LE |
 | Pillow | Secret Labs AB, Fredrik Lundh, Jeffrey A. Clark and contributors | MIT-CMU (HPND) | PC app image conversion |
 | darkdetect | Alberto Sottile | BSD-3-Clause | PC app dark-mode detection |
@@ -31,8 +31,7 @@ C files that lack an SPDX header or notice: `zd_screen.h` and the `rules.mk` / `
 
 ## To do before a release
 - Add full licence texts (or a `licenses/` folder) for MIT, MIT-CMU, Apache-2.0, BSD-3-Clause, MPL-2.0 and GPL-2.0/3.0.
-- Check the licence and copyright line of every Python package at the version used (the table above is from memory and not
-  verified against each upstream).
+- Python package licences were checked against the installed metadata on 2026-12-07; re-check them when versions change.
 - Add the exact QMK commit used for the release build.
 - Project licence: GPL-3.0-or-later.
 
