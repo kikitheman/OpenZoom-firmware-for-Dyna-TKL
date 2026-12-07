@@ -110,6 +110,7 @@ USB) and send the `trace` output.
 - **Layout options:** other than Split Space they are kept in the app only.
 - **USB ID:** the keyboard still uses the original USB ID (5542:C987). It will get its own before any public release.
 - **Settings reset:** settings saved by the web configurator or PC app may reset after a flash.
+- **Key held while plugging in the cable (2.4 GHz):** if a key is held on 2.4 GHz at the moment the USB cable goes in, the 2.4 GHz receiver (dongle) can keep that key down and repeat it until the cable is unplugged. The stock firmware does the same. Seven firmware workarounds were tried (release frames before and after the plug, plain frames, link drop, wait for key-up, report-format guard) and none cleared it, so it looks like module behaviour with USB power present. Workaround: let go of keys before plugging in the cable, or unplug and re-plug it.
 
 ## Licence and credits
 
