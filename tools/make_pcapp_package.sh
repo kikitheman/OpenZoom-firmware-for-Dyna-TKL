@@ -1,0 +1,41 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the Windows PC app exe with PyInstaller and packs it with the licence texts:
+#   build/release/OpenZoom-App-<version>-windows.zip   (OpenZoom.exe, licenses/, LICENSE, DISCLAIMER, README, THIRD_PARTY)
+# Usage (Git Bash, Windows Python with PyInstaller, Pillow, bleak, psutil, tkinterdnd2 installed):
+#   bash tools/make_pcapp_package.sh v0.1.0-beta.2
+# The sensor helper binaries must exist in pc-app/sensors_helper/bin (run pc-app/sensors_helper/build.sh first).
+set -e
+VER="${1:?usage: make_pcapp_package.sh <version tag>}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/build/release"
+WORK="$ROOT/build/pyinstaller"
+NAME="OpenZoom-App-$VER-windows"
+STAGE="$OUT/$NAME"
+[ -f "$ROOT/pc-app/sensors_helper/bin/OpenZoomSensors.exe" ] || { echo "missing sensors_helper/bin (run build.sh there)"; exit 1; }
+mkdir -p "$OUT"
+rm -rf "$WORK" "$STAGE" "$OUT/$NAME.zip"
+APP="$(cygpath -w "$ROOT/pc-app")"   # absolute: PyInstaller resolves relative paths against the spec folder
+( cd "$ROOT/pc-app" && python -m PyInstaller --noconfirm --onefile --windowed --name OpenZoom     --distpath "$(cygpath -w "$WORK/dist")" --workpath "$(cygpath -w "$WORK/work")" --specpath "$(cygpath -w "$WORK")"     --icon "$APP\openzoom_app\assets\openzoom.ico" --add-data "$APP\openzoom_app\assets;openzoom_app/assets"     --collect-submodules bleak --collect-all tkinterdnd2 --collect-submodules psutil     --add-data "$APP\sensors_helper\bin;sensors_helper" --paths "$APP" run_openzoom.pyw )
+mkdir -p "$STAGE"
+cp "$WORK/dist/OpenZoom.exe" "$STAGE/"
+cp -r "$ROOT/licenses" "$STAGE/licenses"
+cp "$ROOT/LICENSE" "$STAGE/LICENSE-OpenZoom-GPL-3.0.txt"
+cp "$ROOT/DISCLAIMER.md" "$STAGE/DISCLAIMER.txt"
+cp "$ROOT/THIRD_PARTY.md" "$STAGE/THIRD_PARTY.txt"
+cat > "$STAGE/README.txt" <<'TXT'
+OpenZoom PC app - companion for the OpenZoom firmware on the Meletrix Zoom TKL Dyna (Windows 10 / 11)
+
+Double-click OpenZoom.exe. No installation. Settings are saved in your user profile.
+NO WARRANTY. Provided "as is", at your own risk. Not made or supported by Meletrix. See DISCLAIMER.txt.
+
+The app talks to the keyboard over USB (Raw HID). It makes one network request type only: the weather lookup you start
+(Open-Meteo.com, CC BY 4.0). Full CPU temperature and fan speeds need the optional sensor helper (Settings, one
+Windows administrator prompt).
+
+Licences: OpenZoom is GPL-3.0-or-later (LICENSE-OpenZoom-GPL-3.0.txt). Third-party components and their licence texts are
+listed in THIRD_PARTY.txt and the licenses folder (keep that folder with the exe). Source code: the project's GitHub repository.
+TXT
+( cd "$OUT" && powershell -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip' -Force" )
+( cd "$OUT" && sha256sum "$NAME.zip" | tee "$NAME.zip.sha256" )
+ls -l "$OUT/$NAME.zip"
