@@ -28,7 +28,7 @@ The AT32F405 runs QMK. Wireless and the screen are separate modules driven over 
 | `zd_screen_clean.c/.h` | Driver for the screen module (framed UART protocol, boot sequence, status block, late wake) | Tested on hardware |
 | `zd_screen_hid.c` | Forwards screen frames between Raw HID and the screen module | Tested on hardware for weather, time (PC app); zoom-sync itself not tested |
 | `zd_screen_keep.c` | Keeps the last weather and the time in the keyboard and re-sends them after a restart | Weather tested on hardware; time and re-send built |
-| `zd_keys.c` | Bottom light controls, Win/Mac layout, factory reset, sleep-time keys, NKRO feedback | Built, not tested on hardware |
+| `zd_keys.c` | Bottom light controls, Win/Mac layout, factory reset, NKRO feedback | Built, not tested on hardware |
 | `zd_perkey.c`, `rgb_matrix_kb.inc` | Per-LED colours painted by a custom RGB Matrix effect, edited from the PC app (Raw HID report 0x2A), saved in EEPROM | Tested on hardware |
 | `zd_rgb_flush.c` | Skips the WS2812 frame conversion when no LED colour changed (shorter main-loop pass) | Tested on hardware (as part of RGB) |
 | `zd_sleep.c` | Processor deep sleep on battery; pins and wake events | Tested on hardware (1-minute timers; release timers not re-run) |

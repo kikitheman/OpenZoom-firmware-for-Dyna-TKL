@@ -8,7 +8,6 @@
 //   Fn+Left Shift + the RGB keys (Up/Down brightness, Left/Right speed, backslash on/off, ] mode, P/; hue, [/' saturation) = bottom light only
 //   Fn+Win = Windows key lock on/off (saved). Fn+Q 5 s = Windows layout, Fn+W 5 s = Mac layout (Alt and GUI swapped, saved).
 //   Fn+N = NKRO on/off (default on; N key flashes green/red). Fn+Left Shift+R held 5 s = factory reset (R key flashes red). Fn+Insert = battery level.
-//   Plugging in the USB cable while holding Space+Z = deep sleep after 10 min (default), Space+X = after 60 min.
 // LAYOUT_matrix is a row/column grid, not the physical key shape.
 #include QMK_KEYBOARD_H
 #include "wireless.h"

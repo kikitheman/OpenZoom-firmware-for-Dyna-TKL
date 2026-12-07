@@ -277,7 +277,6 @@ static void power_task(void) {
     bool changed = false;
     if (vbus_raw != vbus && timer_elapsed32(vbus_time) >= 100) {
         vbus = vbus_raw;
-        if (vbus) zd_keys_usb_plugged(); // Space+Z / Space+X held while plugging in: sleep time
         // Unplugging counts as activity: the idle timer must not already be
         // running out, or lights and screen would blank the moment the cable leaves.
         last_matrix_activity_trigger();
@@ -425,7 +424,7 @@ bool zw_battery_idle(void) {
     if (zw_bt_on_battery() && last_input_activity_elapsed() > ZW_BT_SCREEN_MS) return true; // Bluetooth only: screen off earlier
 #endif
 #if ZW_SLEEP_MS > 0
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > zd_sleep_ms(ZW_SLEEP_MS);
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > ZW_SLEEP_MS;
 #else
     return false;
 #endif
@@ -443,7 +442,7 @@ bool zw_battery_lights_idle(void) {
 bool zw_battery_deep_idle(void) {
     if (sleep_requested && !vbus && !charging) return true;
 #if ZW_DEEP_MS > 0
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > zd_sleep_ms(ZW_DEEP_MS);
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > ZW_DEEP_MS;
 #else
     return false;
 #endif

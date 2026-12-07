@@ -30,7 +30,7 @@ Levels: **Implemented** (code exists), **Compiles**, **Tested on hardware** (one
 | RGB (WS2812 on PB8), Caps Lock LED, per-key colours from the PC app | Tested on hardware (basic); power use not measured |
 | Faster scan (about 8,000 scans/s), eager debounce, 8 kHz USB polling | Tested on hardware (basic); no test-page latency figure |
 | Battery: lights off at 1 min, deep sleep at 10 min, idle yield | Tested on hardware (1-minute timers); battery life not measured |
-| Bottom light keys, Win/Mac layout, factory reset, sleep-time keys | Compiles, not tested on hardware |
+| Bottom light keys, Win/Mac layout, factory reset | Compiles, not tested on hardware |
 | PC app (Windows): screen upload, keymap, lighting, weather, system monitor, tray | Tested on hardware (basic); see [pc-app/README.md](pc-app/README.md) |
 | Charging status, low-battery warning, 80 % charge limit | Not done (charger unknown) |
 | USB suspend and host wake, reconnect after long sleep, long-term stability | Untested |

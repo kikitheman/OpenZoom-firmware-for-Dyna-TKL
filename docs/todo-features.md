@@ -5,7 +5,7 @@ Tags: **VERIFIED** (measured or owner-tested), **INFERRED**, **UNKNOWN**. Per-fe
 ## Release checklist
 - [ ] Get an own USB vendor/product ID ([usb-id.md](usb-id.md)) and update the PC app, `tools/winhid.py` and the radio `AT+VIDPID=`.
 - [ ] Re-test the 10-minute release timers (lights 1 min, screen and deep sleep 10 min); only 1-minute test timers were run.
-- [ ] Hardware-test the built-only keys: bottom light, Win/Mac layout, factory reset, sleep-time keys, restart keys
+- [ ] Hardware-test the built-only keys: bottom light, Win/Mac layout, factory reset, restart keys
       ([keybindings.md](keybindings.md)).
 - [ ] Decide what to do with the debug options (`ZD_WDT`, the PC sampler, the radio AT log): keep behind `ZD_DIAG` or remove.
 - [ ] Re-run the restore-from-backup test with the release image ([flashing.md](flashing.md)).

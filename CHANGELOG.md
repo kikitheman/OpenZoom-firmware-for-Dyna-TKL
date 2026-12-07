@@ -10,10 +10,13 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## 2026-12-07, later changes (Unreleased, 0.1.0-dev)
 
+### Removed
+- Removed 2026-12-07: the Space+Z / Space+X sleep-time choice while plugging in the cable. On the owner's keyboard the keys were held during plug-in and the keyboard then repeated a key. Deep sleep after 10 minutes is the only setting now.
+
 ### Added
 - Fn+Backspace = screen menu back / exit submenu (both Backspace cells). **[HW]**
 - Fn+Insert = battery level on the number row while held; it overrides the lights setting (lights switch on only while held). **[HW]**
-- Extra keys (`zd_keys.c`): Fn+N NKRO toggle with green/red flash (NKRO on by default) **[HW]**; Fn+Win Windows key lock **[HW]**; Fn+Q / Fn+W held 5 s Windows / Mac layout, Fn+Shift + light keys bottom light (4 modes), Space+Z / Space+X while plugging in USB sets deep sleep after 10 / 60 min, Fn+Left Shift+R held 5 s factory reset. The last four are **[built]**.
+- Extra keys (`zd_keys.c`): Fn+N NKRO toggle with green/red flash (NKRO on by default) **[HW]**; Fn+Win Windows key lock **[HW]**; Fn+Q / Fn+W held 5 s Windows / Mac layout, Fn+Shift + light keys bottom light (4 modes), Fn+Left Shift+R held 5 s factory reset. The last four are **[built]**.
 - 16 bytes of settings EEPROM for the bottom light and sleep time; the VIA macro buffer shrank by 16 bytes. Keymap version is now 10 (VIA keymap resets once). **[built]**
 - Bluetooth-only battery savings (earlier idle yield, LED dim after 20 s, screen blank after 3 min). **[built]**, not measured.
 - PC app: sidebar redesign; system monitor (CPU/GPU temperature, fan, network) and the optional elevated sensor helper (LibreHardwareMonitor, scheduled task `OpenZoom Sensors`, UDP 127.0.0.1:47613, windowless, Update button when outdated, message when administrator rights are missing); tray icon, close to tray, single instance, Start with Windows (`--minimized`); overlapped USB reads; app icon (`scripts/make_icon.py`); Linux hidraw backend (never run on real Linux). **[built]**; tray basics confirmed on the owner's PC.

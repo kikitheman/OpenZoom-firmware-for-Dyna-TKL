@@ -108,7 +108,6 @@ Bluetooth battery reporting to the computer, are not yet tested.
 | NKRO on by default, Fn+N toggle with LED feedback | Tested on hardware (owner 2026-12-07) |
 | Win lock (Fn+Win) | Tested on hardware (owner 2026-12-07) |
 | Win/Mac layout (Fn+Q / Fn+W held 5 s) | Built only, not tested on hardware |
-| Sleep time 10 / 60 min (Space+Z / Space+X while plugging in USB) | Built only, not tested on hardware |
 | Factory reset (Fn+Left Shift+R held 5 s) | Built only, not tested on hardware |
 | Idle yield: a short pause between scans after 10 seconds idle on battery, so the first key after idle is instant | Tested on hardware |
 | Bluetooth wake from sleep | Tested on hardware (basic); the owner says it is similar to the original firmware |
@@ -144,7 +143,7 @@ Only points the project documents are listed. Other areas are not compared yet.
 ## Known limits
 
 - **Experimental**, unreleased, one keyboard only. Flashing carries a risk; keep a backup of your own image.
-- **Untested on hardware:** the bottom light keys, Win/Mac layout hold, sleep-time keys, factory reset; the Linux PC app; tray menu clicks and Start with Windows; USB suspend and host wake, reconnect after a long sleep, Bluetooth battery reporting, long-term stability (days), battery life, and all subsystems running together.
+- **Untested on hardware:** the bottom light keys, Win/Mac layout hold, factory reset; the Linux PC app; tray menu clicks and Start with Windows; USB suspend and host wake, reconnect after a long sleep, Bluetooth battery reporting, long-term stability (days), battery life, and all subsystems running together.
 - **Not done:** charging status, low-battery warning, 80 % charge limit, screen brightness, custom screen drawing. Fn+RShift+Del (the original keyboard's per-key screen display) is permanently not implemented (owner decision).
 - **Screen:** one user GIF slot; the screen module draws its own UI.
 - **Settings:** keyboard settings saved from a VIA-style configurator or the PC app may reset after a reflash.

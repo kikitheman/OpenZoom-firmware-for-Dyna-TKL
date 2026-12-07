@@ -33,7 +33,6 @@ there.
 | Screen off | After 10 min (3 min on Bluetooth) the screen is switched off; a key brings it back | `ZW_SLEEP_MS`, `ZW_BT_SCREEN_MS` | Tested on hardware (1-minute timers) |
 | Deep sleep | After 10 min the processor deep-sleeps; wake by key, knob or USB power. The radio stays connected and idles itself | `ZW_DEEP_MS`, `ZD_MCU_SLEEP`, `zd_sleep.c` | Tested on hardware with 1-minute timers; the 10-minute release timers were not re-run |
 | Sleep now | Fn+Caps | `ZD_SLEEP` | Tested before a later fix; the fix is built |
-| Sleep time | Space + Z / X while plugging in USB: 10 or 60 min | `zd_keys.c` | Built, not tested (and see the note in [keybindings.md](keybindings.md)) |
 | Bluetooth-only savings | Earlier idle yield (3 s), slower scan after 30 s, lights dim to 25 % after 20 s, screen off after 3 min | [bluetooth-battery.md](bluetooth-battery.md) | Built, not measured |
 
 Radio idle time `AT+IDLETIMES=600` is kept; the module wakes instantly. Radio deep sleep on idle (`ZW_RADIO_DEEPSLEEP 1`) costs

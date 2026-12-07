@@ -97,7 +97,6 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | K2 | Fn+N NKRO toggle (default on, N key flashes green / red) | Tested on hardware | owner 2026-12-07; whether more than 6 keys arrive over Bluetooth / 2.4 GHz is untested |
 | K3 | Fn+Win Windows key lock | Tested on hardware | owner 2026-12-07 |
 | K4 | Fn+Q / Fn+W held 5 s: Windows / Mac layout | Implemented | built only; the Mac icon on the screen (status byte 15 = 2) is inferred |
-| K5 | Space+Z / Space+X while plugging in USB: sleep 10 / 60 min | Implemented | built only |
 | K6 | Fn+Left Shift+R held 5 s: factory reset | Implemented | built only; clears the settings EEPROM, not Bluetooth bonds or screen data |
 | K7 | Fn+Caps sleeps at once (lights, screen; processor after the settle time) | Implemented | not re-tested after the fix |
 | K8 | Fn+RShift+Del | Not implemented | permanently unmapped (owner decision) |
