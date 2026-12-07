@@ -1,0 +1,22 @@
+# 256 KB flash part; local linker script keeps code out of the settings sectors
+MCU_LDSCRIPT = zoom_dyna_AT32F405xC
+# QMK only enables this itself when the linker script comes from ChibiOS-Contrib
+USE_CHIBIOS_CONTRIB = yes
+
+# Settings (VIA) persist in internal flash, see config.h for the region.
+EEPROM_DRIVER = wear_leveling
+WEAR_LEVELING_DRIVER = embedded_flash
+
+# Screen module (USART5) and wireless radio module (USART2).
+UART_DRIVER_REQUIRED = yes
+SRC += zd_screen_clean.c zd_screen_hid.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c
+
+# Web configurator Tool page: run-time debounce and USB polling rate.
+DEBOUNCE_TYPE = custom
+SRC += zd_debounce.c zd_tune.c
+
+# Release build: "make <keyboard>:default ZD_RELEASE=yes" leaves the debug logs out (ZD_DIAG 0, config.h).
+ifeq ($(strip $(ZD_RELEASE)), yes)
+    OPT_DEFS += -DZD_DIAG=0
+endif
+EXTRALDFLAGS += -Wl,--wrap=get_usb_descriptor

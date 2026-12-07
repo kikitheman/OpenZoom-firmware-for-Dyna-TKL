@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "quantum.h"
+
+// Screen menu keys (Fn + knob, Fn + Esc). Wireless uses QK_KB_8..13.
+enum zd_screen_keycodes {
+    SCR_UP = QK_KB_16,
+    SCR_DOWN,
+    SCR_ENT,
+    SCR_BACK,
+    SCR_TOG,
+    ZD_BATT, // Fn + Backspace: show the battery level on the number row while held
+    ZD_SLEEP, // Fn + Caps: sleep now (on battery; any other key cancels or wakes)
+};

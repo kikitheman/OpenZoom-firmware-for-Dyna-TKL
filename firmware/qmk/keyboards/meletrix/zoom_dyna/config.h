@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+// Pins in use: PA1 LED power, PB8 LED data, PB6/PB4 screen, PA2/PA3 radio,
+// PC14 radio reset, PA0 charger status, PA9 USB power. SPI1/SPI2 untouched.
+
+// Settings live in internal flash: 2 KB sectors 120-123, 0x0803C000-0x0803DFFF.
+// Must stay above the linker script's code limit (ld/). The last sectors
+// (124-127) may hold data of the original firmware and are not touched.
+#define WEAR_LEVELING_EFL_FLASH_SIZE (256 * 1024)
+#define WEAR_LEVELING_EFL_FIRST_SECTOR 120
+#define WEAR_LEVELING_BACKING_SIZE 8192
+#define WEAR_LEVELING_LOGICAL_SIZE 4096
+
+// DFU_FALLBACK_MS (test safety net, see zoom_dyna.c) removed 2026-12-07: with the PC off or starting it
+// jumped to the bootloader after 10 s, which looked like a dead keyboard.
+
+// Screen module on USART5 (see zd_screen.c).
+#define UART_DRIVER SD5
+#define UART_TX_PIN B6
+#define UART_TX_PAL_MODE 8
+#define UART_RX_PIN B4
+#define UART_RX_PAL_MODE 10
+
+// RGB: 100 WS2812-type LEDs on PB8 = TMR10_CH1 (AF3), DMA on timer overflow.
+// Pin, timer, DMA stream and bit timing: 800 kHz WS2812 on PB8 (TMR10 + DMA), tested on hardware.
+#define WS2812_PWM_DRIVER PWMD10
+#define WS2812_PWM_CHANNEL 1
+#define WS2812_PWM_PAL_MODE 3
+#define WS2812_PWM_DMA_STREAM AT32_DMA1_STREAM2
+#define WS2812_PWM_DMA_CHANNEL 2
+#define WS2812_PWM_DMAMUX_ID AT32_DMAMUX_TMR10_OVERFLOW
+#define WS2812_T0H 290
+#define WS2812_T1H 670
+
+// Switched LED supply, high = on.
+#define LED_POWER_PIN A1
+
+// Wireless. Without this QMK stays in a loop while USB is suspended, which is
+// also what an unplugged cable looks like, so nothing would run on battery.
+// wireless.c takes over USB remote wakeup.
+#define NO_USB_STARTUP_CHECK
+// On battery only: put the radio into deep sleep after this much idle time (0 = never).
+// Processor deep sleep on battery. Off: after the idle time lights, screen and radio sleep, but the
+// processor keeps scanning keys, so a key press always wakes everything. Costs battery. 1 = old behaviour.
+#ifndef ZD_MCU_SLEEP
+#    define ZD_MCU_SLEEP 1
+#endif
+// Radio deep sleep on idle: 1.3 s lag on the first key. 0 (kept, owner 2026-12-07) = stay connected and let the module idle itself: instant wake.
+#define ZW_RADIO_DEEPSLEEP 0
+#define ZW_IDLE_TIMES "600" // seconds, as the original firmware; the 60 s test worked (instant wake, owner 2026-12-07)
+#ifndef ZW_SLEEP_MS
+#    define ZW_SLEEP_MS (10UL * 60UL * 1000UL)
+#endif
+// Second stage on battery: radio deep sleep and processor sleep after this much idle time (0 = never).
+#ifndef ZW_DEEP_MS
+#    define ZW_DEEP_MS (10UL * 60UL * 1000UL)
+#endif
+// On battery the lights go off after this much idle time. The screen stays on until the deep sleep above
+// (a dark screen needs a keep-alive flicker, see docs/investigation-screen-off.md).
+#define ZW_LIGHTS_MS (1UL * 60UL * 1000UL)
+
+// Web configurator Tool page settings (zd_tune.c), stored in the VIA custom area.
+#define VIA_EEPROM_CUSTOM_CONFIG_SIZE 8 // 0..3 tool settings, 4 keymap version
+
+// Command (both Shifts + key: B bootloader, N NKRO, ...) only with both Shift keys
+// physically held. A Shift stuck in software after a reset turned typing "b" into a
+// jump to DFU, which looked like a hang (2026-12-06).
+#ifndef __ASSEMBLER__
+extern unsigned char zd_shifts_held(void);
+#endif
+#define IS_COMMAND() (get_mods() == MOD_MASK_SHIFT && zd_shifts_held())
+
+
+// Staggered start-up (kept, owner 2026-12-06): lights 0 s, radio 1 s, screen 2 s. Fewer stuck starts after unplug/plug.
+#define ZD_STAGGER_START
+
+// Screen-off keep-alive (2026-12-07): without it the keyboard is reset from outside ~10-15 s after the
+// screen is switched off. Only a power-on command keeps it alive (poll only and repeating off do not).
+// Even a 0 ms pulse lights the screen briefly. Cause unknown, see docs/lcd.md.
+#ifndef ZD_SCREEN_KEEPALIVE_MS
+#    define ZD_SCREEN_KEEPALIVE_MS 0 // not needed since the UART break-flag fix (2026-12-07)
+#endif
+#define ZD_SCREEN_KEEPALIVE_PULSE_MS 0
+
+// Battery idle yield (docs/battery-optimizations.md, option 1; owner limits 2026-12-07): on battery only,
+// after ZD_IDLE_FAST_MS without any key or knob input the main loop sleeps 1 ms per pass (processor in WFI
+// between scans) instead of spinning at full speed. Never on cable. 0 = old busy loop.
+#ifndef ZD_IDLE_YIELD
+#    define ZD_IDLE_YIELD 1
+#endif
+#ifndef ZD_IDLE_FAST_MS
+#    define ZD_IDLE_FAST_MS 10000
+#endif
+
+// Debug logs (radio AT log, screen link log, PC sampler for ZD_WDT builds; zd_trace.h). 1 = built, as before.
+// A release build sets 0 with "make ... ZD_RELEASE=yes" (rules.mk). The reset log (winhid.py trace) stays in both.
+#ifndef ZD_DIAG
+#    define ZD_DIAG 1
+#endif

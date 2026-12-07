@@ -1,0 +1,5 @@
+bleak>=0.22
+pillow>=10.0
+darkdetect>=0.8
+tkinterdnd2>=0.4
+pytest>=8.0

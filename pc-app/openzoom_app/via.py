@@ -1,0 +1,233 @@
+"""VIA / Via-protocol client for the OpenZoom firmware (pure, transport-agnostic).
+
+Verified against: QMK quantum/via.c / via.h (commands, VIA protocol 0x000D) and
+firmware/qmk/keyboards/meletrix/zoom_dyna/zd_tune.c (custom channel 0, value 4).
+A transport is any object with exchange(bytes32) -> bytes32 (raises TransportError).
+
+Never sends bootloader-jump (0x0B), EEPROM reset (0x0A) or macro commands.
+"""
+from . import keycodes as K
+
+REPORT = 32
+ROWS, COLS = 6, 16  # keyboard.json / via.json matrix
+
+# command ids (quantum/via.h)
+GET_PROTOCOL, GET_KB_VALUE, SET_KB_VALUE = 0x01, 0x02, 0x03
+GET_KEYCODE, SET_KEYCODE, KEYMAP_RESET = 0x04, 0x05, 0x06
+CUSTOM_SET, CUSTOM_GET, CUSTOM_SAVE = 0x07, 0x08, 0x09
+GET_LAYER_COUNT, GET_BUFFER, SET_BUFFER = 0x11, 0x12, 0x13
+GET_ENCODER, SET_ENCODER = 0x14, 0x15
+KB_LAYOUT_OPTIONS = 0x02
+UNHANDLED = 0xFF
+KB_UPTIME, KB_FIRMWARE_VERSION, KB_KEYCODES_VERSION = 0x01, 0x04, 0x06
+
+CH_TOOL, CH_RGB = 0, 3
+TOOL_VALUE_ID = 4  # zd_tune.c TUNE_VALUE_ID
+TOOL_USB_RATE, TOOL_DEBOUNCE_MS, TOOL_DEBOUNCE_MODE = 0, 1, 2
+RGB_BRIGHTNESS, RGB_EFFECT, RGB_SPEED, RGB_COLOR = 1, 2, 3, 4
+
+# RGB matrix effect ids: QMK enum order of the effects enabled in keyboard.json
+# (solid_color is always compiled in). Derived by reading, NOT hardware-verified.
+EFFECTS = [(0, "Off"), (1, "Solid colour"), (2, "Breathing"), (3, "Cycle all"),
+           (4, "Cycle left-right"), (5, "Cycle up-down"), (6, "Rainbow chevron"),
+           (7, "Reactive (simple)")]
+DEBOUNCE_MODES = [(0, "None"), (1, "Eager"), (2, "Deferred")]
+USB_RATES = [(1, "1000 Hz"), (2, "2000 Hz"), (4, "4000 Hz"), (8, "8000 Hz")]  # firmware rounds others down
+
+
+class TransportError(Exception):
+    pass
+
+
+class ViaError(Exception):
+    pass
+
+
+def pad(cmd: bytes) -> bytes:
+    if len(cmd) > REPORT:
+        raise ValueError("command longer than 32 bytes")
+    return cmd + bytes(REPORT - len(cmd))
+
+
+class Via:
+    def __init__(self, transport):
+        self.t = transport
+
+    def _x(self, *cmd):
+        data = pad(bytes(cmd))
+        r = bytes(self.t.exchange(data))
+        if len(r) != REPORT:
+            raise ViaError("short reply (%d bytes)" % len(r))
+        if r[0] == UNHANDLED:
+            raise ViaError("the keyboard does not support command 0x%02X" % cmd[0])
+        if r[0] != cmd[0]:
+            raise ViaError("unexpected reply 0x%02X to 0x%02X" % (r[0], cmd[0]))
+        return r
+
+    # --- read-only info
+    def protocol_version(self) -> int:
+        r = self._x(GET_PROTOCOL)
+        return (r[1] << 8) | r[2]
+
+    def kb_value(self, vid) -> int:
+        r = self._x(GET_KB_VALUE, vid)
+        return int.from_bytes(r[2:6], "big")
+
+    def firmware_version(self): return self.kb_value(KB_FIRMWARE_VERSION)
+    def keycodes_version(self): return self.kb_value(KB_KEYCODES_VERSION)
+    def uptime_ms(self): return self.kb_value(KB_UPTIME)
+
+    def layout_options(self) -> int:
+        """32-bit VIA layout options (EEPROM). Bit 0 = 'Split Space' per firmware via.json."""
+        return self.kb_value(KB_LAYOUT_OPTIONS)
+
+    def set_layout_options(self, value: int):
+        self._x(SET_KB_VALUE, KB_LAYOUT_OPTIONS, *(value & 0xFFFFFFFF).to_bytes(4, "big"))
+
+    def get_encoder(self, layer, index, clockwise) -> int:
+        r = self._x(GET_ENCODER, layer, index, 1 if clockwise else 0)
+        return (r[4] << 8) | r[5]
+
+    def set_encoder(self, layer, index, clockwise, code):
+        self._x(SET_ENCODER, layer, index, 1 if clockwise else 0, code >> 8, code & 255)
+
+    def layer_count(self) -> int:
+        return self._x(GET_LAYER_COUNT)[1]
+
+    # --- keymap
+    def get_keycode(self, layer, row, col) -> int:
+        r = self._x(GET_KEYCODE, layer, row, col)
+        return (r[4] << 8) | r[5]
+
+    def set_keycode(self, layer, row, col, code):
+        if not 0 <= code <= 0xFFFF:
+            raise ValueError("keycode out of range")
+        self._x(SET_KEYCODE, layer, row, col, code >> 8, code & 255)
+
+    def read_keymap(self, layers):
+        """Whole keymap via the buffer command (28 bytes per read). -> [layer][row][col]"""
+        total = layers * ROWS * COLS * 2
+        buf = bytearray()
+        while len(buf) < total:
+            n = min(28, total - len(buf))
+            r = self._x(GET_BUFFER, len(buf) >> 8, len(buf) & 255, n)
+            buf += r[4:4 + n]
+        it = iter(range(0, total, 2))
+        return [[[(buf[i] << 8) | buf[i + 1] for i in (next(it) for _ in range(COLS))]
+                 for _ in range(ROWS)] for _ in range(layers)]
+
+    def reset_keymap(self):
+        """QMK id_dynamic_keymap_reset: restores the keymap compiled into the firmware."""
+        self._x(KEYMAP_RESET)
+
+    # --- custom values
+    def custom_get(self, channel, vid, *extra) -> bytes:
+        return self._x(CUSTOM_GET, channel, vid, *extra)
+
+    def custom_set(self, channel, vid, *vals):
+        self._x(CUSTOM_SET, channel, vid, *vals)
+
+    def custom_save(self, channel):
+        self._x(CUSTOM_SAVE, channel)
+
+    # RGB (QMK via.c RGB matrix channel)
+    def rgb_get(self):
+        return {
+            "brightness": self.custom_get(CH_RGB, RGB_BRIGHTNESS)[3],
+            "effect": self.custom_get(CH_RGB, RGB_EFFECT)[3],
+            "speed": self.custom_get(CH_RGB, RGB_SPEED)[3],
+            "hue": self.custom_get(CH_RGB, RGB_COLOR)[3],
+            "sat": self.custom_get(CH_RGB, RGB_COLOR)[4],
+        }
+
+    def rgb_set(self, key, *vals):
+        vid = {"brightness": RGB_BRIGHTNESS, "effect": RGB_EFFECT, "speed": RGB_SPEED, "color": RGB_COLOR}[key]
+        self.custom_set(CH_RGB, vid, *vals)
+
+    def rgb_save(self):
+        self.custom_save(CH_RGB)
+
+    # Tool page (zd_tune.c)
+    def tool_get(self):
+        g = lambda sub: self.custom_get(CH_TOOL, TOOL_VALUE_ID, sub)[4]
+        return {"usb_rate": g(TOOL_USB_RATE), "debounce_ms": g(TOOL_DEBOUNCE_MS), "debounce_mode": g(TOOL_DEBOUNCE_MODE)}
+
+    def tool_set(self, sub, value):
+        self.custom_set(CH_TOOL, TOOL_VALUE_ID, sub, value)
+
+    def tool_save(self):
+        self.custom_save(CH_TOOL)
+
+
+# ---- keycode names
+CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
+    0x7E08: "USB mode", 0x7E09: "Bluetooth 1", 0x7E0A: "Bluetooth 2", 0x7E0B: "Bluetooth 3",
+    0x7E0D: "2.4 GHz mode",
+    0x7E10: "Screen up", 0x7E11: "Screen down", 0x7E12: "Screen enter", 0x7E13: "Screen back",
+    0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now",
+}
+SPECIAL = {0x7C00: "Bootloader", 0x7C01: "Reboot"}  # shown, never offered in the picker
+LAYER_BASES = [(0x5200, "TO"), (0x5220, "MO"), (0x5240, "DF"), (0x5260, "TG"), (0x52C0, "TT")]
+
+
+def _names():
+    d = {}
+    for n, v in list(K.BASIC.items()) + list(K.RGB.items()):
+        d.setdefault(v, n.replace("KC_", ""))
+    d[0] = "None"
+    d[1] = "Trans"
+    d.update(CUSTOM)
+    d.update(SPECIAL)
+    return d
+
+
+NAMES = _names()
+
+
+def keycode_name(code: int) -> str:
+    if code in NAMES:
+        return NAMES[code]
+    for base, n in LAYER_BASES:
+        if base <= code < base + 0x20:
+            return "%s(%d)" % (n, code - base)
+    return "0x%04X" % code
+
+
+def picker_entries():
+    """[(label, code)] for the searchable list (no bootloader/reboot)."""
+    out = [(keycode_name(v), v) for v in sorted(set(K.BASIC.values()) | set(K.RGB.values()))]
+    out += [(n, c) for c, n in sorted(CUSTOM.items())]
+    for base, n in LAYER_BASES:
+        out += [("%s(%d)" % (n, i), base + i) for i in range(4)]
+    return out
+
+
+def categories():
+    """{category: [(label, code)]} for the palette. No bootloader/reboot, no mouse keys
+    (mousekey is disabled in the firmware's keyboard.json)."""
+    B = K.BASIC
+
+    def grab(names, src=B):
+        return [(keycode_name(src[n]), src[n]) for n in names if n in src]
+
+    letters = ["KC_" + c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"]
+    punct = "KC_MINS KC_EQL KC_LBRC KC_RBRC KC_BSLS KC_NUHS KC_SCLN KC_QUOT KC_GRV KC_COMM KC_DOT KC_SLSH KC_NUBS".split()
+    fkeys = ["KC_F%d" % i for i in range(1, 25)]
+    lock = "KC_CAPS KC_NUM KC_SCRL".split()
+    mods = "KC_LCTL KC_LSFT KC_LALT KC_LGUI KC_RCTL KC_RSFT KC_RALT KC_RGUI".split()
+    media = "KC_MUTE KC_VOLU KC_VOLD KC_MNXT KC_MPRV KC_MSTP KC_MPLY KC_BRIU KC_BRID KC_CALC KC_MYCM KC_WHOM KC_MAIL KC_WSCH KC_WBAK KC_WFWD KC_WREF KC_PWR KC_SLEP KC_WAKE".split()
+    used = set(letters + punct + fkeys + lock + mods + media)
+    basic_names = [n for n in B if n not in used]
+    out = {
+        "Basic": grab(basic_names),
+        "Letters / Numbers": grab(letters),
+        "F keys": grab(fkeys),
+        "Punctuation": grab(punct),
+        "Lock": grab(lock),
+        "Modifiers": grab(mods),
+        "Media": grab(media),
+        "Layer": [("%s(%d)" % (n, i), base + i) for base, n in LAYER_BASES for i in range(4)],
+        "RGB": grab(list(K.RGB), K.RGB),
+        "OpenZoom": [(n, c) for c, n in sorted(CUSTOM.items())],
+    }
+    return out

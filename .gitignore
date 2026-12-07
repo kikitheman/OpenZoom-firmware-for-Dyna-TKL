@@ -1,0 +1,10 @@
+# Never publish the stock firmware image or flash dumps.
+*.hex
+*.bin
+!tests/**/*.bin
+
+# Build outputs
+build/
+
+*.exe
+__pycache__/
