@@ -9,6 +9,6 @@ build/
 *.exe
 __pycache__/
 
-# Downloaded third-party binaries and the built sensor helper
+# Downloaded third-party archives (the unmodified libraries and the built helper are tracked in pc-app/sensors_helper/bin)
 pc-app/vendor/
-pc-app/sensors_helper/bin/
+!pc-app/sensors_helper/bin/*.exe

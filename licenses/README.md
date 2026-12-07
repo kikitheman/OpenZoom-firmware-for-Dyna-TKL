@@ -10,6 +10,7 @@ listed in `THIRD_PARTY.md`.
 | `LGPL-2.1-libusb.txt` | libusb (`libusb-1.0.dll` in the flasher zip) |
 | `Apache-2.0.txt` | ChibiOS and ChibiOS-Contrib AT32 files (notices are kept in the files) |
 | `MPL-2.0.txt` | LibreHardwareMonitor (sensor helper of the PC app) |
+| `LibreHardwareMonitor-THIRD-PARTY-NOTICES.txt` | Upstream notices of LibreHardwareMonitor v0.9.6, including the embedded PawnIO.Modules (LGPL-2.1) |
 | `tkdnd-license.terms` | tkdnd (Tcl extension inside tkinterdnd2) |
 | `zoom-sync-LICENSE.txt` | zoom-sync (credit for the screen frame format; no source included) |
 | `python-packages/` | Pillow, darkdetect, psutil, tkinterdnd2, bleak, PyInstaller, Python (PSF), Tcl and Tk: texts bundled in the PC app exe |

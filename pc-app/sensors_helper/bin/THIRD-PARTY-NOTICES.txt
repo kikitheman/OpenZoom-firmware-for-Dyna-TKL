@@ -1,0 +1,17 @@
+OpenZoom sensor helper - third-party components
+
+The DLLs in this folder are unmodified binaries from the official LibreHardwareMonitor v0.9.6 release zip
+(LibreHardwareMonitor.zip, SHA-256 086d9f1b5a99e643edc2cfaaac16051685b551e4c5ac0b32a57c58c0e529c001).
+Source code: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6
+
+- LibreHardwareMonitorLib 0.9.6 - Mozilla Public License 2.0 (licenses/MPL-2.0.txt). Some parts have other terms: see
+  licenses/LibreHardwareMonitor-THIRD-PARTY-NOTICES.txt (upstream file). It includes the PawnIO.Modules binaries embedded in the
+  library (LGPL-2.1, text in that file).
+- HidSharp 2.6.4 - Copyright 2010-2025 James F. Bellinger, Illusory Studios LLC - Apache License 2.0 (licenses/Apache-2.0.txt).
+- DiskInfoToolkit, RAMSPDToolkit-NDD, BlackSharp.Core - Florian K. ("Blacktempel"), as shipped with LibreHardwareMonitor v0.9.6;
+  BlackSharp is MPL-2.0 upstream. See the upstream notices file for the exact terms of each.
+- System.Memory, System.Buffers, System.Numerics.Vectors, System.Runtime.CompilerServices.Unsafe - Microsoft, MIT License.
+
+OpenZoomSensors.exe is built from OpenZoomSensors.cs in this repository (GPL-3.0-or-later) with build.sh.
+
+Reading CPU sensors uses the PawnIO driver (https://pawnio.eu), installed separately; it is not included.
