@@ -16,6 +16,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - "Enter flash mode (DFU)" button in the PC app (asks first; firmware starts the bootloader 300 ms after the command) and a "How to flash" link. **[built]**, not tested on hardware.
 - The screen clock is saved to flash every 3 minutes and used as the starting time after all power is removed (screen unplugged and battery disconnected). It is the time of the last save, so it is behind by the outage until the PC app syncs. **[built]**, not tested on hardware.
 - GitHub Actions job that builds the firmware on every change (pinned QMK commit) and prints the SHA-256. The hash is reported, not enforced: compiler versions change the bytes. Issue templates (bug report asks for board revision, firmware version, connection mode).
+- The PC app sets the screen clock over the screen's own Bluetooth link when the USB cable is not connected (Settings > Screen time, on by default; the phone app must be closed). Format seen from the phone app and confirmed on hardware: the frame sets the time. Weather still needs the cable (no Bluetooth weather command seen). PC app version is now 1.0.0-beta. **[HW]** time frame sent from a script (owner 2026-12-08); the app's automatic fallback is **[built]**, not tested.
 - Charger IC marking recorded in the hardware notes (`4056 NKG476000 2550`, TP4056-class assumed, not verified).
 
 ## v1.0.0-beta.3 (pre-release, 2026-12-08)

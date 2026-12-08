@@ -264,9 +264,21 @@ class WeatherTab(ttk.Frame):
                 self.time_info.set("Sync failed (%s): %s" % (now.strftime("%H:%M:%S"), err))
                 self.set_status("Error", "Time sync: %s" % err)
                 return
-            self.time_info.set("Last sync: %s (%s)" % (now.strftime("%Y-%m-%d %H:%M:%S"), "automatic" if auto else "manual"))
+            self.time_info.set("Last sync: %s (%s)" % (now.strftime("%Y-%m-%d %H:%M:%S"), ("automatic" if auto else "manual") + (", over Bluetooth" if _r == "bluetooth" else "")))
             self.set_status("Done", "Screen time set")
-        self._bg(lambda: self.sender(rep), done)
+        def work():
+            try:
+                return self.sender(rep)
+            except Exception as usb_err:
+                if not settings.get("time_via_bluetooth"):
+                    raise
+                from . import ble
+                try:
+                    ble.sync_time(now)
+                except ble.UploadError as e:
+                    raise RuntimeError("no cable (%s); Bluetooth: %s" % (usb_err, e))
+                return "bluetooth"
+        self._bg(work, done)
 
     def _time_auto_changed(self):
         settings.update(time_autosync=bool(self.time_auto.get()))

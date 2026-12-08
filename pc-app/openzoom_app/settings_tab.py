@@ -93,6 +93,7 @@ class SettingsTab(ttk.Frame):
         check(t, 1, "Set the screen clock from this PC automatically\n(when the keyboard connects, then repeatedly)",
               "time_autosync")
         spin(t, 2, "Repeat every", "time_interval_min", 5, 720, "minutes")
+        check(t, 3, "Without the USB cable, set the clock over Bluetooth\n(close the phone app first; weather needs the cable)", "time_via_bluetooth")
 
         m = card(2, 0, "System monitor")
         check(m, 1, "Send CPU/GPU temperature, fan and network speed to the screen", "sysinfo_enabled")

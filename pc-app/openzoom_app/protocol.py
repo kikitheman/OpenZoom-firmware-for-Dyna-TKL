@@ -31,6 +31,14 @@ def full_packet(payload: bytes) -> bytes:
     return b"\x88\x00\x00" + len(payload).to_bytes(4, "big") + bytes([xor(payload)]) + payload
 
 
+def time_cmd(dt) -> bytes:
+    """Screen module BLE date/time command, as the phone app sends it (observed on the wire):
+    04 01 <year BE> <month> <day> <hour> <minute> <second>, local time, inside the usual 88 00 00 frame."""
+    if not 1970 <= dt.year <= 65535:
+        raise ValueError("year out of range")
+    return full_packet(bytes([4, 1]) + dt.year.to_bytes(2, "big") + bytes([dt.month, dt.day, dt.hour, dt.minute, dt.second]))
+
+
 def rgb565_from_rgb(rgb: bytes) -> bytes:
     """Convert packed RGB888 bytes to big-endian RGB565."""
     out = bytearray()

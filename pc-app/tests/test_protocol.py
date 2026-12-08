@@ -133,3 +133,9 @@ def test_slot_tables():
     import pytest
     with pytest.raises(ValueError):
         P.build_image_blob(fr, 6, slot=3)
+
+
+def test_ble_time_cmd_matches_phone_frame():
+    import datetime
+    from openzoom_app import protocol as P
+    assert P.time_cmd(datetime.datetime(2026, 12, 8, 3, 3, 30)) == bytes.fromhex("88000000000009f2040107ea0c0803031e")

@@ -24,6 +24,40 @@ class Cancelled(UploadError):
     pass
 
 
+# One Bluetooth job at a time (upload or clock sync): the screen accepts a single connection.
+BLE_LOCK = threading.Lock()
+
+
+def sync_time(dt, address=None):
+    """Set the screen clock over the screen's own Bluetooth link. Blocking; run it on a worker thread.
+    Raises UploadError subclasses (message is user-facing)."""
+    if not BLE_LOCK.acquire(blocking=False):
+        raise DeviceBusy("Another Bluetooth job is running.")
+    try:
+        async def go():
+            from bleak import BleakClient
+            addr = await find_device(address)
+            try:
+                cm = BleakClient(addr, timeout=20)
+                await cm.__aenter__()
+            except Exception as e:
+                raise DeviceNotFound("Could not connect to the screen: %s. Close the phone app and retry." % e)
+            try:
+                link = _Link(cm)
+                await link.start()
+                r = await link.cmd(P.time_cmd(dt), lambda r: len(r) >= 8 and r[0] == 0x88, timeout=4)
+                if r is None:
+                    raise UploadError("The screen did not answer the time command.")
+            finally:
+                try:
+                    await cm.__aexit__(None, None, None)
+                except Exception:
+                    pass
+        asyncio.run(go())
+    finally:
+        BLE_LOCK.release()
+
+
 class _Link:
     def __init__(self, client):
         self.c = client
@@ -96,6 +130,14 @@ class Uploader:
 
     async def upload(self, blob: bytes, address=None):
         """Raises UploadError subclasses on failure; returns None on success."""
+        if not BLE_LOCK.acquire(blocking=False):
+            raise DeviceBusy("Another Bluetooth job (clock sync) is running. Retry in a moment.")
+        try:
+            return await self._upload(blob, address)
+        finally:
+            BLE_LOCK.release()
+
+    async def _upload(self, blob: bytes, address=None):
         from bleak import BleakClient
         blocks = P.build_writes(blob)
         self.log(f"{len(blob)} bytes, {len(blocks)} blocks")

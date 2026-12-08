@@ -52,6 +52,7 @@ DEFAULTS = {
     "auto_connect": True,
     "time_autosync": True,      # set the screen clock from the PC (Weather tab)
     "time_interval_min": 30,
+    "time_via_bluetooth": True,  # when the cable is not connected, set the screen clock over the screen's Bluetooth link
     "sysinfo_enabled": True,    # System monitor: send CPU/GPU temperature, fan and network speed to the screen
     "sysinfo_interval_s": 3,
     "close_to_tray": True,      # closing the window hides it to the tray (Windows); Quit is in the tray menu
