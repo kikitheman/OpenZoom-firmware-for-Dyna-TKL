@@ -39,7 +39,7 @@ Plugging in the cable switches to USB; unplugging switches to the last wireless 
 | Keys | Action | Notes |
 |---|---|---|
 | Fn+Del | Screen on / off | Saved. Fn+RShift+Del does the same (layer 2 does not define Del). **[HW]** |
-| Fn + knob turn | Menu up (counter-clockwise) / down (clockwise) | **[HW]** |
+| Ctrl + knob turn | Menu up (counter-clockwise) / down (clockwise); no volume change. Was Fn + knob until 2026-12-08 | **[HW]** |
 | Fn + knob press | Select | **[HW]** basic |
 | Fn+Enter | Select | **[HW]** |
 | Fn+PgUp | Menu down | **[HW]** basic |
@@ -117,7 +117,8 @@ Fn+RShift+R used to enter DFU in early builds; it now restarts the keyboard.
 | State | Turn | Press |
 |---|---|---|
 | Normal (layer 0) | Volume down / up | Play / pause |
-| Fn held (layer 1) | Screen menu up / down | Select |
+| Fn held (layer 1) | Volume down / up | Select |
+| Ctrl held | Screen menu up / down (no volume change) | |
 
 ## Rebinding keys
 

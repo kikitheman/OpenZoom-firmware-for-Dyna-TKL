@@ -8,6 +8,11 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
+## Unreleased
+
+### Changed
+- **[HW]** Firmware: the screen menu is now moved with **Ctrl + knob** instead of Fn + knob (easier on the hand). Ctrl + knob no longer sends Ctrl+volume. Without Ctrl the knob is volume, also on the Fn layer.
+
 ## v1.0.0-rc.2 (release candidate, 2026-12-08)
 
 The firmware source is unchanged since rc.1 (the release is now built by GitHub Actions, so the image is a different build of the same code). The PC app has new features.

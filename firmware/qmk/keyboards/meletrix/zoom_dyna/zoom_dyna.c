@@ -338,6 +338,12 @@ static bool batt_forced_on; // the battery key switched the RGB matrix on (it wa
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!process_record_user(keycode, record)) return false;
+    // Ctrl + knob moves in the screen menu (counter-clockwise = up, clockwise = down) and replaces the encoder map key,
+    // so the host does not see Ctrl+volume. With the encoder map on, a knob turn arrives here as a key event.
+    if (IS_ENCODEREVENT(record->event) && (get_mods() & MOD_MASK_CTRL)) {
+        if (record->event.pressed) zd_screen_nav(record->event.type == ENCODER_CW_EVENT ? 2 : 1);
+        return false;
+    }
     if (keycode >= SCR_UP && keycode <= SCR_BACK) {
         // Screen directions: 1 up, 2 down, 3 enter, 4 return.
         if (record->event.pressed) zd_screen_nav(keycode - SCR_UP + 1);

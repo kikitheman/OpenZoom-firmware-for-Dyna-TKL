@@ -35,7 +35,7 @@ The complete table, with hold times and test status, is in [keybindings.md](keyb
 | Fn+Del | Screen on / off |
 | Fn+Esc, Fn+Backspace, Fn+Enter | Screen menu back (Esc and Backspace do the same) / select |
 | Fn+PgUp, Fn+PgDn | Screen menu down / up |
-| Knob (turn, Fn held) | Screen menu up / down. Without Fn, the knob changes volume |
+| Knob (turn, Ctrl held) | Screen menu up / down. Without Ctrl, the knob changes volume (Fn+knob no longer opens the menu) |
 | Fn+Up / Fn+Down | RGB brightness up / down |
 | Fn+Insert | Show battery level on the number row while held, even with the lights off |
 | Fn+Shift + the light keys | Control the bottom light only (brightness, speed, on/off, mode, hue, saturation). Built, not tested |

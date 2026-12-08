@@ -31,7 +31,7 @@ screen module over Bluetooth.
 | Fn+PgUp / Fn+PgDn | Menu down / up | Tested on hardware (basic) |
 | Fn+Enter | Select | Tested on hardware |
 | Fn+Esc | Back | Tested on hardware |
-| Fn + knob turn | Menu up / down | Tested on hardware |
+| Ctrl + knob turn | Menu up / down | Tested on hardware (was Fn + knob) |
 | Fn+Backspace | Back / exit submenu (same as Fn+Esc; added after the owner got stuck in the System info submenu) | Tested on hardware (owner 2026-12-07) |
 | Fn+RShift+Del | Nothing (the original keyboard's per-key display; permanently not implemented by owner decision) | - |
 
@@ -81,7 +81,7 @@ Bluetooth battery reporting to the computer, are not yet tested.
 - **Split Space** (three space switches as separate keys): stored in the keyboard. Tested on hardware.
 - **Split Left Shift, Split Right Shift, Split Backspace, ISO-Enter:** PC app options that redraw the board. Kept in the app only. Built, not yet hardware-tested.
 - **Remapping:** VIA-compatible. A VIA-style web configurator reads values back; the PC app's Keyboard tab writes a key change as soon as you click a code. Built, not yet hardware-tested for writes.
-- **Knob:** volume by default; the screen menu with Fn held. Knob keys per layer are set in the PC app. Built.
+- **Knob:** volume by default; the screen menu with Ctrl held. Knob keys per layer are set in the PC app. Built.
 - **Media keys** on Fn+F7 to F12 (previous, play/pause, next, mute, volume down, volume up) and display brightness on Fn+F1 / F2. Built, not yet hardware-tested.
 
 ## PC app (OpenZoom, Windows 11)
