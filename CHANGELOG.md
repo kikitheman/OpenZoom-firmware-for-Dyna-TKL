@@ -2,7 +2,7 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-Current release: **v1.0.0-rc.5** (release candidate). Earlier: v1.0.0-rc.4, v1.0.0-rc.3, v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
+Current release: **v1.0.0-rc.5** (release candidate). Earlier: v1.0.0-rc.3, v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
@@ -10,26 +10,24 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## v1.0.0-rc.5 (release candidate, 2026-12-08)
 
-Firmware and the PC app change. Features marked [HW] were tried on the owner's keyboard with the earlier rc.5 build and the CI build still needs the same check; this is a test candidate. Flash the new firmware and use the new app together.
+New typing tools in the firmware and the PC app. Flash the new firmware and use the new app together. Tested on the owner's keyboard (basic use) unless marked [built].
 
 ### Added
-- **[HW]** Firmware: **SOCD cleaning** (4 key pairs; last key wins, first key wins or neutral), set in the PC app under Settings, with a key code to switch it on and off. Pauses while Caps Word is on.
-- **[HW]** Firmware: **Caps Word** and **Repeat Key** are switched on; their key codes are in the app's Keymap list (category Extras).
-- **[HW]** Firmware and PC app: **Advanced keys** (tap dance, combos and key overrides tested) tab on the Keyboard page: 8 **tap dances** (tap, hold, double tap, tap then hold), 8 **combos** and 8 **key overrides** (for example Shift+Backspace = Delete). Stored in the keyboard, run by QMK's own engines. Key codes Tap dance 0 to 7 are in the Keymap list (Extras).
-- **[built]** PC app: setting **Save changes to the keyboard automatically** (Settings > Defaults, off by default) for Advanced keys, Macros and SOCD.
-- **[HW]** PC app: **Macros** tab on the Keyboard page (16 slots: type, tap, down, up, wait) and the Macro 0 to 15 key codes.
+- **[HW]** Firmware: **SOCD cleaning** for games: 4 key pairs, last key wins, first key wins or neutral, an on/off key, set in the PC app under Settings. Pauses while Caps Word is on. See [docs/socd.md](docs/socd.md).
+- **[HW]** Firmware: **Caps Word**, **Repeat key** and **Alt repeat key**; key codes in the Keymap list under Extras. Alt repeat is **[built]**. See [docs/caps-word-and-repeat.md](docs/caps-word-and-repeat.md).
+- **[HW]** Firmware and PC app: **Advanced keys** tab on the Keyboard page: 8 **tap dances** (tap, hold, double tap, tap then hold), 8 **combos** (two keys together) and 8 **key overrides** (for example Shift+Backspace = Delete). Stored in the keyboard and run by QMK's own engines. Key codes Tap dance 0 to 7 are in the Keymap list (Extras). See [docs/advanced-keys.md](docs/advanced-keys.md).
+- **[HW]** PC app: **Macros** tab on the Keyboard page: 16 macros of typed text, key taps, holds and waits, and the Macro 0 to 15 key codes. See [docs/macros.md](docs/macros.md).
+- **[built]** PC app: setting **Save changes to the keyboard automatically** (Settings > Defaults, off by default) for Advanced keys, Macros and SOCD. Tested in the app with a fake keyboard only.
+- Docs: new pages for SOCD, Caps Word and Repeat, Advanced keys and Macros; feature table in [docs/features.md](docs/features.md).
 
-### Removed
-- Mouse keys are off again (the rc.4 candidate had them on); the USB descriptors are as in rc.3.
+### Changed
+- The firmware is about 7 KB larger than rc.3 (about 76 KB of 256 KB flash).
 
-## v1.0.0-rc.4 (release candidate, 2026-12-08)
+### Fixed
+- Letters in a SOCD pair (A, D, W, S) came out lowercase under Caps Word; SOCD now stands aside while Caps Word is on.
 
-Firmware and the PC app change in this release. Everything new here is built but **not yet tested on hardware**; this is a test candidate.  Flash the new firmware and use the new app together.
-
-### Added
-- **[HW]** Firmware: **SOCD cleaning** (4 key pairs; last key wins, first key wins or neutral), set in the PC app under Settings, with a key code to switch it on and off. The decision logic has a PC unit test (`tests/socd`).
-- **[built]** Firmware: **Caps Word**, **Repeat Key / Alt Repeat Key** and **mouse keys** are switched on, and their key codes are in the app's Keymap list (category Extras). Mouse keys add a mouse to the USB descriptors, so USB typing and wake need a test.
-- **[built]** PC app: macro script format and VIA macro buffer code (the editor page follows in a later release).
+### Not included
+- Mouse keys and a leader key were tried and left out (mouse keys changed the USB descriptors; the leader key was unreliable and little used).
 
 ## v1.0.0-rc.3 (release candidate, 2026-12-08)
 

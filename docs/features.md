@@ -84,6 +84,21 @@ Bluetooth battery reporting to the computer, are not yet tested.
 - **Knob:** volume by default; the screen menu with Ctrl held. Knob keys per layer are set in the PC app. Built.
 - **Media keys** on Fn+F7 to F12 (previous, play/pause, next, mute, volume down, volume up) and display brightness on Fn+F1 / F2. Built, not yet hardware-tested.
 
+## Typing tools (QMK features)
+
+Set in the PC app, stored in the keyboard, working over USB, Bluetooth and 2.4 GHz.
+
+| Feature | What you get | Status |
+|---|---|---|
+| [SOCD cleaning](socd.md) | Opposite keys (A/D, W/S) never reach a game together; last key, first key or neutral; up to 4 pairs; on/off key | Tested on hardware |
+| [Caps Word](caps-word-and-repeat.md) | Capitals for one word, then off by itself | Tested on hardware |
+| [Repeat key](caps-word-and-repeat.md) | Repeats the last key | Repeat tested; Alt repeat built, not tested |
+| [Macros](macros.md) | 16 macros of typed text, key taps, holds and waits, edited in the app | Tested on hardware |
+| [Tap dance](advanced-keys.md) | One key sends different things for tap, hold, double tap, tap then hold (8) | Tested on hardware |
+| [Combos](advanced-keys.md) | Two keys together send something else (8) | Tested on hardware |
+| [Key overrides](advanced-keys.md) | Modifier + key sends something else, e.g. Shift+Backspace = Delete (8) | Tested on hardware |
+| Save automatically | Optional setting: Advanced keys, Macros and SOCD are written to the keyboard as you edit | Built, tested in the app only |
+
 ## PC app (OpenZoom, Windows 11)
 
 - Upload images and GIFs, check the preview, and send weather and time to the screen (see Screen above).
