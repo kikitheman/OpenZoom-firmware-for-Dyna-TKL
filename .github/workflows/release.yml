@@ -117,7 +117,7 @@ jobs:
           [ -n "$DFU" ] && [ -n "$LIBUSB" ] || { echo "dfu-util or libusb not found"; exit 1; }
           B=$(dirname "$DFU")
           EXTRA_DLLS=""; for d in libwinpthread-1.dll; do [ -f "$B/$d" ] && EXTRA_DLLS="$EXTRA_DLLS $B/$d"; done
-          EXTRA_LICENSES=$(find /c/msys64/mingw64/share/licenses -ipath '*pthread*' -type f 2>/dev/null | head -3 | xargs)
+          EXTRA_LICENSES=$(find "$(dirname "$B")/share/licenses" -ipath '*pthread*' -type f 2>/dev/null | head -3 | xargs || true)
           echo "EXTRA_DLLS=$EXTRA_DLLS EXTRA_LICENSES=$EXTRA_LICENSES"
           export DFU LIBUSB EXTRA_DLLS EXTRA_LICENSES
           bash tools/make_release_package.sh "$TAG"
