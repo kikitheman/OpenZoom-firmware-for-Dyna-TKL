@@ -8,6 +8,12 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
+## 2026-12-08 (Unreleased, 0.1.0-dev)
+
+### Added
+- Deep sleep time is a setting: PC app, Keyboard tab, Tool page, "Deep sleep after N minutes" (1 to 240, default 10, saved in the keyboard). The screen goes off at the same time when that is shorter than the normal screen-off time. **[HW]** set and saved from the app (owner 2026-12-08); the 10-minute default is not separately tested.
+- The screen clock catches up after processor deep sleep: the ERTC runs from the internal low-speed oscillator, is calibrated against the main timer while the keyboard is awake, and the time spent asleep is added to the screen clock. Counters in `winhid.py trace`. **[HW]** owner 2026-12-08: the screen time was right after a sleep; accuracy over long sleeps is not measured.
+
 ## 2026-12-07, later changes (Unreleased, 0.1.0-dev)
 
 ### Changed

@@ -107,6 +107,8 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | A4 | PC app: system monitor (CPU/GPU temperature, fan, network) and the elevated sensor helper (task `OpenZoom Sensors`, UDP 127.0.0.1:47613) | Implemented | not recorded as tested on the keyboard; screen scaling of fan and network values unverified |
 | A5 | PC app on Linux (hidraw backend) | Implemented | never run on a real Linux machine; sysfs lookup unit-tested with fake data |
 | F1 | Windows flasher (`Flash_OpenZoom.bat` from the v0.1.0-beta.2 release zip): backup, checksum check, flash | Tested on hardware | owner 2026-12-07, worked |
+| F2 | Deep sleep time setting (PC app Tool page) | Tested on hardware | owner 2026-12-08 |
+| F3 | Screen clock corrected after processor deep sleep (ERTC on LICK, calibrated) | Tested on hardware | owner 2026-12-08, time right after a sleep; accuracy over long sleeps and the calibration range not measured |
 | K5b | Key held on 2.4 GHz while the cable is plugged in | Known limitation | receiver keeps the key down until the cable is unplugged; same on stock firmware; 7 workarounds tried, none worked (see user guide) |
 
 ## Test procedures (what the owner does; record date and result in the Notes column)

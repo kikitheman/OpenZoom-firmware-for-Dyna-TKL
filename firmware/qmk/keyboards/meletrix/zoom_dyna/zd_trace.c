@@ -42,6 +42,9 @@ void zd_trace_boot(void) {
     zd_trace.run[0].stage       = ZD_STAGE_PRE_INIT;
     zd_trace.run[0].last_low_s  = 0xFFFF;
     zd_trace.boots++;
+    zd_trace.slept_ms_last = zd_trace.slept_ticks_last = 0; // fields appended later: may hold old RAM contents
+    zd_trace.ms_per_tick_x10 = 0;
+    zd_trace.ertc_state = zd_trace.time_fixes = 0;
 
     // Voltage monitor: flag set while VDD is below 2.9 V (normal is 3.3 V).
     CRM->APB1EN |= CRM_APB1EN_PWCEN;

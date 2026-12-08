@@ -2,6 +2,7 @@
 // Meletrix web configurator "Tool" page, protocol read from the page's script:
 //   set  07 00 04 <sub> <value>    get  08 00 04 <sub>    save  09 00
 //   sub 0 USB rate 1..8 (kHz), 1 debounce ms, 2 debounce mode, 4 "onLine RGB"
+// OpenZoom addition: sub 5 deep sleep minutes on battery (0 = build default, 1..240)
 // "onLine RGB" is not implemented (meaning unknown) and answers "unhandled".
 // Debounce applies at once; the USB rate applies at the next enumeration.
 // Defaults (latency work): USB 8 kHz for the keyboard endpoints (bInterval 1 = 125 us at high speed), eager debounce 5 ms.
@@ -30,6 +31,15 @@ typedef struct {
 
 static tune_t tune = {TUNE_MAGIC, 8, ZD_DEBOUNCE_EAGER, 5};
 
+// Deep sleep minutes live in their own byte of the VIA custom area (offset 5; 0..3 tune_t, 4 keymap version). 0 = build default.
+#define DEEP_OFFSET 5
+#define DEEP_MAX 240
+static uint8_t deep_min;
+
+uint8_t zd_tune_deep_minutes(void) {
+    return deep_min;
+}
+
 void zd_tune_load(void) {
 #ifdef VIA_ENABLE
     tune_t saved;
@@ -39,6 +49,11 @@ void zd_tune_load(void) {
     }
 #endif
     zd_debounce_set(tune.debounce_mode, tune.debounce_ms);
+#ifdef VIA_ENABLE
+    uint8_t d = 0;
+    via_read_custom_config(&d, DEEP_OFFSET, 1);
+    deep_min = (d >= 1 && d <= DEEP_MAX) ? d : 0;
+#endif
 }
 
 void zd_tune_keymap_check(void) {
@@ -59,21 +74,22 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     if (data[1] == id_custom_channel) {
         if (data[0] == id_custom_save) {
             via_update_custom_config(&tune, 0, sizeof(tune));
+            via_update_custom_config(&deep_min, DEEP_OFFSET, 1);
             return;
         }
         if (data[2] == TUNE_VALUE_ID) {
             bool     set   = data[0] == id_custom_set_value;
-            uint8_t *value = data[3] == 0 ? &tune.usb_rate : data[3] == 1 ? &tune.debounce_ms : data[3] == 2 ? &tune.debounce_mode : NULL;
+            uint8_t *value = data[3] == 0 ? &tune.usb_rate : data[3] == 1 ? &tune.debounce_ms : data[3] == 2 ? &tune.debounce_mode : data[3] == 5 ? &deep_min : NULL;
             if (value != NULL) {
                 if (!set) {
                     data[4] = *value;
                     return;
                 }
                 uint8_t v  = data[4];
-                bool    ok = data[3] == 0 ? (v >= 1 && v <= 8) : data[3] == 2 ? v <= ZD_DEBOUNCE_DEFER : true;
+                bool    ok = data[3] == 0 ? (v >= 1 && v <= 8) : data[3] == 2 ? v <= ZD_DEBOUNCE_DEFER : data[3] == 5 ? v <= DEEP_MAX : true;
                 if (ok) {
                     *value = v;
-                    if (data[3] != 0) zd_debounce_set(tune.debounce_mode, tune.debounce_ms);
+                    if (data[3] == 1 || data[3] == 2) zd_debounce_set(tune.debounce_mode, tune.debounce_ms);
                     return;
                 }
             }

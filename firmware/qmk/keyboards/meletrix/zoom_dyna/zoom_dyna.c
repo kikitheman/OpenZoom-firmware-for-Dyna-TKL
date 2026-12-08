@@ -174,6 +174,7 @@ void keyboard_post_init_kb(void) {
     zd_trace_stage(ZD_STAGE_POST_INIT);
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; // cycle counter for loop_max_us (housekeeping_task_kb)
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    zd_ertc_init(); // clock for the sleep time (needs the cycle counter above)
     zd_tune_keymap_check();
     led_power_on();
     zd_trace_stage(ZD_STAGE_LED_POWER);

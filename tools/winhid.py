@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Minimal Windows HID access via ctypes (no third-party packages).
 
 Commands (keyboard VID 5542 / PID C987 by default):
@@ -8,7 +9,7 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen [last]                            OpenZoom: screen link counters (or last frame)
   winhid.py trace                                    OpenZoom: reset log (how the last runs ended)
   winhid.py flog                                     OpenZoom: screen link events while the screen was off
-The info query is the same packet the vendor software and zoom-sync send on connect
+The info query is the same packet zoom-sync sends on connect
 (framing documented by zoom-sync, MIT).
 """
 import ctypes as C, ctypes.wintypes as W, sys, time, threading, uuid
@@ -123,7 +124,7 @@ if __name__ == '__main__':
     elif cmd == 'trace':  # OpenZoom: reset log that survives resets
         h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
         data = bytearray()
-        for off in range(0, 180, 30):
+        for off in range(0, 210, 30):
             replies = []; stop = threading.Event()
             t = threading.Thread(target=reader, args=(h, caps.InLen, replies.append, stop), daemon=True); t.start()
             pkt = bytes([0, 0x20, off]) + bytes(30)
@@ -133,13 +134,18 @@ if __name__ == '__main__':
             data += bytes(r[0][3:33]) if r else bytes(30)
         import struct
         magic, boots, dropped, msl, mwk, soff, skeep, blanks, sreq, lps, sku, sks, bctx = struct.unpack_from('<IBBBBBBBBHBBB', data, 0)
-        print('magic=%08x boots=%d dropped_keys=%d mcu_sleeps=%d mcu_wakes=%d screen_off_cmds=%d keepalive_pulses=%d blanks=%d sleep_requests=%d loops_per_s=%d off_skipped_usb=%d off_skipped_state=%d blank_ctx=%02x(b0 vbus,b1 chg,b2 wl,b3 susp,b4 active,b5 FnCaps,b6 scr_on)' % (magic, boots, dropped, msl, mwk, soff, skeep, blanks, sreq, lps, sku, sks, bctx))
+        lmax = struct.unpack_from('<H', data, 18)[0]; srej = data[17]
+        print('magic=%08x boots=%d dropped_keys=%d mcu_sleeps=%d mcu_wakes=%d screen_off_cmds=%d keepalive_pulses=%d blanks=%d sleep_requests=%d loops_per_s=%d loop_max_us=%d scan_glitches_rejected=%d off_skipped_usb=%d off_skipped_state=%d blank_ctx=%02x(b0 vbus,b1 chg,b2 wl,b3 susp,b4 active,b5 FnCaps,b6 scr_on)' % (magic, boots, dropped, msl, mwk, soff, skeep, blanks, sreq, lps, lmax, srej, sku, sks, bctx))
         names = {0: '?', 1: 'DFU_FALLBACK', 2: 'SHUTDOWN', 3: 'FAULT', 4: 'FAULT2'}
         for i in range(6):
             f, mark, st, batt, up, wakes, stage, pc, low, lows, tx, rx, ms, wl = struct.unpack_from('<BBBBHBBIHHHHHH', data, 20 + i * 24)
             flags = [n for b, n in ((2, 'PIN'), (3, 'POR'), (4, 'SW'), (5, 'WDT'), (6, 'WWDT'), (7, 'LP')) if f >> b & 1]
             stages = {0: '-', 1: 'pre_init', 2: 'post_init', 3: 'led_power', 4: 'screen_init', 5: 'radio_init', 6: 'running'}
             print('run -%d: start=%-10s end=%-12s stage=%-11s ms=%5d up=%5ds vbus=%d wl=%d shift=%d scr_on=%d asleep=%d usb_susp=%d low<2.9V=%d (last %s s) scr_tx=%d scr_rx=%d batt=%d%% wakes=%d wake_link_ms=%d pc=%08x' % (i, '+'.join(flags) or hex(f), names.get(mark, mark), stages.get(stage, stage), ms, up, st & 1, st >> 1 & 1, st >> 2 & 1, st >> 3 & 1, st >> 4 & 1, st >> 5 & 1, low, 'never' if lows == 0xFFFF else lows, tx, rx, batt, wakes, wl, pc))
+        sm = struct.unpack_from('<8H', data, 164)  # longest single call per task since power-up (us), see zd_trace.h ZD_STALL_*
+        sl_ms, sl_tk, mpt, es, tf = struct.unpack_from('<IIHBB', data, 180)  # deep-sleep clock, zd_trace.h
+        print('sleep_clock: last_slept_ms=%d last_slept_ticks=%d ms_per_tick=%s ertc_state=%d(b0 started,b1 advancing,b2 calibrated) time_fixes=%d' % (sl_ms, sl_tk, ('%.1f' % (mpt / 10)) if mpt else 'uncalibrated', es, tf))
+        print('stall_max_us: rgb_flush=%d zw_task=%d radio_task=%d screen_task=%d sleep_task=%d flash_write=%d housekeeping=%d (loop_max_us above = longest whole pass in the last second)' % sm[:7])
     elif cmd == 'flog':  # OpenZoom: screen link events (kept over resets)
         h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
         import struct

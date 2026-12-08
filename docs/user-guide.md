@@ -16,6 +16,7 @@ keyboard is supported. Licence: GPL-3.0-or-later.
 | Screen: on / off, menu by knob, status, GIF upload | Works (basic use) |
 | RGB lighting, Caps Lock LED | Works (basic use) |
 | Battery: lights off after 1 minute, deep sleep after 10 minutes | Works with 1-minute test timers; the 10-minute release timers still need a test |
+| Deep sleep time set in the PC app, and the screen clock catching up after deep sleep | Works (owner 2026-12-08); long-sleep accuracy not measured |
 | Cable plug and unplug switches USB and wireless | Works |
 | PC app: GIF upload, keyboard keymap, lighting, weather, system monitor | GIF, weather and key rebinding work; the rest is not yet recorded as tested |
 

@@ -574,6 +574,15 @@ class KeyboardTab(ttk.Frame):
         sp = ttk.Spinbox(row, from_=0, to=255, textvariable=self.t_ms, width=6)
         sp.pack(side="left")
         ws.append(sp)
+        self.t_deep = tk.IntVar(value=V.DEEP_SLEEP["default"])
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text="Deep sleep after", width=18).pack(side="left")
+        self.t_deep_sp = ttk.Spinbox(row, from_=1, to=V.DEEP_SLEEP["max"], textvariable=self.t_deep, width=6)
+        self.t_deep_sp.pack(side="left")
+        ttk.Label(row, text="minutes idle on battery (default 10). The screen goes off then too if that is sooner.",
+                  foreground="gray").pack(side="left", padx=8)
+        ws.append(self.t_deep_sp)
         ap = ttk.Button(f, text="Apply and save", style="Accent.TButton", command=self.tool_apply)
         ap.pack(anchor="w", pady=10)
         self._writers += ws + [ap]
@@ -583,12 +592,17 @@ class KeyboardTab(ttk.Frame):
         self.t_rate.set(dict(V.USB_RATES).get(t["usb_rate"], "%d" % t["usb_rate"]))
         self.t_mode.set(dict(V.DEBOUNCE_MODES).get(t["debounce_mode"], "%d" % t["debounce_mode"]))
         self.t_ms.set(t["debounce_ms"])
+        if t.get("deep_sleep_min"):
+            self.t_deep.set(t["deep_sleep_min"])
+        self.deep_ok = bool(t.get("deep_sleep_min"))
+        self.t_deep_sp.config(state="normal" if self.deep_ok else "disabled")
 
     def tool_apply(self):
         try:
             rate = {n: i for i, n in V.USB_RATES}[self.t_rate.get()]
             mode = {n: i for i, n in V.DEBOUNCE_MODES}[self.t_mode.get()]
             ms = max(0, min(255, int(self.t_ms.get())))
+            deep = max(1, min(V.DEEP_SLEEP["max"], int(self.t_deep.get())))
         except (KeyError, ValueError, tk.TclError):
             messagebox.showerror("Tool", "Choose valid values first.")
             return
@@ -596,6 +610,8 @@ class KeyboardTab(ttk.Frame):
             self.via.tool_set(V.TOOL_USB_RATE, rate)
             self.via.tool_set(V.TOOL_DEBOUNCE_MODE, mode)
             self.via.tool_set(V.TOOL_DEBOUNCE_MS, ms)
+            if getattr(self, "deep_ok", False):  # older firmware has no such setting
+                self.via.tool_set(V.TOOL_DEEP_SLEEP, deep)
             self.via.tool_save()
             return True
         if self._do(go, "Saving the Tool settings"):

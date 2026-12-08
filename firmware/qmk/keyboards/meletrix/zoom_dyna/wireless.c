@@ -11,6 +11,7 @@
 #include "usb_main.h"
 #include "zd_screen.h"
 #include "zd_keys.h"
+#include "zd_tune.h"
 
 #define VBUS_PIN A9   // high = USB power present
 #define CHARGE_PIN A0 // low = charging (inferred)
@@ -476,14 +477,27 @@ bool zw_bt_on_battery(void) {
     return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && selected >= ZW_CH_BT1 && selected <= ZW_CH_BT3;
 }
 
+// Idle time before processor and radio deep sleep: the PC app setting, or the build default.
+static uint32_t deep_ms(void) {
+    uint8_t m = zd_tune_deep_minutes();
+    return m ? (uint32_t)m * 60000UL : (uint32_t)ZW_DEEP_MS;
+}
+
+// The screen goes off at the normal time, or at the deep sleep time when that is shorter (the processor only sleeps after the
+// screen is off).
+static uint32_t screen_off_ms(uint32_t normal) {
+    uint32_t d = deep_ms();
+    return (d && d < normal) ? d : normal;
+}
+
 bool zw_battery_idle(void) {
     if (vbus || charging) sleep_requested = false; // a cable ends the request
     if (sleep_requested) return true;
 #if ZW_BT_SCREEN_MS > 0
-    if (zw_bt_on_battery() && last_input_activity_elapsed() > ZW_BT_SCREEN_MS) return true; // Bluetooth only: screen off earlier
+    if (zw_bt_on_battery() && last_input_activity_elapsed() > screen_off_ms(ZW_BT_SCREEN_MS)) return true; // Bluetooth only: screen off earlier
 #endif
 #if ZW_SLEEP_MS > 0
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > ZW_SLEEP_MS;
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > screen_off_ms(ZW_SLEEP_MS);
 #else
     return false;
 #endif
@@ -500,11 +514,8 @@ bool zw_battery_lights_idle(void) {
 
 bool zw_battery_deep_idle(void) {
     if (sleep_requested && !vbus && !charging) return true;
-#if ZW_DEEP_MS > 0
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > ZW_DEEP_MS;
-#else
-    return false;
-#endif
+    uint32_t d = deep_ms();
+    return d > 0 && !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > d;
 }
 
 // The radio module sleeps while the processor does (zw_ready_for_mcu_sleep). Waking it takes the reset sequence and the

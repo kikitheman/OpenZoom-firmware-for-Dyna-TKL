@@ -90,6 +90,10 @@ void zd_keep_note(const uint8_t *f, uint16_t len) {
     }
 }
 
+void zd_keep_slept(uint32_t ms) {
+    if (time_ok) dt_ms -= ms; // now_payload adds (timer - dt_ms), so this adds the time the timer missed
+}
+
 static bool leap(uint16_t y) {
     return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
 }

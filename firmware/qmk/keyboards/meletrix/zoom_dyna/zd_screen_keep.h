@@ -9,3 +9,6 @@
 void zd_keep_note(const uint8_t *frame, uint16_t len);
 // Call from the main loop; resends when the screen is on and the host has been quiet.
 void zd_keep_task(void);
+// The processor was in deep sleep for this many milliseconds, during which timer_read32() did not run:
+// move the stored date/time forward by that much. Does nothing until the host has sent a date/time.
+void zd_keep_slept(uint32_t ms);

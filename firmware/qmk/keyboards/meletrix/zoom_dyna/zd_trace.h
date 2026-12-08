@@ -73,6 +73,12 @@ typedef struct {
     uint16_t       loop_max_us;  // longest main-loop pass (us, DWT cycle counter) in the last full second, 0 = counter not running
     zd_trace_run_t run[ZD_TRACE_RUNS]; // run[0] = current run
     zd_stall_t     stall;              // appended after run[]: the offsets above did not move
+    // Deep-sleep clock (ZD_SLEEP_TIME_FIX, zd_sleep.c). Cleared at every start. Offsets 180..191.
+    uint32_t       slept_ms_last;      // last deep sleep as added to the screen clock (ms)
+    uint32_t       slept_ticks_last;   // same in ERTC ticks (about 1 s each, nominal)
+    uint16_t       ms_per_tick_x10;    // calibration: ms per ERTC tick x 10 (nominal 9984), 0 = not calibrated yet
+    uint8_t        ertc_state;         // b0 ERTC started, b1 counter seen advancing, b2 last conversion used the calibration
+    uint8_t        time_fixes;         // wakes that added a non-zero sleep time to the clock
 } zd_trace_t;
 
 extern zd_trace_t zd_trace;

@@ -24,6 +24,8 @@ KB_UPTIME, KB_FIRMWARE_VERSION, KB_KEYCODES_VERSION = 0x01, 0x04, 0x06
 CH_TOOL, CH_RGB = 0, 3
 TOOL_VALUE_ID = 4  # zd_tune.c TUNE_VALUE_ID
 TOOL_USB_RATE, TOOL_DEBOUNCE_MS, TOOL_DEBOUNCE_MODE = 0, 1, 2
+TOOL_DEEP_SLEEP = 5  # OpenZoom addition: deep sleep minutes on battery (0 = firmware default 10)
+DEEP_SLEEP = {"default": 10, "max": 240}  # minutes (a dict: the test that bans command ids 0x0A/0x0B looks at int constants)
 RGB_BRIGHTNESS, RGB_EFFECT, RGB_SPEED, RGB_COLOR = 1, 2, 3, 4
 
 # RGB matrix effect ids: QMK enum order of the effects enabled in keyboard.json
@@ -158,7 +160,12 @@ class Via:
     # Tool page (zd_tune.c)
     def tool_get(self):
         g = lambda sub: self.custom_get(CH_TOOL, TOOL_VALUE_ID, sub)[4]
-        return {"usb_rate": g(TOOL_USB_RATE), "debounce_ms": g(TOOL_DEBOUNCE_MS), "debounce_mode": g(TOOL_DEBOUNCE_MODE)}
+        t = {"usb_rate": g(TOOL_USB_RATE), "debounce_ms": g(TOOL_DEBOUNCE_MS), "debounce_mode": g(TOOL_DEBOUNCE_MODE)}
+        try:  # firmware older than this setting answers "unhandled"
+            t["deep_sleep_min"] = g(TOOL_DEEP_SLEEP) or DEEP_SLEEP["default"]
+        except ViaError:
+            t["deep_sleep_min"] = None
+        return t
 
     def tool_set(self, sub, value):
         self.custom_set(CH_TOOL, TOOL_VALUE_ID, sub, value)
