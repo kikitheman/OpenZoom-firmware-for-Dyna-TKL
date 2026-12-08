@@ -1,12 +1,12 @@
-"""Advanced keys: tap dance, combos, leader sequences and key overrides. Text the user types <-> the bytes of the firmware tables
+"""Advanced keys: tap dance, combos and key overrides. Text the user types <-> the bytes of the firmware tables
 (zd_extras.h). Keys can be written as a QMK name without KC_ (A, ENT, F5), with modifiers (Ctrl+Shift+A), as Macro 3, TD 0, or hex 0x1234."""
 
 from . import keycodes as K
 from . import macros as M
 
 COUNT = 8  # entries per table
-TAPDANCE, COMBO, LEADER, OVERRIDE = 0, 1, 2, 3
-SIZES = {TAPDANCE: 8, COMBO: 4, LEADER: 5, OVERRIDE: 4}
+TAPDANCE, COMBO, OVERRIDE = 0, 1, 3  # table 2 was leader sequences (removed)
+SIZES = {TAPDANCE: 8, COMBO: 4, OVERRIDE: 4}
 MACRO_BASE, TD_BASE = 0x7700, 0x5700
 
 _MODS = {"CTRL": 0x01, "CTL": 0x01, "SHIFT": 0x02, "SFT": 0x02, "ALT": 0x04, "GUI": 0x08, "WIN": 0x08}
@@ -52,7 +52,7 @@ def basic_name(code):
 
 
 def parse_code(text):
-    """Any result keycode: key, Mods+key, Macro n, TD n, Leader, or hex. Empty = 0."""
+    """Any result keycode: key, Mods+key, Macro n, TD n, or hex. Empty = 0."""
     t = text.strip()
     if not t:
         return 0
@@ -67,8 +67,6 @@ def parse_code(text):
         if not 0 <= n < COUNT:
             raise ExtrasError("Tap dance number must be 0 to %d" % (COUNT - 1))
         return TD_BASE + n
-    if up == "LEADER":
-        return 0x7C58
     if up.startswith("0X"):
         try:
             v = int(t, 16)
@@ -97,8 +95,6 @@ def code_name(code):
         return "Macro %d" % (code - MACRO_BASE)
     if TD_BASE <= code < TD_BASE + COUNT:
         return "TD %d" % (code - TD_BASE)
-    if code == 0x7C58:
-        return "Leader"
     if code < 0x100:
         return M.key_name(code)
     if code < 0x2000 and (code & 0xFF) >= 4:
@@ -129,14 +125,6 @@ def encode(table, fields):
         if not (a and b and r) or a == b:
             raise ExtrasError("A combo needs two different keys and a result.")
         return bytes((a, b)) + _le(r)
-    if table == LEADER:
-        ks = [parse_basic(x) for x in f[:3]]
-        r = parse_code(f[3])
-        if not (any(ks) or r):
-            return bytes(5)
-        if not ks[0] or not r or (ks[1] == 0 and ks[2] != 0):
-            raise ExtrasError("A leader sequence needs its first key (then optionally a second and third) and a result.")
-        return bytes(ks) + _le(r)
     if table == OVERRIDE:
         mods = parse_mods(f[0])
         key = parse_basic(f[1])
@@ -157,8 +145,6 @@ def decode(table, data):
         return [code_name(w(i)) for i in (0, 2, 4, 6)]
     if table == COMBO:
         return [basic_name(d[0]), basic_name(d[1]), code_name(w(2))]
-    if table == LEADER:
-        return [basic_name(d[0]), basic_name(d[1]), basic_name(d[2]), code_name(w(3))]
     if table == OVERRIDE:
         return [mods_name(d[0]) if d[1] else "", basic_name(d[1]), code_name(w(2))]
     raise ValueError(table)

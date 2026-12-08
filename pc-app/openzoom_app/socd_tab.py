@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import keycodes as K
+from . import settings
 from . import theme
 from . import via as V
 
@@ -34,6 +35,8 @@ class SocdSection(ttk.Frame):
         self.cb = ttk.Combobox(top, textvariable=self.mode, values=[n for i, n in V.SOCD["modes"] if i], state="readonly", width=26)
         self.cb.pack(side="left", padx=12)
         self.rows = []
+        self._loading = False
+        self._job = None
         names = [NONE] + [n for v, n in _KEYS]
         for i in range(V.SOCD["pairs"]):
             r = ttk.Frame(self)
@@ -52,6 +55,8 @@ class SocdSection(ttk.Frame):
         self.b_apply = ttk.Button(bt, text="Apply and save", style="Accent.TButton", command=self.apply)
         self.b_preset.pack(side="left", padx=(0, 8))
         self.b_apply.pack(side="left")
+        for v in [self.en, self.mode] + [x for r in self.rows for x in r[:2]]:
+            v.trace_add("write", self._edited)
         self._widgets = [self.chk, self.cb, self.b_preset, self.b_apply] + [c for r in self.rows for c in r[2:]]
         self.supported = False
         self.set_connected(False)
@@ -63,6 +68,13 @@ class SocdSection(ttk.Frame):
     @property
     def via(self):
         return self.kbd.via if self.kbd is not None else None
+
+    def _edited(self, *_):
+        if self._loading or not self.supported or not settings.get("auto_save") or self.via is None:
+            return
+        if self._job is not None:
+            self.after_cancel(self._job)
+        self._job = self.after(1200, lambda: self.apply(auto=True))
 
     def set_connected(self, on):
         cfg = None
@@ -78,11 +90,15 @@ class SocdSection(ttk.Frame):
             except tk.TclError:
                 pass
         if cfg:
-            self.en.set(cfg["enabled"])
-            self.mode.set(dict(V.SOCD["modes"]).get(cfg["mode"] or 1, V.SOCD["modes"][1][1]))
-            for (a, b, _, _), (ka, kb) in zip(self.rows, cfg["pairs"]):
-                a.set(_BY_CODE.get(ka, NONE))
-                b.set(_BY_CODE.get(kb, NONE))
+            self._loading = True
+            try:
+                self.en.set(cfg["enabled"])
+                self.mode.set(dict(V.SOCD["modes"]).get(cfg["mode"] or 1, V.SOCD["modes"][1][1]))
+                for (a, b, _, _), (ka, kb) in zip(self.rows, cfg["pairs"]):
+                    a.set(_BY_CODE.get(ka, NONE))
+                    b.set(_BY_CODE.get(kb, NONE))
+            finally:
+                self._loading = False
 
     def preset(self):
         for (a, b, _, _), (ka, kb) in zip(self.rows, WASD + [(0, 0)] * V.SOCD["pairs"]):
@@ -101,18 +117,22 @@ class SocdSection(ttk.Frame):
             pairs.append((ka, kb))
         return mode, self.en.get(), pairs
 
-    def apply(self):
+    def apply(self, auto=False):
+        self._job = None
         if self.via is None:
             return
         try:
             mode, enabled, pairs = self.collect()
         except (KeyError, ValueError) as e:
+            if auto:
+                return
             messagebox.showerror("SOCD cleaning", str(e) if isinstance(e, ValueError) else "Choose keys from the list.")
             return
         try:
             self.via.socd_set(mode, enabled, pairs)
             self.via.tool_save()
         except (V.TransportError, V.ViaError) as e:
-            messagebox.showerror("SOCD cleaning", "Saving failed:\n%s" % e)
+            if not auto:
+                messagebox.showerror("SOCD cleaning", "Saving failed:\n%s" % e)
             return
         self.app.set_status("Done", "SOCD settings saved")

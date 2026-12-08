@@ -50,6 +50,7 @@ DEFAULTS = {
     "weather_interval_min": 30,
     "weather_units": "C",       # C | F (display only; the keyboard frame is always Celsius)
     "auto_connect": True,
+    "auto_save": False,         # save Advanced keys, Macros and SOCD to the keyboard as soon as they are edited
     "time_autosync": True,      # set the screen clock from the PC (Weather tab)
     "time_interval_min": 30,
     "time_via_bluetooth": True,  # when the cable is not connected, set the screen clock over the screen's Bluetooth link

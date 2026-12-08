@@ -1,10 +1,11 @@
-"""Keyboard > Advanced keys: tap dance, combos, leader sequences and key overrides, stored in the keyboard (8 of each).
-Put a tap dance on a key by choosing "Tap dance n" (Extras in the Keymap list); the Leader key is in Extras too. Shares the USB
+"""Keyboard > Advanced keys: tap dance, combos and key overrides, stored in the keyboard (8 of each).
+Put a tap dance on a key by choosing "Tap dance n" (Extras in the Keymap list). Shares the USB
 connection of the Keyboard page."""
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import extras as X
+from . import settings
 from . import theme
 from . import via as V
 
@@ -15,9 +16,6 @@ SECTIONS = [
     (X.COMBO, "Combos",
      "Press two keys together (within 30 ms) to get something else. The keys are normal keys.",
      ["Key 1", "Key 2", "Result"], 12),
-    (X.LEADER, "Leader sequences",
-     "Press the Leader key, then up to three keys, to send the result. Result can be Macro n.",
-     ["Key 1", "Key 2", "Key 3", "Result"], 10),
     (X.OVERRIDE, "Key overrides",
      "While the modifier is held, the key sends the replacement instead (Shift+BSPC gives DEL). Modifiers: Ctrl, Shift, Alt, GUI.",
      ["Modifier", "Key", "Sends"], 12),
@@ -37,6 +35,8 @@ class ExtrasPanel(ttk.Frame):
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True)
         self._entries = []
+        self._loading = False
+        self._job = None
         for table, title, note, cols, width in SECTIONS:
             page = ttk.Frame(nb, padding=8)
             nb.add(page, text=title)
@@ -51,6 +51,7 @@ class ExtrasPanel(ttk.Frame):
                     e = ttk.Entry(page, textvariable=v, width=width)
                     e.grid(row=2 + i, column=c + 1, padx=3, pady=2)
                     row.append(v)
+                    v.trace_add("write", self._edited)
                     self._entries.append(e)
                 self.fields[table].append(row)
         bar = ttk.Frame(self)
@@ -81,6 +82,13 @@ class ExtrasPanel(ttk.Frame):
         if on and self.via is not None:
             self.reload(quiet=True)
 
+    def _edited(self, *_):
+        if self._loading or not settings.get("auto_save") or self.via is None:
+            return
+        if self._job is not None:
+            self.after_cancel(self._job)
+        self._job = self.after(1200, lambda: self.save(auto=True))
+
     def reload(self, quiet=False):
         if self.via is None:
             return
@@ -95,12 +103,17 @@ class ExtrasPanel(ttk.Frame):
                 w.config(state="disabled")
             self.msg.config(text="This firmware has no advanced keys.")
             return
-        for (t, i), d in data.items():
-            for var, text in zip(self.fields[t][i], X.decode(t, d)):
-                var.set(text)
+        self._loading = True
+        try:
+            for (t, i), d in data.items():
+                for var, text in zip(self.fields[t][i], X.decode(t, d)):
+                    var.set(text)
+        finally:
+            self._loading = False
         self.msg.config(text="")
 
-    def save(self):
+    def save(self, auto=False):
+        self._job = None
         if self.via is None:
             return
         out = []
@@ -109,13 +122,20 @@ class ExtrasPanel(ttk.Frame):
                 try:
                     out.append((t, i, X.encode(t, [v.get() for v in row])))
                 except (X.ExtrasError, ValueError) as e:
-                    messagebox.showerror("Advanced keys", "%s, row %d: %s" % (title, i, e))
+                    if auto:  # still typing: say what is wrong, save nothing
+                        self.msg.config(text="Not saved: %s, row %d: %s" % (title, i, e))
+                    else:
+                        messagebox.showerror("Advanced keys", "%s, row %d: %s" % (title, i, e))
                     return
         try:
             for t, i, d in out:
                 self.via.extras_set(t, i, d)
             self.via.tool_save()
         except (V.TransportError, V.ViaError) as e:
-            messagebox.showerror("Advanced keys", "Saving failed:\n%s" % e)
+            if auto:
+                self.msg.config(text="Saving failed: %s" % e)
+            else:
+                messagebox.showerror("Advanced keys", "Saving failed:\n%s" % e)
             return
+        self.msg.config(text="Saved automatically" if auto else "")
         self.kbd.set_status("Done", "Advanced keys saved")

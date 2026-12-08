@@ -88,7 +88,8 @@ static void release_all(void) {
 }
 
 bool zd_socd_process(uint16_t keycode, bool pressed) {
-    if (!active() || keycode > 0xFF) return true;
+    // Caps Word must see the key itself (it adds Shift to letters), so cleaning pauses while it is on.
+    if (!active() || keycode > 0xFF || is_caps_word_on()) return true;
     for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
         pair_t *p = &pairs[i];
         if (p->a == 0 || p->b == 0 || p->a == p->b) continue;

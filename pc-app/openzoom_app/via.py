@@ -225,7 +225,7 @@ class Via:
         self.custom_set(CH_TOOL, SOCD_VALUE_ID, 0, mode, 1 if enabled else 0)
 
     def extras_get(self, table, index):
-        """The entry bytes of one tap dance / combo / leader / key override slot, or None when the firmware lacks them."""
+        """The entry bytes of one tap dance / combo / key override slot, or None when the firmware lacks them."""
         from . import extras as X
         try:
             r = self.custom_get(CH_TOOL, EXTRAS_VALUE_ID, (table << 4) | index)
@@ -256,7 +256,7 @@ CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
     0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now", 0x7E1A: "SOCD on/off",
 }
 EXTRAS = {  # QMK features switched on in keyboard.json: Caps Word, Repeat Key (values from quantum/keycodes.h)
-    0x7C58: "Leader key", 0x7C73: "Caps Word", 0x7C79: "Repeat key", 0x7C7A: "Alt repeat key",
+    0x7C73: "Caps Word", 0x7C79: "Repeat key", 0x7C7A: "Alt repeat key",
 }
 EXTRAS.update({0x5700 + i: "Tap dance %d" % i for i in range(8)})
 MACRO_BASE, MACRO_COUNT = 0x7700, 16  # QK_MACRO_0..15, filled in from the Macros page
@@ -341,4 +341,4 @@ def parse_custom_keycode(text):
 
 def is_risky_keycode(code):
     """QMK system codes (0x7C00-0x7C5F: bootloader, reboot, clear EEPROM, debug, ...) that the picker never offers."""
-    return 0x7C00 <= code <= 0x7C5F and code != 0x7C58  # 0x7C58 is the Leader key
+    return 0x7C00 <= code <= 0x7C5F

@@ -9,7 +9,6 @@ WEAR_LEVELING_DRIVER = embedded_flash
 
 COMBO_ENABLE = yes
 TAP_DANCE_ENABLE = yes
-LEADER_ENABLE = yes
 KEY_OVERRIDE_ENABLE = yes
 
 # Screen module (USART5) and wireless radio module (USART2).

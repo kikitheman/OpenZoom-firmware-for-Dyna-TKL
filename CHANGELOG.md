@@ -10,10 +10,13 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## v1.0.0-rc.5 (release candidate, 2026-12-08)
 
-Firmware and the PC app change. Everything new since rc.3 is built but **not yet tested on hardware**; this is a test candidate. Flash the new firmware and use the new app together.
+Firmware and the PC app change. Features marked [HW] were tried on the owner's keyboard with the earlier rc.5 build and the CI build still needs the same check; this is a test candidate. Flash the new firmware and use the new app together.
 
 ### Added
-- **[built]** Firmware and PC app: **Advanced keys** (combos tested [HW]) tab on the Keyboard page: 8 **tap dances** (tap, hold, double tap, tap then hold), 8 **combos**, 8 **leader sequences** (Leader key, then up to 3 keys) and 8 **key overrides** (for example Shift+Backspace = Delete). Stored in the keyboard, run by QMK's own engines. Key codes Tap dance 0 to 7 and Leader key are in the Keymap list (Extras).
+- **[HW]** Firmware: **SOCD cleaning** (4 key pairs; last key wins, first key wins or neutral), set in the PC app under Settings, with a key code to switch it on and off. Pauses while Caps Word is on.
+- **[HW]** Firmware: **Caps Word** and **Repeat Key** are switched on; their key codes are in the app's Keymap list (category Extras).
+- **[HW]** Firmware and PC app: **Advanced keys** (tap dance, combos and key overrides tested) tab on the Keyboard page: 8 **tap dances** (tap, hold, double tap, tap then hold), 8 **combos** and 8 **key overrides** (for example Shift+Backspace = Delete). Stored in the keyboard, run by QMK's own engines. Key codes Tap dance 0 to 7 are in the Keymap list (Extras).
+- **[built]** PC app: setting **Save changes to the keyboard automatically** (Settings > Defaults, off by default) for Advanced keys, Macros and SOCD.
 - **[HW]** PC app: **Macros** tab on the Keyboard page (16 slots: type, tap, down, up, wait) and the Macro 0 to 15 key codes.
 
 ### Removed

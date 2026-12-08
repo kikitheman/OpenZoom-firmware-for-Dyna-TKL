@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Run-time tables for QMK's tap dance, combo, leader and key override engines (see zd_extras.h). The tables live in RAM, are
+// Run-time tables for QMK's tap dance, combo and key override engines (see zd_extras.h). The tables live in RAM, are
 // loaded from a 176-byte EEPROM block at ZD_EXTRAS_EEPROM_ADDR (config.h) and are written only by the PC app's Save.
-// Block: 'X', version 1, 8 tap dances (8 B), 8 combos (4 B), 8 leader sequences (5 B), 8 key overrides (4 B), checksum.
+// Block: 'X', version 1, 8 tap dances (8 B), 8 combos (4 B), 40 reserved bytes (were leader sequences, unused), 8 key overrides (4 B), checksum.
 #include "quantum.h"
 #include "eeprom.h"
-#include "dynamic_keymap.h"
 #include "keymap_introspection.h"
 #include "zd_extras.h"
 
@@ -14,14 +13,14 @@
 
 #define TD_BYTES 8
 #define CB_BYTES 4
-#define LD_BYTES 5
+#define RES_BYTES 5 // per entry, kept so saved tables stay readable
 #define KO_BYTES 4
 #define N ZD_X_COUNT
-#define BLOCK_BYTES (2 + N * (TD_BYTES + CB_BYTES + LD_BYTES + KO_BYTES) + 1)
+#define BLOCK_BYTES (2 + N * (TD_BYTES + CB_BYTES + RES_BYTES + KO_BYTES) + 1)
 
 static uint8_t td_raw[N][TD_BYTES];
 static uint8_t cb_raw[N][CB_BYTES];
-static uint8_t ld_raw[N][LD_BYTES];
+static uint8_t res_raw[N][RES_BYTES]; // reserved, written back unchanged
 static uint8_t ko_raw[N][KO_BYTES];
 
 static uint16_t rd16(const uint8_t *p) {
@@ -112,28 +111,6 @@ const key_override_t *key_override_get(uint16_t i) {
     return i < kop_n ? kop[i] : NULL;
 }
 
-// ---- leader ----------------------------------------------------------------------------------------------------------------
-static void send_result(uint16_t kc) {
-    if (kc == 0) return;
-    if (IS_QK_MACRO(kc)) {
-        dynamic_keymap_macro_send(kc - QK_MACRO);
-    } else {
-        tap_code16(kc);
-    }
-}
-
-void leader_end_user(void) {
-    for (uint8_t i = 0; i < N; i++) {
-        const uint8_t *e = ld_raw[i];
-        if (e[0] == 0) continue;
-        bool hit = e[1] == 0 ? leader_sequence_one_key(e[0]) : e[2] == 0 ? leader_sequence_two_keys(e[0], e[1]) : leader_sequence_three_keys(e[0], e[1], e[2]);
-        if (hit) {
-            send_result(rd16(&e[3]));
-            return;
-        }
-    }
-}
-
 // ---- storage and PC app access ---------------------------------------------------------------------------------------------
 static uint8_t sum(const uint8_t *b, uint16_t n) {
     uint8_t s = 0xA7;
@@ -158,8 +135,8 @@ void zd_extras_load(void) {
         p += sizeof td_raw;
         memcpy(cb_raw, p, sizeof cb_raw);
         p += sizeof cb_raw;
-        memcpy(ld_raw, p, sizeof ld_raw);
-        p += sizeof ld_raw;
+        memcpy(res_raw, p, sizeof res_raw);
+        p += sizeof res_raw;
         memcpy(ko_raw, p, sizeof ko_raw);
     }
     rebuild();
@@ -172,8 +149,8 @@ void zd_extras_save(void) {
     p += sizeof td_raw;
     memcpy(p, cb_raw, sizeof cb_raw);
     p += sizeof cb_raw;
-    memcpy(p, ld_raw, sizeof ld_raw);
-    p += sizeof ld_raw;
+    memcpy(p, res_raw, sizeof res_raw);
+    p += sizeof res_raw;
     memcpy(p, ko_raw, sizeof ko_raw);
     b[BLOCK_BYTES - 1] = sum(b, BLOCK_BYTES - 1);
     eeprom_update_block(b, (void *)(uintptr_t)ZD_EXTRAS_EEPROM_ADDR, BLOCK_BYTES); // changed bytes only
@@ -185,7 +162,6 @@ static uint8_t *entry(uint8_t sub, uint8_t *size) {
     switch (t) {
         case ZD_X_TAPDANCE: *size = TD_BYTES; return td_raw[i];
         case ZD_X_COMBO: *size = CB_BYTES; return cb_raw[i];
-        case ZD_X_LEADER: *size = LD_BYTES; return ld_raw[i];
         case ZD_X_OVERRIDE: *size = KO_BYTES; return ko_raw[i];
     }
     return NULL;
@@ -206,9 +182,6 @@ bool zd_extras_set(uint8_t sub, const uint8_t *in) {
     // Basic-key fields must be real keys (4..231) or 0 for "unused".
     uint8_t t = sub >> 4;
     if (t == ZD_X_COMBO && ((in[0] && (in[0] < 4 || in[0] > 231)) || (in[1] && (in[1] < 4 || in[1] > 231)))) return false;
-    if (t == ZD_X_LEADER)
-        for (uint8_t k = 0; k < 3; k++)
-            if (in[k] && (in[k] < 4 || in[k] > 231)) return false;
     if (t == ZD_X_OVERRIDE && ((in[1] && (in[1] < 4 || in[1] > 231)) || (in[0] & 0xE0))) return false;
     memcpy(e, in, size);
     rebuild();

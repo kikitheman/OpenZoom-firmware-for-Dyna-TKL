@@ -104,6 +104,7 @@ class SettingsTab(ttk.Frame):
         spin(d, 1, "Default GIF speed", "default_gif_speed", 0, P.SPEED_LEVELS, "of %d  (0 = last used)" % P.SPEED_LEVELS)
         spin(d, 2, "Weather refresh", "weather_interval_min", 5, 720, "minutes")
         combo(d, 3, "Temperature units", "weather_units", ["C", "F"])
+        check(d, 5, "Save changes to the keyboard automatically (Advanced keys, Macros, SOCD)", "auto_save")
         ttk.Label(d, text="Units change what the app shows; the keyboard screen always gets Celsius.",
                   foreground="gray", wraplength=300, justify="left").grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
 

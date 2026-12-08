@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import macros as M
+from . import settings
 from . import theme
 from . import via as V
 
@@ -19,6 +20,7 @@ class MacrosPanel(ttk.Frame):
         self.image = b""
         self.scripts = [""] * V.MACRO_COUNT
         self.cur = 0
+        self._job = None
         self.columnconfigure(1, weight=1)
         self.rowconfigure(0, weight=1)
         left = ttk.Frame(self)
@@ -38,6 +40,7 @@ class MacrosPanel(ttk.Frame):
         self.help.grid(row=0, column=0, sticky="w", pady=(0, 6))
         self.txt = tk.Text(right, height=14, width=60, wrap="none", font=("Consolas", 12), undo=True)
         self.txt.grid(row=1, column=0, sticky="nsew")
+        self.txt.bind("<<Modified>>", self._modified)
         bar = ttk.Frame(right)
         bar.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         self.b_save = ttk.Button(bar, text="Save macros to keyboard", style="Accent.TButton", command=self.save)
@@ -69,6 +72,16 @@ class MacrosPanel(ttk.Frame):
             self.reload(quiet=True)
 
     # ------------------------------------------------------------------
+    def _modified(self, _e=None):
+        if not self.txt.edit_modified():
+            return
+        self.txt.edit_modified(False)
+        if not settings.get("auto_save") or self.via is None or not self.image:
+            return
+        if self._job is not None:
+            self.after_cancel(self._job)
+        self._job = self.after(1500, lambda: self.save(auto=True))
+
     def _stash(self):
         self.scripts[self.cur] = self.txt.get("1.0", "end-1c")
 
@@ -80,6 +93,7 @@ class MacrosPanel(ttk.Frame):
         self.cur = sel[0]
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", self.scripts[self.cur])
+        self.txt.edit_modified(False)  # loading is not an edit
         self._count()
 
     def _count(self):
@@ -105,21 +119,29 @@ class MacrosPanel(ttk.Frame):
         self.scripts = M.unpack(self.image, V.MACRO_COUNT)
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", self.scripts[self.cur])
+        self.txt.edit_modified(False)  # loading is not an edit
         self._count()
 
-    def save(self):
+    def save(self, auto=False):
+        self._job = None
         if self.via is None:
             return
         self._stash()
         try:
             new = M.pack(self.scripts, len(self.image))
         except M.MacroError as e:
-            messagebox.showerror("Macros", str(e))
+            if auto:  # still typing: say what is wrong, save nothing
+                self.used.config(text="Not saved: %s" % e)
+            else:
+                messagebox.showerror("Macros", str(e))
             return
         try:
             self.via.macro_write(self.image, new)
         except (V.TransportError, V.ViaError) as e:
-            messagebox.showerror("Macros", "Saving failed:\n%s" % e)
+            if auto:
+                self.used.config(text="Saving failed: %s" % e)
+            else:
+                messagebox.showerror("Macros", "Saving failed:\n%s" % e)
             return
         self.image = new
         self._count()
