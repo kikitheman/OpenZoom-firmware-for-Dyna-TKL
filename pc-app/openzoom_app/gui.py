@@ -84,7 +84,7 @@ class App(_Base):
         content.pack(fill="both", expand=True, side="left")
         head = ttk.Frame(content, padding=(pad + 6, 10, pad, 4))
         head.pack(fill="x")
-        self.page_title = ttk.Label(head, text="Screen", style="Title.TLabel", font=theme.font(22, True))
+        self.page_title = ttk.Label(head, text="GIF Upload", style="Title.TLabel", font=theme.font(22, True))
         self.page_title.pack(anchor="w")
         self.page_sub = ttk.Label(head, text="", style="Sub.TLabel", font=theme.font(12))
         self.page_sub.pack(anchor="w")
@@ -96,7 +96,7 @@ class App(_Base):
         self.bind("<Configure>", self._on_root_configure)
         self.after(800, lambda: setattr(self, "_ready", True))
         root = ttk.Frame(nb, padding=pad)
-        nb.add(root, text="Screen")
+        nb.add(root, text="GIF Upload")
         root.columnconfigure(0, weight=3, uniform="screen")  # uniform: fixed 3:2 split at every window size
         root.columnconfigure(1, weight=2, minsize=360, uniform="screen")
         root.rowconfigure(0, weight=1)
@@ -187,7 +187,7 @@ class App(_Base):
         nb.add(self.kbd_tab, text="Keyboard")
         from .weather_tab import WeatherTab
         self.weather_tab = WeatherTab(nb, self.set_status)
-        nb.add(self.weather_tab, text="Weather")
+        nb.add(self.weather_tab, text="Screen")
         self.kbd_tab.on_connected = self.weather_tab.keyboard_connected
         from .settings_tab import SettingsTab
         nb.add(SettingsTab(nb, self), text="Settings")
@@ -211,9 +211,9 @@ class App(_Base):
             except Exception:
                 pass
 
-    PAGES = (("Screen", "Upload a picture or GIF to the keyboard's display"),
+    PAGES = (("GIF Upload", "Upload a picture or GIF to the keyboard's display"),
              ("Keyboard", "Lighting, keymap and per-key colours"),
-             ("Weather", "Weather and time shown on the keyboard screen"),
+             ("Screen", "Weather, time and system info shown on the keyboard screen"),
              ("Settings", "How the app itself behaves"))
 
     def _build_nav(self, nb):

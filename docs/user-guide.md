@@ -74,7 +74,7 @@ If the keyboard seems dead: unplug and replug the cable twice, then try Fn+RShif
 
 The PC app (`pc-app/`) runs on Windows (Linux: untested) and does not replace the firmware. Building the exe: [pc-app/README.md](../pc-app/README.md).
 
-- **Layout:** the sidebar has Screen, Keyboard, Weather and Settings. Closing the window hides the app in the tray (Windows); right-click the tray icon for Quit.
+- **Layout:** the sidebar has GIF Upload, Keyboard, Screen (weather, time, system monitor) and Settings. Closing the window hides the app in the tray (Windows); right-click the tray icon for Quit.
 - **Upload:** pick an image or GIF, choose Fill, Fit or Stretch, check the preview, then Upload to keyboard. Uploads go over Bluetooth to the screen. Close the phone app first.
 - **Keyboard:** edit keys (click a key, then a code), lighting, and the Tool page (USB polling rate and debounce). Needs the USB cable.
 - **Tool page:** USB rate, debounce, deep sleep, lights-off, screen-off and Bluetooth dim times; **Save settings to file / Restore settings from file** (keymap, knob, layout options, lighting, Tool settings); **Enter flash mode (DFU)** (asks first; the keyboard then shows as `2E3C:DF11`).

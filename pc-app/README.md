@@ -69,7 +69,7 @@ if the keyboard is not running the per-key effect, writing colours switches it t
 Owner write tests still open: change brightness and Save, unplug/replug; set debounce mode/ms and Apply;
 set USB rate 2000 Hz, replug, check the rate; Reset keymap.
 
-## Weather tab
+## Screen tab (weather, time, system monitor)
 Looks up a city (Open-Meteo geocoding + forecast, no key; only the city name goes to the geocoder, the forecast
 request carries the resulting coordinates) and sends the screen's weather frame over USB:
 screen cmd `0xFE`, payload `00 | icon | current | max | min` (temps = |degC| x 10 big-endian, bit 15 = negative),
@@ -79,7 +79,7 @@ Verified on the owner's keyboard (2026-12-07): the weather shows on the screen, 
 5 snow, 6 clear night (moon), 7 cloudy night (moon and cloud). Icons 1 sunny and 2 partly cloudy follow the vendor
 page (not separately recorded). Icon 0 and icon 8 are not offered (8 draws an error symbol). Mapping from the
 Open-Meteo weather code: clear 1 (day) / 6 (night), partly cloudy 2 / 7, rain, drizzle, showers and thunderstorm 4
-(the screen has no storm icon), snow 5, overcast, fog and unknown 3. The Weather page has an icon override for testing.
+(the screen has no storm icon), snow 5, overcast, fog and unknown 3. The Screen page has an icon override for testing.
 Auto-refresh interval, C/F display units and the clock sync (when the keyboard connects, then every N minutes) are in
 Settings; the keyboard always gets Celsius. CLI dry run: `python -m openzoom_app.weather CITY`.
 

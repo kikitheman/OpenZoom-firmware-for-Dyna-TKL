@@ -17,7 +17,7 @@ screen module over Bluetooth.
 | Feature | What you get | Status |
 |---|---|---|
 | Upload your own GIF or image | PC app or command-line tool, sent over Bluetooth. Fill, Fit or Stretch, preview before upload, GIF speed 1 to 40 | GIF upload tested on hardware; the PC app's upload page not yet recorded |
-| Weather | Look up a city in the Weather tab (no API key); the app finds your weather and sends it with one click. Auto-refresh (default every 30 minutes, set in Settings) while the app is open | Tested on hardware |
+| Weather | Look up a city in the Screen tab (no API key); the app finds your weather and sends it with one click. Auto-refresh (default every 30 minutes, set in Settings) while the app is open | Tested on hardware |
 | Time and date sync | The PC sends its time when the keyboard connects, and the keyboard re-sends it about every minute while the screen is on | Built, not yet hardware-tested |
 | Kept across a replug | Weather is saved in keyboard memory. The keyboard holds the time and date and sends both to the screen again when it is on | Built, not yet hardware-tested |
 | Battery, connection and layer status | Status block on the screen | Status block seen on hardware; live updates not yet recorded in detail |
