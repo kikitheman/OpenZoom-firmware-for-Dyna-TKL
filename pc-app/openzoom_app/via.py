@@ -255,12 +255,8 @@ CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
     0x7E10: "Screen up", 0x7E11: "Screen down", 0x7E12: "Screen enter", 0x7E13: "Screen back",
     0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now", 0x7E1A: "SOCD on/off",
 }
-EXTRAS = {  # QMK features switched on in keyboard.json: Caps Word, Repeat Key, mouse keys (values from quantum/keycodes.h)
+EXTRAS = {  # QMK features switched on in keyboard.json: Caps Word, Repeat Key (values from quantum/keycodes.h)
     0x7C58: "Leader key", 0x7C73: "Caps Word", 0x7C79: "Repeat key", 0x7C7A: "Alt repeat key",
-    0x00CD: "Mouse up", 0x00CE: "Mouse down", 0x00CF: "Mouse left", 0x00D0: "Mouse right",
-    0x00D1: "Mouse btn 1", 0x00D2: "Mouse btn 2", 0x00D3: "Mouse btn 3", 0x00D4: "Mouse btn 4", 0x00D5: "Mouse btn 5",
-    0x00D9: "Wheel up", 0x00DA: "Wheel down", 0x00DB: "Wheel left", 0x00DC: "Wheel right",
-    0x00DD: "Mouse speed 0", 0x00DE: "Mouse speed 1", 0x00DF: "Mouse speed 2",
 }
 EXTRAS.update({0x5700 + i: "Tap dance %d" % i for i in range(8)})
 MACRO_BASE, MACRO_COUNT = 0x7700, 16  # QK_MACRO_0..15, filled in from the Macros page

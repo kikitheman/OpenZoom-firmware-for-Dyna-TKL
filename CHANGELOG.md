@@ -16,6 +16,9 @@ Firmware and the PC app change. Everything new since rc.3 is built but **not yet
 - **[built]** Firmware and PC app: **Advanced keys** tab on the Keyboard page: 8 **tap dances** (tap, hold, double tap, tap then hold), 8 **combos**, 8 **leader sequences** (Leader key, then up to 3 keys) and 8 **key overrides** (for example Shift+Backspace = Delete). Stored in the keyboard, run by QMK's own engines. Key codes Tap dance 0 to 7 and Leader key are in the Keymap list (Extras).
 - **[built]** PC app: **Macros** tab on the Keyboard page (16 slots: type, tap, down, up, wait) and the Macro 0 to 15 key codes.
 
+### Removed
+- Mouse keys are off again (the rc.4 candidate had them on); the USB descriptors are as in rc.3.
+
 ## v1.0.0-rc.4 (release candidate, 2026-12-08)
 
 Firmware and the PC app change in this release. Everything new here is built but **not yet tested on hardware**; this is a test candidate.  Flash the new firmware and use the new app together.
