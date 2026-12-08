@@ -106,7 +106,7 @@ jobs:
           mkdir -p build/release
           cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 build/release/
           # dfu-util (GPL-2.0) and libusb (LGPL-2.1) from MSYS2, the same projects the flasher has always shipped
-          /c/msys64/usr/bin/pacman.exe -S --noconfirm mingw-w64-x86_64-dfu-util
+          /c/msys64/usr/bin/pacman.exe -Sy --noconfirm mingw-w64-x86_64-dfu-util
           ls /c/msys64/mingw64/bin | grep -i "dfu-util\|libusb" || true
           export DFU=/c/msys64/mingw64/bin/dfu-util.exe LIBUSB=/c/msys64/mingw64/bin/libusb-1.0.dll
           bash tools/make_release_package.sh "$TAG"
