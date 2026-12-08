@@ -2,13 +2,15 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-Current release: **v1.0.0-rc.2** (release candidate). Earlier: v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
+Current release: **v1.0.0-rc.3** (release candidate). Earlier: v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
-## Unreleased
+## v1.0.0-rc.3 (release candidate, 2026-12-08)
+
+Firmware and the PC app change in this release. Flash the new firmware to get Ctrl + knob.
 
 ### Changed
 - **[HW]** Firmware: the screen menu is now moved with **Ctrl + knob** instead of Fn + knob (easier on the hand). Ctrl + knob no longer sends Ctrl+volume. Without Ctrl the knob is volume, also on the Fn layer.
