@@ -20,6 +20,9 @@ cp "$ROOT/LICENSE" "$STAGE/LICENSE-OpenZoom-GPL-3.0.txt"
 cp "$ROOT/DISCLAIMER.md" "$STAGE/DISCLAIMER.txt"
 mkdir -p "$STAGE/licenses"
 cp "$ROOT/licenses/GPL-2.0.txt" "$ROOT/licenses/LGPL-2.1-libusb.txt" "$STAGE/licenses/"
+# CI: extra runtime DLLs next to dfu-util (EXTRA_DLLS) and their licence texts (EXTRA_LICENSES), space separated paths
+for f in $EXTRA_DLLS; do cp "$f" "$STAGE/"; done
+for f in $EXTRA_LICENSES; do cp "$f" "$STAGE/licenses/"; done
 ( cd "$STAGE" && sha256sum -c openzoom_tkl_dyna.bin.sha256 )
 ( cd "$OUT" && powershell -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip' -Force" )
 ( cd "$OUT" && sha256sum "$NAME.zip" | tee "$NAME.zip.sha256" )
