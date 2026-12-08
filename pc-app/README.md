@@ -8,8 +8,8 @@ Protocol: `docs/lcd.md`. Only the image-upload sequence is implemented for the s
 never sends OTA, reset or factory commands.
 
 ## Pages (sidebar)
-Screen (image / GIF upload), Keyboard (Keymap, Lighting with Effects and Per-key colours, Tool), Weather
-(weather, screen time, system monitor values), Settings. The window has a sidebar with page titles (redesign 2026-12-07).
+Screen (image / GIF upload), Keyboard (Keymap, Lighting with Effects and Per-key colours), Weather
+(weather, screen time, system monitor values), Settings (app preferences and the Keyboard section). The window has a sidebar with page titles (redesign 2026-12-07).
 
 ## Run (no command line)
 Double-click `run_openzoom.bat` (or `run_openzoom.pyw`). On first run, if bleak/pillow
@@ -43,7 +43,7 @@ reports) with the OpenZoom firmware as reference. Pages: Keymap (a vector-drawn 
 click a code in the categorised palette; each click is written to the keyboard at once and shown as
 "Applied"), Lighting (effect, brightness, speed, saturation sliders with number boxes, plus an HSV colour
 wheel: angle = hue, radius = saturation, drawn with QMK's own HSV->RGB so it matches the LEDs; the Hue 0-255 box
-gives exact entry; writes are debounced 120 ms; Save keeps it), Tool (USB polling rate, debounce mode/ms). Key positions come from the firmware's keyboard.json
+gives exact entry; writes are debounced 120 ms; Save keeps it). The Tool settings (USB polling rate, debounce mode/ms, timers, backup, DFU, update) are on Settings > Keyboard. Key positions come from the firmware's keyboard.json
 (matrix + LED positions); key sizes are standard TKL sizes and the knob/screen placement is approximate.
 The keyboard is drawn by this app itself (no vendor artwork). Optional: put your own photo at
 `pc-app/assets/keyboard_photo.png` (git-ignored) and the keys are drawn as translucent overlays on it;

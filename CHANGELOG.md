@@ -8,10 +8,22 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
-## Unreleased
+## Unreleased (next release)
 
-- **[built]** PC app: Keyboard > Tool > Update firmware. Finds the newest GitHub release, downloads the flasher zip, checks its SHA-256, asks, enters flash mode and flashes. Windows only.
-- **[built]** PC app and tools also recognise the USB ID `1209:CA75` (requested from pid.codes) besides `5542:C987`. The firmware still uses the stock ID.
+### Added
+- **[HW]** PC app: **Update firmware** button (Settings > Keyboard). Finds the newest GitHub release (pre-releases included), downloads its flasher zip, checks the SHA-256 of the zip and of the image, asks twice, enters flash mode and flashes with the bundled dfu-util. Windows only. Flashing the rc.1 release from the app worked on the owner's keyboard.
+- **[built]** PC app: custom key code box in the keymap. Type a hex code (for example `0x0004`) and apply it to the selected key. QMK system codes (bootloader, reboot, clear EEPROM range) ask for confirmation first.
+- **[built]** PC app and `tools/winhid.py` also recognise the USB ID `1209:CA75` (requested from pid.codes) besides `5542:C987`. The firmware still uses the stock ID until the request is approved.
+- Release builds now come from GitHub Actions (`release.yml`): firmware, Windows app zip and flasher zip are built from the tagged source, released as a draft, and published after the owner checks them. Signing with SignPath is prepared and starts once the project is approved (see [docs/code-signing.md](docs/code-signing.md)).
+
+### Changed
+- PC app: the keyboard's own settings (USB rate, debounce, deep sleep, lights-off, screen-off and Bluetooth dim times, settings backup and restore, Enter flash mode, Update firmware, How to flash) moved from Keyboard > Tool to **Settings > Keyboard**. Same behaviour and texts. They stay greyed out until the keyboard is connected.
+- PC app: the Settings page scrolls and switches to one column in narrow windows; help texts and buttons wrap.
+- Flasher zip: now includes `libwinpthread-1.dll`, which dfu-util needs.
+
+### Notes
+- **[HW]** The firmware built by CI (Linux gcc, 69,416 bytes) was flashed and works on the owner's keyboard. It is a different binary from the Windows-toolchain build (hashes differ), so release notes list the hashes of the files actually published.
+- The Windows app is not signed yet; SmartScreen may warn.
 
 ## v1.0.0-rc.1 (release candidate, 2026-12-08)
 

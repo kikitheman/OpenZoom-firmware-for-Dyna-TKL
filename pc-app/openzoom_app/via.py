@@ -262,3 +262,17 @@ def categories():
         "OpenZoom": [(n, c) for c, n in sorted(CUSTOM.items())],
     }
     return out
+
+def parse_custom_keycode(text):
+    """Hex text ('0x7C16', '7c16') to an int 0..0xFFFF, or None when it is not valid."""
+    t = (text or "").strip().lower()
+    if t.startswith("0x"):
+        t = t[2:]
+    if not t or len(t) > 4 or any(ch not in "0123456789abcdef" for ch in t):
+        return None
+    return int(t, 16)
+
+
+def is_risky_keycode(code):
+    """QMK system codes (0x7C00-0x7C5F: bootloader, reboot, clear EEPROM, debug, ...) that the picker never offers."""
+    return 0x7C00 <= code <= 0x7C5F

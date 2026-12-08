@@ -87,7 +87,7 @@ Bluetooth battery reporting to the computer, are not yet tested.
 ## PC app (OpenZoom, Windows 11)
 
 - Upload images and GIFs, check the preview, and send weather and time to the screen (see Screen above).
-- **Keyboard tab:** keymap editor over USB, lighting, and a Tool page for USB polling rate and debounce. Built, not yet hardware-tested for writes.
+- **Keyboard tab:** keymap editor over USB, lighting, and (on the Settings page) USB polling rate, debounce and timers. Built, not yet hardware-tested for writes.
 - **Layout:** a sidebar with four pages (Screen, Keyboard, Weather, Settings). The Keyboard page has Keymap, Lighting (Effects and Per-key colours) and Tool. Built.
 - **Keybinding from the app:** rebinding a key and the weather icons work on the owner's keyboard (owner 2026-12-07).
 - **Auto-connect:** connects when the cable is plugged in and drops when it is pulled. Can be switched off. Built.

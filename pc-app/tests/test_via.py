@@ -182,3 +182,12 @@ def test_enter_dfu_sends_one_command():
     k = FakeKbd()
     V.Via(k).enter_dfu()
     assert k.sent[-1][:5] == bytes([7, 0, 4, 9, 0xD5])
+
+
+def test_custom_keycode_parse():
+    assert V.parse_custom_keycode("0x0004") == 4
+    assert V.parse_custom_keycode(" 7c16 ") == 0x7C16
+    assert V.parse_custom_keycode("FFFF") == 0xFFFF
+    for bad in ("", "0x", "12345", "xyz", "-1", None):
+        assert V.parse_custom_keycode(bad) is None
+    assert V.is_risky_keycode(0x7C00) and V.is_risky_keycode(0x7C03) and not V.is_risky_keycode(0x0004)

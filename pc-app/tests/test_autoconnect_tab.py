@@ -91,3 +91,27 @@ def test_wheel_pick_sends_debounced_color(tab):
     time.sleep(0.2); root.update()
     assert calls == [("color", 110, 210)]                          # one write, last value
     assert t.spins["hue"].get() == "110" and t.spins["sat"].get() == "210"
+
+
+def test_tool_settings_live_on_settings_page(tab):
+    """The Tool tab is gone from the Keyboard notebook; Settings > Keyboard shares the keyboard tab's connection."""
+    root, t, present, status = tab
+    from openzoom_app.settings_tab import SettingsTab
+    assert "Tool" not in [t.nb.tab(i, "text") for i in range(t.nb.index("end"))]
+
+    class App:
+        kbd_tab = t
+        def set_status(self, s, d=""):
+            status.append((s, d))
+        def pref_changed(self, k, v):
+            pass
+    sec = SettingsTab(root, App()).kbd_section
+    root.update()
+    assert str(sec._writers[0].cget("state")) == "disabled"        # not connected: writers off
+    present["v"] = True
+    assert _pump(root, lambda: t.via is not None)
+    root.update()
+    assert str(sec._writers[0].cget("state")) in ("normal", "readonly")
+    assert sec.t_ms.get() == 5 and sec.via is t.via                # values loaded, same connection object
+    t._fail("unplugged")
+    assert str(sec._writers[-1].cget("state")) == "disabled"

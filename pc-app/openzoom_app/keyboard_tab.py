@@ -1,9 +1,9 @@
-"""Keyboard tab: keymap, lighting and Tool settings over USB (VIA raw HID).
+"""Keyboard tab: keymap, lighting and per-key colours over USB (VIA raw HID). The Tool settings (USB rate, debounce,
+timers, backup, DFU, firmware update) live on the Settings page (settings_tab.KeyboardSection) and share this connection.
 
 Every write happens only on a button press. Controls are labelled with how they were verified:
 all of them are "from firmware source" until the owner has tested them on hardware.
 """
-import tempfile
 import threading
 import time
 import tkinter as tk
@@ -61,7 +61,7 @@ class KeyboardTab(ttk.Frame):
         self.nb.pack(fill="both", expand=True)
         self._build_keymap()
         self._build_rgb()
-        self._build_tool()
+        self.listeners = []  # fn(connected: bool): other pages that share this connection (Settings > Keyboard)
         self._enable(False)
         self.state.config(text="Not connected")
         self.watcher = Watcher(self._probe)
@@ -78,6 +78,15 @@ class KeyboardTab(ttk.Frame):
         for w in self._writers:
             try:
                 w.config(state="normal" if on else "disabled")
+            except tk.TclError:
+                pass
+        if not on:
+            self._notify(False)
+
+    def _notify(self, connected):
+        for fn in list(getattr(self, "listeners", [])):
+            try:
+                fn(connected)
             except tk.TclError:
                 pass
 
@@ -176,7 +185,7 @@ class KeyboardTab(ttk.Frame):
         if getattr(self.via, "t", None) is not None:
             self.perkey.attach(PerKeyClient(self.via.t))
         self._load_rgb()
-        self._load_tool()
+        self._notify(True)
         if self.on_connected:
             self.on_connected()
 
@@ -305,6 +314,16 @@ class KeyboardTab(ttk.Frame):
         self.lb.pack(side="left", fill="both", expand=True)
         sb.pack(side="left", fill="y")
         self.lb.bind("<<ListboxSelect>>", lambda e: self.assign())
+        cf = ttk.Frame(right)
+        cf.pack(fill="x", pady=(8, 0))
+        ttk.Label(cf, text="Custom code (hex)").pack(anchor="w")
+        self.custom = tk.StringVar()
+        ce = ttk.Entry(cf, textvariable=self.custom, width=10)
+        ce.pack(side="left", fill="x", expand=True)
+        ce.bind("<Return>", lambda e: self.assign_custom())
+        cbtn = ttk.Button(cf, text="Apply", command=self.assign_custom)
+        cbtn.pack(side="left", padx=(6, 0))
+        self._writers += [ce, cbtn]
         self._filter()
 
     def _filter(self):
@@ -372,6 +391,28 @@ class KeyboardTab(ttk.Frame):
             self.lb.selection_clear(0, "end")
             return
         name, code = self.shown[self.lb.curselection()[0]]
+        self.lb.selection_clear(0, "end")
+        self._write_code(key, code)
+
+    def assign_custom(self):
+        """Write a key code typed by the user (hex, with or without 0x)."""
+        key = self.view.selected
+        if self.via is None:
+            return
+        if key is None:
+            messagebox.showinfo("Keymap", "Click a key on the keyboard first.")
+            return
+        code = V.parse_custom_keycode(self.custom.get())
+        if code is None:
+            messagebox.showerror("Custom key code", "Enter a hexadecimal code between 0000 and FFFF, for example 0x0004 or 04.")
+            return
+        if V.is_risky_keycode(code):
+            if not messagebox.askyesno("Custom key code", "0x%04X is a QMK system code (bootloader, reboot or clear EEPROM range). "
+                                       "It can restart the keyboard or erase its saved settings when pressed.\n\nWrite it anyway?" % code):
+                return
+        self._write_code(key, code)
+
+    def _write_code(self, key, code):
         L = self.layer.get()
 
         def go():
@@ -552,273 +593,3 @@ class KeyboardTab(ttk.Frame):
     def rgb_save(self):
         if self._do(lambda: (self.via.rgb_save(), True)[1], "Saving lighting"):
             self.set_status("Done", "Lighting saved")
-
-    # ---------------------------------------------------------------- Tool
-    def _build_tool(self):
-        f = ttk.Frame(self.nb, padding=16)
-        self.nb.add(f, text="Tool")
-        ttk.Label(f, text="Debounce applies at once. A new USB rate applies after re-plugging the cable. " + SRC_NOTE,
-                  foreground="gray", wraplength=700).pack(anchor="w", pady=(0, 10))
-        self.t_rate, self.t_mode, self.t_ms = tk.StringVar(), tk.StringVar(), tk.IntVar(value=5)
-        ws = []
-        for label, var, vals in (("USB polling rate", self.t_rate, [n for _, n in V.USB_RATES]),
-                                 ("Debounce mode", self.t_mode, [n for _, n in V.DEBOUNCE_MODES])):
-            row = ttk.Frame(f)
-            row.pack(fill="x", pady=4)
-            ttk.Label(row, text=label, width=18).pack(side="left")
-            c = ttk.Combobox(row, textvariable=var, values=vals, state="readonly", width=16)
-            c.pack(side="left")
-            ws.append(c)
-        row = ttk.Frame(f)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Debounce (ms)", width=18).pack(side="left")
-        sp = ttk.Spinbox(row, from_=0, to=255, textvariable=self.t_ms, width=6)
-        sp.pack(side="left")
-        ws.append(sp)
-        self.t_deep = tk.IntVar(value=V.DEEP_SLEEP["default"])
-        row = ttk.Frame(f)
-        row.pack(fill="x", pady=4)
-        ttk.Label(row, text="Deep sleep after", width=18).pack(side="left")
-        self.t_deep_sp = ttk.Spinbox(row, from_=1, to=V.DEEP_SLEEP["max"], textvariable=self.t_deep, width=6)
-        self.t_deep_sp.pack(side="left")
-        ttk.Label(row, text="minutes idle on battery (default 10). The screen goes off then too if that is sooner.",
-                  foreground="gray").pack(side="left", padx=8)
-        ws.append(self.t_deep_sp)
-        self.t_lights, self.t_screen, self.t_dim = tk.IntVar(value=V.TIMERS["lights_default_s"]), tk.IntVar(value=0), tk.IntVar(value=V.TIMERS["dim_default_s"])
-        self.t_timer_sps = []
-        for label, var, lo, hi, step, note in (
-                ("Lights off after", self.t_lights, V.TIMERS["lights_step_s"], V.TIMERS["lights_max_s"], V.TIMERS["lights_step_s"],
-                 "seconds idle on battery (default 60, steps of 5)."),
-                ("Screen off after", self.t_screen, 0, V.TIMERS["screen_max_min"], 1,
-                 "minutes idle on battery. 0 = default (3 on Bluetooth, 10 otherwise)."),
-                ("Bluetooth dim after", self.t_dim, 1, V.TIMERS["dim_max_s"], 1,
-                 "seconds idle on Bluetooth before the lights dim (default 20).")):
-            row = ttk.Frame(f)
-            row.pack(fill="x", pady=4)
-            ttk.Label(row, text=label, width=18).pack(side="left")
-            w = ttk.Spinbox(row, from_=lo, to=hi, increment=step, textvariable=var, width=6)
-            w.pack(side="left")
-            ttk.Label(row, text=note, foreground="gray").pack(side="left", padx=8)
-            self.t_timer_sps.append(w)
-            ws.append(w)
-        ap = ttk.Button(f, text="Apply and save", style="Accent.TButton", command=self.tool_apply)
-        ap.pack(anchor="w", pady=10)
-        ttk.Separator(f).pack(fill="x", pady=8)
-        ttk.Label(f, text="Backup and update", font=theme.font(11, True)).pack(anchor="w")
-        ttk.Label(f, text="A backup holds the keymap, knob, layout options, lighting and the Tool settings above (not per-key colours or the screen). "
-                          "Restoring writes them to the keyboard.", foreground="gray", wraplength=700).pack(anchor="w", pady=(0, 6))
-        br = ttk.Frame(f)
-        br.pack(anchor="w")
-        b1 = ttk.Button(br, text="Save settings to file...", command=self.backup_export)
-        b2 = ttk.Button(br, text="Restore settings from file...", command=self.backup_import)
-        b3 = ttk.Button(br, text="Enter flash mode (DFU)...", command=self.enter_dfu)
-        b4 = ttk.Button(br, text="How to flash...", command=self.flash_help)
-        b5 = ttk.Button(br, text="Update firmware...", command=self.update_firmware)
-        for b in (b1, b2, b3):
-            b.pack(side="left", padx=(0, 8))
-        b5.pack(side="left", padx=(0, 8))
-        b4.pack(side="left")
-        self._writers += ws + [ap, b1, b2, b3]
-
-    def _load_tool(self):
-        t = self.tool
-        self.t_rate.set(dict(V.USB_RATES).get(t["usb_rate"], "%d" % t["usb_rate"]))
-        self.t_mode.set(dict(V.DEBOUNCE_MODES).get(t["debounce_mode"], "%d" % t["debounce_mode"]))
-        self.t_ms.set(t["debounce_ms"])
-        if t.get("deep_sleep_min"):
-            self.t_deep.set(t["deep_sleep_min"])
-        self.deep_ok = bool(t.get("deep_sleep_min"))
-        self.t_deep_sp.config(state="normal" if self.deep_ok else "disabled")
-        self.timers_ok = t.get("lights_s") is not None
-        if self.timers_ok:
-            self.t_lights.set(t["lights_s"])
-            self.t_screen.set(t["screen_min"])
-            self.t_dim.set(t["dim_s"])
-        for w in self.t_timer_sps:
-            w.config(state="normal" if self.timers_ok else "disabled")
-
-    def tool_apply(self):
-        try:
-            rate = {n: i for i, n in V.USB_RATES}[self.t_rate.get()]
-            mode = {n: i for i, n in V.DEBOUNCE_MODES}[self.t_mode.get()]
-            ms = max(0, min(255, int(self.t_ms.get())))
-            deep = max(1, min(V.DEEP_SLEEP["max"], int(self.t_deep.get())))
-            lights = max(1, min(255, round(int(self.t_lights.get()) / V.TIMERS["lights_step_s"])))
-            screen = max(0, min(V.TIMERS["screen_max_min"], int(self.t_screen.get())))
-            dim = max(1, min(V.TIMERS["dim_max_s"], int(self.t_dim.get())))
-        except (KeyError, ValueError, tk.TclError):
-            messagebox.showerror("Tool", "Choose valid values first.")
-            return
-        def go():
-            self.via.tool_set(V.TOOL_USB_RATE, rate)
-            self.via.tool_set(V.TOOL_DEBOUNCE_MODE, mode)
-            self.via.tool_set(V.TOOL_DEBOUNCE_MS, ms)
-            if getattr(self, "deep_ok", False):  # older firmware has no such setting
-                self.via.tool_set(V.TOOL_DEEP_SLEEP, deep)
-            if getattr(self, "timers_ok", False):
-                self.via.tool_set(V.TOOL_LIGHTS, lights)
-                self.via.tool_set(V.TOOL_SCREEN, screen)
-                self.via.tool_set(V.TOOL_DIM, dim)
-            self.via.tool_save()
-            return True
-        if self._do(go, "Saving the Tool settings"):
-            self.set_status("Done", "Tool settings saved")
-
-    # ---------------------------------------------------------------- backup, restore, DFU
-    def backup_export(self):
-        from tkinter import filedialog
-        from . import backup
-        path = filedialog.asksaveasfilename(title="Save settings", defaultextension=".json", initialfile="openzoom-settings.json",
-                                            filetypes=[("OpenZoomTKL Toolbox settings", "*.json")])
-        if not path:
-            return
-        b = self._do(lambda: backup.make_backup(self.via, self.layers, self.lopts, self.enc), "Reading the settings")
-        if b is None:
-            return
-        try:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(backup.dumps(b))
-        except OSError as e:
-            messagebox.showerror("Save settings", str(e))
-            return
-        self.set_status("Done", "Settings saved to %s" % path)
-
-    def backup_import(self):
-        from tkinter import filedialog
-        from . import backup
-        path = filedialog.askopenfilename(title="Restore settings", filetypes=[("OpenZoomTKL Toolbox settings", "*.json")])
-        if not path:
-            return
-        try:
-            with open(path, encoding="utf-8") as fh:
-                b = backup.loads(fh.read(), V.ROWS, V.COLS)
-        except (OSError, ValueError) as e:
-            messagebox.showerror("Restore settings", str(e))
-            return
-        if not messagebox.askyesno("Restore settings", "Replace the keymap, lighting and Tool settings on the keyboard with the ones in this file?"):
-            return
-        changes = self._do(lambda: backup.apply_backup(self.via, b, self.keymap, self.layers), "Restoring the settings")
-        if changes is None:
-            return
-        self.connect()  # read everything back
-        msg = "Settings restored: " + (", ".join(changes) if changes else "nothing differed from the keyboard")
-        self.set_status("Done", msg)
-        messagebox.showinfo("Restore settings", msg)
-
-    def enter_dfu(self):
-        if not messagebox.askyesno("Enter flash mode", "The keyboard will stop working as a keyboard and show up as a flash device (2E3C:DF11) "
-                                   "until you flash it or unplug the cable and plug it in again.\n\nContinue?"):
-            return
-        self._do(lambda: (self.via.enter_dfu(), True)[1], "Entering flash mode")
-        self.state.config(text="Flash mode requested")
-        self.info.config(text="If the keyboard does not show as 2E3C:DF11, unplug and re-plug the cable.")
-        self.set_status("Idle", "Flash mode requested")
-
-    # ---------------------------------------------------------------- firmware update from GitHub
-    def _bg(self, fn, done):
-        """Run fn in a thread, then call done(result, error) in the GUI thread."""
-        box = {}
-
-        def work():
-            try:
-                box["r"] = fn()
-            except Exception as e:
-                box["e"] = e
-
-        def poll():
-            if "r" in box or "e" in box:
-                done(box.get("r"), box.get("e"))
-            else:
-                self.after(150, poll)
-        threading.Thread(target=work, daemon=True).start()
-        self.after(150, poll)
-
-    def update_firmware(self):
-        from . import updater as U
-        import sys
-        if sys.platform != "win32":
-            messagebox.showinfo("Update firmware", "Updating from the app works on Windows only. Use the steps under How to flash.")
-            return
-        self.set_status("Connecting", "Looking for the newest release...")
-
-        def got(rel, err):
-            if err:
-                self.set_status("Idle", "Update check failed")
-                messagebox.showerror("Update firmware", str(err))
-                return
-            try:
-                U.find_assets(rel)
-            except U.UpdateError as e:
-                self.set_status("Idle", "Update check failed")
-                messagebox.showerror("Update firmware", str(e))
-                return
-            tag = rel.get("tag_name", "?")
-            kind = " (pre-release)" if rel.get("prerelease") else ""
-            if not messagebox.askyesno(
-                    "Update firmware",
-                    "Newest release: %s%s\n\nDownload it, check its checksum, and then ask before flashing?\n"
-                    "Nothing is changed on the keyboard yet." % (tag, kind)):
-                self.set_status("Idle", "Update cancelled")
-                return
-            self.set_status("Connecting", "Downloading %s..." % tag)
-            tmp = tempfile.mkdtemp(prefix="openzoom_update_")
-
-            def prog(a, b):
-                self.after(0, lambda: self.set_status("Connecting", "Downloading %s... %d%%" % (tag, 100 * a // b)))
-            self._bg(lambda: U.prepare(rel, tmp, prog), lambda r, e: ready(tag, r, e))
-
-        def ready(tag, r, err):
-            if err:
-                self.set_status("Idle", "Update failed")
-                messagebox.showerror("Update firmware", "%s" % err)
-                return
-            dfu, binp, digest = r
-            self.set_status("Idle", "Downloaded and checked %s" % tag)
-            if not messagebox.askyesno(
-                    "Flash firmware %s" % tag,
-                    "Downloaded and checked.\nFile: %s\nSHA-256: %s\n\n"
-                    "Flash it now? The keyboard switches to flash mode and restarts when done. "
-                    "Keep the USB cable connected and do not unplug it until it is finished.\n"
-                    "A failed flash can leave the keyboard unusable until you flash it again from flash mode (DFU)."
-                    % (U.BIN_NAME, digest), icon="warning"):
-                self.set_status("Idle", "Flash cancelled; nothing was changed")
-                return
-            self._bg(lambda: U.dfu_present(dfu), lambda p, e: go_dfu(tag, dfu, binp, bool(p)))
-
-        def go_dfu(tag, dfu, binp, already):
-            if not already:
-                if not self.via:
-                    messagebox.showerror("Update firmware", "Connect the keyboard with the USB cable first "
-                                         "(or put it in flash mode yourself), then try again.")
-                    return
-                if self._do(lambda: (self.via.enter_dfu(), True)[1], "Entering flash mode") is None:
-                    return
-                self._close()
-            self.set_status("Connecting", "Waiting for flash mode, then flashing...")
-
-            def job():
-                if not U.wait_dfu(dfu, 25):
-                    raise U.UpdateError("The keyboard did not show up as 2E3C:DF11. Nothing was flashed. "
-                                        "Unplug and re-plug the cable, or enter flash mode by hand, then try again.")
-                return U.flash(dfu, binp)
-            self._bg(job, lambda r, e: finished(tag, r, e))
-
-        def finished(tag, r, err):
-            if err:
-                self.set_status("Idle", "Update failed")
-                messagebox.showerror("Update firmware", str(err))
-                return
-            ok, out = r
-            if ok:
-                self.set_status("Done", "Firmware %s flashed" % tag)
-                messagebox.showinfo("Update firmware", "Flashed %s. The keyboard restarts now; the app reconnects when it is back." % tag)
-            else:
-                self.set_status("Idle", "Flashing failed")
-                messagebox.showerror("Update firmware", "Flashing did not finish. Keep the keyboard in flash mode and try again "
-                                     "(or follow How to flash).\n\n" + out[-800:])
-
-        self._bg(U.latest_release, got)
-
-    def flash_help(self):
-        import webbrowser
-        webbrowser.open("https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/flashing.md")
