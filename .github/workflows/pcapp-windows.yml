@@ -34,7 +34,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openzoom-unsigned
-          path: build/release/unsigned/OpenZoom.exe
+          path: build/release/unsigned/ZoomTKLToolbox.exe
       - name: Sign with SignPath
         id: sign
         if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
@@ -50,11 +50,11 @@ jobs:
       - name: Pack the release zip
         shell: bash
         run: |
-          if [ -f signed/OpenZoom.exe ]; then export SIGNED_EXE="$PWD/signed/OpenZoom.exe"; else echo "::warning::exe is NOT signed"; export SIGNED_EXE="$PWD/build/release/unsigned/OpenZoom.exe"; fi
+          if [ -f signed/ZoomTKLToolbox.exe ]; then export SIGNED_EXE="$PWD/signed/ZoomTKLToolbox.exe"; else echo "::warning::exe is NOT signed"; export SIGNED_EXE="$PWD/build/release/unsigned/ZoomTKLToolbox.exe"; fi
           bash tools/make_pcapp_package.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: openzoom-app-windows
           path: |
-            build/release/OpenZoom-App-*-windows.zip
-            build/release/OpenZoom-App-*-windows.zip.sha256
+            build/release/ZoomTKLToolbox-*-windows.zip
+            build/release/ZoomTKLToolbox-*-windows.zip.sha256

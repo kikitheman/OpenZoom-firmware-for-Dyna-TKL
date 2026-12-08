@@ -13,7 +13,7 @@ WIN = sys.platform == "win32"
 WM_USER = 0x0400
 WM_TRAY = WM_USER + 1
 WM_SHOW = WM_USER + 2
-APP_TITLE = "OpenZoom - screen uploader"
+APP_TITLE = "Zoom TKL Toolbox"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "OpenZoom"
 MUTEX = "Local\\OpenZoomApp"
@@ -29,7 +29,7 @@ _mutex = None
 
 
 def acquire_single_instance():
-    """True when this is the only OpenZoom; False when another copy runs (it is then brought to the front)."""
+    """True when this is the only Zoom TKL Toolbox; False when another copy runs (it is then brought to the front)."""
     global _mutex
     if not WIN:
         return True
@@ -178,7 +178,7 @@ class Tray:
 
         def menu():
             m = u.CreatePopupMenu()
-            u.AppendMenuW(W.HANDLE(m), 0, ID_OPEN, "Open OpenZoom")
+            u.AppendMenuW(W.HANDLE(m), 0, ID_OPEN, "Open Zoom TKL Toolbox")
             u.AppendMenuW(W.HANDLE(m), 0x800, 0, None)  # separator
             u.AppendMenuW(W.HANDLE(m), 0, ID_QUIT, "Quit")
             u.SetMenuDefaultItem(W.HANDLE(m), ID_OPEN, 0)

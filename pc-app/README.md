@@ -1,4 +1,4 @@
-# OpenZoom PC app (v0.1)
+# Zoom TKL Toolbox (the OpenZoom PC app)
 
 Companion app for the Zoom TKL Dyna. Uploads a still image or GIF to the screen over Bluetooth LE
 (the screen module's own radio, same path as the phone app), edits keys and lighting over USB (VIA raw HID),
@@ -14,7 +14,7 @@ Screen (image / GIF upload), Keyboard (Keymap, Lighting with Effects and Per-key
 ## Run (no command line)
 Double-click `run_openzoom.bat` (or `run_openzoom.pyw`). On first run, if bleak/pillow
 are missing, a window offers to install them. A prebuilt single-file exe can be built with
-`python -m PyInstaller --noconfirm --onefile --windowed --name OpenZoom --icon openzoom_app/assets/openzoom.ico --add-data "openzoom_app/assets;openzoom_app/assets" --collect-submodules bleak --collect-all tkinterdnd2 --collect-submodules psutil --add-data "sensors_helper/bin;sensors_helper" --paths . run_openzoom.pyw`
+`python -m PyInstaller --noconfirm --onefile --windowed --name ZoomTKLToolbox --icon openzoom_app/assets/openzoom.ico --add-data "openzoom_app/assets;openzoom_app/assets" --collect-submodules bleak --collect-all tkinterdnd2 --collect-submodules psutil --add-data "sensors_helper/bin;sensors_helper" --paths . run_openzoom.pyw`
 (output in `dist/`, not committed; build the sensor helper first with `sensors_helper/build.sh`; run the command from `pc-app/`).
 `scripts/make_icon.py` redraws the app icon (`openzoom_app/assets/openzoom.ico`).
 

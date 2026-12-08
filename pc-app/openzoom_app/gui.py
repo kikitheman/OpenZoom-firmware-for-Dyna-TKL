@@ -49,7 +49,7 @@ class App(_Base):
         except tk.TclError:
             pass
         theme.apply(self, theme.resolve_mode(settings.get("theme")), fsize, scale)
-        self.title("OpenZoom - screen uploader")
+        self.title("Zoom TKL Toolbox")
         self.minsize(860, 560)
         geo = settings.fit_geometry(settings.get("geometry"), self.winfo_screenwidth(), self.winfo_screenheight()) \
             if settings.get("remember_window") else None
@@ -180,7 +180,7 @@ class App(_Base):
         self.chip.pack(side="left")
         self.detail = ttk.Label(bar, text="Not connected", foreground="gray")
         self.detail.pack(side="left", padx=10)
-        ttk.Label(bar, text="OpenZoom " + __import__("openzoom_app").__version__, foreground="gray").pack(side="right")
+        ttk.Label(bar, text="Zoom TKL Toolbox " + __import__("openzoom_app").__version__, foreground="gray").pack(side="right")
 
         from .keyboard_tab import KeyboardTab
         self.kbd_tab = KeyboardTab(nb, self.set_status)
@@ -217,7 +217,7 @@ class App(_Base):
              ("Settings", "How the app itself behaves"))
 
     def _build_nav(self, nb):
-        ttk.Label(self.side, text="OpenZoom", style="Brand.TLabel", font=theme.font(20, True)).pack(anchor="w", padx=8)
+        ttk.Label(self.side, text="Zoom TKL Toolbox", style="Brand.TLabel", font=theme.font(17, True)).pack(anchor="w", padx=8)
         ttk.Label(self.side, text="Zoom TKL Dyna", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=8, pady=(0, 22))
         self.nav_var = tk.IntVar(value=0)
         for i, (name, _) in enumerate(self.PAGES):
@@ -256,7 +256,7 @@ class App(_Base):
             pass
         if os.name != "nt":
             return
-        t = tray.Tray("OpenZoom", lambda: self.after(0, self.show_window), lambda: self.after(0, self.quit_app))
+        t = tray.Tray("Zoom TKL Toolbox", lambda: self.after(0, self.show_window), lambda: self.after(0, self.quit_app))
         if t.start():
             self.tray = t
             if "--minimized" in sys.argv[1:]:

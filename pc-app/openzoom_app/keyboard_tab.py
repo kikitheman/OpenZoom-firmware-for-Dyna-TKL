@@ -666,7 +666,7 @@ class KeyboardTab(ttk.Frame):
         from tkinter import filedialog
         from . import backup
         path = filedialog.asksaveasfilename(title="Save settings", defaultextension=".json", initialfile="openzoom-settings.json",
-                                            filetypes=[("OpenZoom settings", "*.json")])
+                                            filetypes=[("Zoom TKL Toolbox settings", "*.json")])
         if not path:
             return
         b = self._do(lambda: backup.make_backup(self.via, self.layers, self.lopts, self.enc), "Reading the settings")
@@ -683,7 +683,7 @@ class KeyboardTab(ttk.Frame):
     def backup_import(self):
         from tkinter import filedialog
         from . import backup
-        path = filedialog.askopenfilename(title="Restore settings", filetypes=[("OpenZoom settings", "*.json")])
+        path = filedialog.askopenfilename(title="Restore settings", filetypes=[("Zoom TKL Toolbox settings", "*.json")])
         if not path:
             return
         try:
@@ -694,11 +694,13 @@ class KeyboardTab(ttk.Frame):
             return
         if not messagebox.askyesno("Restore settings", "Replace the keymap, lighting and Tool settings on the keyboard with the ones in this file?"):
             return
-        n = self._do(lambda: backup.apply_backup(self.via, b, self.keymap, self.layers), "Restoring the settings")
-        if n is None:
+        changes = self._do(lambda: backup.apply_backup(self.via, b, self.keymap, self.layers), "Restoring the settings")
+        if changes is None:
             return
         self.connect()  # read everything back
-        self.set_status("Done", "Settings restored (%d keys changed)" % n)
+        msg = "Settings restored: " + (", ".join(changes) if changes else "nothing differed from the keyboard")
+        self.set_status("Done", msg)
+        messagebox.showinfo("Restore settings", msg)
 
     def enter_dfu(self):
         if not messagebox.askyesno("Enter flash mode", "The keyboard will stop working as a keyboard and show up as a flash device (2E3C:DF11) "

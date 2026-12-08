@@ -109,7 +109,7 @@ class SettingsTab(ttk.Frame):
         self._sensors_status()
 
         ab = card(0, 2, "About")
-        ttk.Label(ab, text="OpenZoom %s" % __import__("openzoom_app").__version__, font=theme.font(14, True)).grid(
+        ttk.Label(ab, text="Zoom TKL Toolbox %s" % __import__("openzoom_app").__version__, font=theme.font(14, True)).grid(
             row=1, column=0, columnspan=3, sticky="w")
         self.about = ttk.Label(ab, justify="left", foreground="gray", wraplength=300,
                                text="Open-source companion app for the Meletrix Zoom TKL Dyna.\nLicence: %s\n"
