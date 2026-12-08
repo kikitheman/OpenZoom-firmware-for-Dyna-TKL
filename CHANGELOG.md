@@ -24,7 +24,7 @@ Firmware and the PC app change. Everything new since rc.3 is built but **not yet
 Firmware and the PC app change in this release. Everything new here is built but **not yet tested on hardware**; this is a test candidate.  Flash the new firmware and use the new app together.
 
 ### Added
-- **[built]** Firmware: **SOCD cleaning** (4 key pairs; last key wins, first key wins or neutral), set in the PC app under Settings, with a key code to switch it on and off. The decision logic has a PC unit test (`tests/socd`).
+- **[HW]** Firmware: **SOCD cleaning** (4 key pairs; last key wins, first key wins or neutral), set in the PC app under Settings, with a key code to switch it on and off. The decision logic has a PC unit test (`tests/socd`).
 - **[built]** Firmware: **Caps Word**, **Repeat Key / Alt Repeat Key** and **mouse keys** are switched on, and their key codes are in the app's Keymap list (category Extras). Mouse keys add a mouse to the USB descriptors, so USB typing and wake need a test.
 - **[built]** PC app: macro script format and VIA macro buffer code (the editor page follows in a later release).
 
