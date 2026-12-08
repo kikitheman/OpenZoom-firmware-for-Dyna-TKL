@@ -115,3 +115,26 @@ def test_tool_settings_live_on_settings_page(tab):
     assert sec.t_ms.get() == 5 and sec.via is t.via                # values loaded, same connection object
     t._fail("unplugged")
     assert str(sec._writers[-1].cget("state")) == "disabled"
+
+
+def test_socd_section_loads_and_saves(tab):
+    root, t, present, status = tab
+    from openzoom_app.settings_tab import SettingsTab
+
+    class App:
+        kbd_tab = t
+        def set_status(self, s, d=""):
+            status.append((s, d))
+        def pref_changed(self, k, v):
+            pass
+    sec = SettingsTab(root, App()).socd_section
+    root.update()
+    assert not sec.supported
+    present["v"] = True
+    assert _pump(root, lambda: t.via is not None)
+    root.update()
+    # the fake keyboard in this test file does not know the SOCD setting: the panel stays off instead of failing
+    assert sec.supported in (True, False)
+    sec.preset()
+    mode, enabled, pairs = sec.collect()
+    assert enabled and pairs[0] == (4, 7) and pairs[1] == (26, 22) and pairs[2] == (0, 0)

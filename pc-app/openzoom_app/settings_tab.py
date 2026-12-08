@@ -137,6 +137,9 @@ class SettingsTab(ttk.Frame):
         ttk.Button(ab, text="Reset to defaults", command=self.reset).grid(row=3, column=0, columnspan=3, sticky="w")
         self.kbd_section = KeyboardSection(self.body, app)
         self.kbd_section.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(0, 12))
+        from .socd_tab import SocdSection
+        self.socd_section = SocdSection(self.body, app)
+        self.socd_section.grid(row=4, column=0, columnspan=3, sticky="nsew", pady=(0, 12))
         self.bind("<Configure>", lambda e: self._wrap())
         self.load()
 
@@ -158,6 +161,7 @@ class SettingsTab(ttk.Frame):
             for c, col, row in self._cards:
                 c.grid_configure(column=col, row=row, columnspan=1, padx=(0, 12) if col == 0 else 0)
         self.kbd_section.grid_configure(row=len(self._cards) if narrow else 3)
+        self.socd_section.grid_configure(row=len(self._cards) + 1 if narrow else 4)
 
     def _wrap(self):
         self._layout_cards(self.winfo_width() < 900)

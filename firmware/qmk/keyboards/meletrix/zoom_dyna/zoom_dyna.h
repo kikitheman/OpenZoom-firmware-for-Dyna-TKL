@@ -15,4 +15,5 @@ enum zd_screen_keycodes {
     ZD_WIN,    // Fn + Q held 5 s: Windows layout
     ZD_MAC,    // Fn + W held 5 s: Mac layout (Alt and GUI swapped)
     ZD_FRESET, // Fn + Left Shift + R held 5 s: factory reset
+    ZD_SOCD,   // turns SOCD cleaning (PC app: Settings > Keyboard) on or off
 };

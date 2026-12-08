@@ -12,6 +12,7 @@
 #include "usb_main.h"
 #include <hal.h>
 #include "zd_tune.h"
+#include "zd_socd.h"
 #include "eeprom.h"
 #include "bootloader.h"
 #include "timer.h"
@@ -28,6 +29,7 @@
 // 0x5B: new defaults (eager debounce, 8 kHz USB); settings saved by older firmware (0x5A) are ignored once.
 #define TUNE_MAGIC 0x5B
 #define TUNE_VALUE_ID 4
+#define SOCD_VALUE_ID 5 // OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
     uint8_t magic, usb_rate, debounce_mode, debounce_ms;
@@ -127,6 +129,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             via_update_custom_config(&tune, 0, sizeof(tune));
             via_update_custom_config(&deep_min, DEEP_OFFSET, 1);
             tm_save();
+            zd_socd_save();
+            return;
+        }
+        if (data[2] == SOCD_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_socd_set(data[3], &data[4]) : zd_socd_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
             return;
         }
         if (data[2] == TUNE_VALUE_ID && data[0] == id_custom_set_value && data[3] == DFU_SUB) {

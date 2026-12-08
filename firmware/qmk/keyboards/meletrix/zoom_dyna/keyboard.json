@@ -62,7 +62,9 @@
         "command": true,
         "console": true,
         "extrakey": true,
-        "mousekey": false,
+        "mousekey": true,
+        "caps_word": true,
+        "repeat_key": true,
         "nkro": true,
         "encoder": true,
         "rgb_matrix": true

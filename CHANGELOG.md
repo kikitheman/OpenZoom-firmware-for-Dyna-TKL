@@ -2,11 +2,20 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-Current release: **v1.0.0-rc.3** (release candidate). Earlier: v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
+Current release: **v1.0.0-rc.4** (release candidate). Earlier: v1.0.0-rc.3, v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
+
+## v1.0.0-rc.4 (release candidate, 2026-12-08)
+
+Firmware and the PC app change in this release. Everything new here is built but **not yet tested on hardware**; this is a test candidate.  Flash the new firmware and use the new app together.
+
+### Added
+- **[built]** Firmware: **SOCD cleaning** (4 key pairs; last key wins, first key wins or neutral), set in the PC app under Settings, with a key code to switch it on and off. The decision logic has a PC unit test (`tests/socd`).
+- **[built]** Firmware: **Caps Word**, **Repeat Key / Alt Repeat Key** and **mouse keys** are switched on, and their key codes are in the app's Keymap list (category Extras). Mouse keys add a mouse to the USB descriptors, so USB typing and wake need a test.
+- **[built]** PC app: macro script format and VIA macro buffer code (the editor page follows in a later release).
 
 ## v1.0.0-rc.3 (release candidate, 2026-12-08)
 

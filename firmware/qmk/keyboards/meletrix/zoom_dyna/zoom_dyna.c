@@ -9,6 +9,7 @@
 #include "zd_sleep.h"
 #include "zd_tune.h"
 #include "zd_keys.h"
+#include "zd_socd.h"
 #include "ws2812.h"
 #include <hal.h>
 #include "usb_main.h"
@@ -165,6 +166,7 @@ static void dfu_fallback_task(void) {
 void keyboard_pre_init_kb(void) {
     zd_trace_boot();
     zd_tune_load();
+    zd_socd_load();
     gpio_set_pin_output(LED_POWER_PIN);
     gpio_write_pin_low(LED_POWER_PIN);
     keyboard_pre_init_user();
@@ -338,6 +340,11 @@ static bool batt_forced_on; // the battery key switched the RGB matrix on (it wa
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!process_record_user(keycode, record)) return false;
+    if (keycode == ZD_SOCD) {
+        if (record->event.pressed) zd_socd_toggle();
+        return false;
+    }
+    if (!zd_socd_process(keycode, record->event.pressed)) return false;
     // Ctrl + knob moves in the screen menu (counter-clockwise = up, clockwise = down) and replaces the encoder map key,
     // so the host does not see Ctrl+volume. With the encoder map on, a knob turn arrives here as a key event.
     if (IS_ENCODEREVENT(record->event) && (get_mods() & MOD_MASK_CTRL)) {

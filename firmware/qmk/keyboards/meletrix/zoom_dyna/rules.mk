@@ -9,7 +9,7 @@ WEAR_LEVELING_DRIVER = embedded_flash
 
 # Screen module (USART5) and wireless radio module (USART2).
 UART_DRIVER_REQUIRED = yes
-SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_hid.c zd_screen_keep.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c zd_keys.c
+SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_hid.c zd_screen_keep.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c zd_keys.c zd_socd.c
 
 # Web configurator Tool page: run-time debounce and USB polling rate.
 DEBOUNCE_TYPE = custom

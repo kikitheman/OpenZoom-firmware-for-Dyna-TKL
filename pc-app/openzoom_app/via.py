@@ -16,6 +16,7 @@ GET_PROTOCOL, GET_KB_VALUE, SET_KB_VALUE = 0x01, 0x02, 0x03
 GET_KEYCODE, SET_KEYCODE, KEYMAP_RESET = 0x04, 0x05, 0x06
 CUSTOM_SET, CUSTOM_GET, CUSTOM_SAVE = 0x07, 0x08, 0x09
 GET_LAYER_COUNT, GET_BUFFER, SET_BUFFER = 0x11, 0x12, 0x13
+MACRO_SIZE, MACRO_GET, MACRO_SET = 0x0D, 0x0E, 0x0F  # QMK VIA macro buffer (the reset command 0x10 is deliberately not used)
 GET_ENCODER, SET_ENCODER = 0x14, 0x15
 KB_LAYOUT_OPTIONS = 0x02
 UNHANDLED = 0xFF
@@ -28,6 +29,8 @@ TOOL_DEEP_SLEEP = 5  # OpenZoom addition: deep sleep minutes on battery (0 = fir
 DEEP_SLEEP = {"default": 10, "max": 240}  # minutes (a dict: the test that bans command ids 0x0A/0x0B looks at int constants)
 TOOL_LIGHTS, TOOL_SCREEN, TOOL_DIM = 6, 7, 8  # OpenZoom additions, stored in 5 s steps (lights), minutes (screen), seconds (BT dim)
 TIMERS = {"lights_default_s": 60, "lights_max_s": 1275, "lights_step_s": 5, "screen_max_min": 240, "dim_default_s": 20, "dim_max_s": 255}  # screen 0 = firmware default (3 min on Bluetooth, 10 min otherwise)
+SOCD_VALUE_ID = 5  # zd_tune.c SOCD_VALUE_ID: sub 0 = [mode, enabled], sub 1..4 = pair [key a, key b]
+SOCD = {"pairs": 4, "modes": [(0, "Off"), (1, "Last key wins"), (2, "Neutral (both = nothing)"), (3, "First key wins")]}
 TOOL_DFU, DFU_MAGIC = 9, 0xD5  # OpenZoom: starts the flash-mode (DFU) bootloader after ~300 ms; the keyboard disappears from USB
 RGB_BRIGHTNESS, RGB_EFFECT, RGB_SPEED, RGB_COLOR = 1, 2, 3, 4
 
@@ -129,6 +132,28 @@ class Via:
         return [[[(buf[i] << 8) | buf[i + 1] for i in (next(it) for _ in range(COLS))]
                  for _ in range(ROWS)] for _ in range(layers)]
 
+    # --- macro buffer (send_string bytes, see macros.py)
+    def macro_size(self):
+        r = self._x(MACRO_SIZE)
+        return (r[1] << 8) | r[2]
+
+    def macro_read(self):
+        total, buf = self.macro_size(), bytearray()
+        while len(buf) < total:
+            n = min(28, total - len(buf))
+            buf += self._x(MACRO_GET, len(buf) >> 8, len(buf) & 255, n)[4:4 + n]
+        return bytes(buf)
+
+    def macro_write(self, old, new):
+        """Write `new` over `old` (both whole-buffer images); only the 28-byte blocks that differ are sent.
+        The last byte must stay zero (QMK ignores macros when it is not)."""
+        if len(old) != len(new) or new[-1:] != b"\x00":
+            raise ViaError("Bad macro buffer image")
+        for off in range(0, len(new), 28):
+            blk = new[off:off + 28]
+            if blk != old[off:off + 28]:
+                self._x(MACRO_SET, off >> 8, off & 255, len(blk), *blk)
+
     def reset_keymap(self):
         """QMK id_dynamic_keymap_reset: restores the keymap compiled into the firmware."""
         self._x(KEYMAP_RESET)
@@ -179,6 +204,25 @@ class Via:
     def tool_set(self, sub, value):
         self.custom_set(CH_TOOL, TOOL_VALUE_ID, sub, value)
 
+    def socd_get(self):
+        """{'mode', 'enabled', 'pairs': [(key a, key b)] } or None when the firmware has no SOCD setting."""
+        try:
+            m = self.custom_get(CH_TOOL, SOCD_VALUE_ID, 0)
+            pairs = []
+            for i in range(1, SOCD["pairs"] + 1):
+                r = self.custom_get(CH_TOOL, SOCD_VALUE_ID, i)
+                pairs.append((r[4], r[5]))
+        except ViaError:
+            return None
+        return {"mode": m[4], "enabled": bool(m[5]), "pairs": pairs}
+
+    def socd_set(self, mode, enabled, pairs):
+        """Write the SOCD settings (not saved until tool_save)."""
+        pairs = list(pairs)[:SOCD["pairs"]] + [(0, 0)] * (SOCD["pairs"] - len(pairs))
+        for i, (a, b) in enumerate(pairs, 1):
+            self.custom_set(CH_TOOL, SOCD_VALUE_ID, i, a, b)
+        self.custom_set(CH_TOOL, SOCD_VALUE_ID, 0, mode, 1 if enabled else 0)
+
     def enter_dfu(self):
         """Ask the firmware to start its DFU bootloader. The keyboard then leaves USB, so a late or missing reply is normal."""
         try:
@@ -195,8 +239,16 @@ CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
     0x7E08: "USB mode", 0x7E09: "Bluetooth 1", 0x7E0A: "Bluetooth 2", 0x7E0B: "Bluetooth 3",
     0x7E0D: "2.4 GHz mode",
     0x7E10: "Screen up", 0x7E11: "Screen down", 0x7E12: "Screen enter", 0x7E13: "Screen back",
-    0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now",
+    0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now", 0x7E1A: "SOCD on/off",
 }
+EXTRAS = {  # QMK features switched on in keyboard.json: Caps Word, Repeat Key, mouse keys (values from quantum/keycodes.h)
+    0x7C73: "Caps Word", 0x7C79: "Repeat key", 0x7C7A: "Alt repeat key",
+    0x00CD: "Mouse up", 0x00CE: "Mouse down", 0x00CF: "Mouse left", 0x00D0: "Mouse right",
+    0x00D1: "Mouse btn 1", 0x00D2: "Mouse btn 2", 0x00D3: "Mouse btn 3", 0x00D4: "Mouse btn 4", 0x00D5: "Mouse btn 5",
+    0x00D9: "Wheel up", 0x00DA: "Wheel down", 0x00DB: "Wheel left", 0x00DC: "Wheel right",
+    0x00DD: "Mouse speed 0", 0x00DE: "Mouse speed 1", 0x00DF: "Mouse speed 2",
+}
+MACRO_BASE, MACRO_COUNT = 0x7700, 16  # QK_MACRO_0..15, filled in from the Macros page
 SPECIAL = {0x7C00: "Bootloader", 0x7C01: "Reboot"}  # shown, never offered in the picker
 LAYER_BASES = [(0x5200, "TO"), (0x5220, "MO"), (0x5240, "DF"), (0x5260, "TG"), (0x52C0, "TT")]
 
@@ -205,6 +257,8 @@ def _names():
     d = {}
     for n, v in list(K.BASIC.items()) + list(K.RGB.items()):
         d.setdefault(v, n.replace("KC_", ""))
+    d.update(EXTRAS)
+    d.update({MACRO_BASE + i: "Macro %d" % i for i in range(MACRO_COUNT)})
     d[0] = "None"
     d[1] = "Trans"
     d.update(CUSTOM)
@@ -234,8 +288,7 @@ def picker_entries():
 
 
 def categories():
-    """{category: [(label, code)]} for the palette. No bootloader/reboot, no mouse keys
-    (mousekey is disabled in the firmware's keyboard.json)."""
+    """{category: [(label, code)]} for the palette. No bootloader/reboot."""
     B = K.BASIC
 
     def grab(names, src=B):
@@ -260,6 +313,7 @@ def categories():
         "Layer": [("%s(%d)" % (n, i), base + i) for base, n in LAYER_BASES for i in range(4)],
         "RGB": grab(list(K.RGB), K.RGB),
         "OpenZoom": [(n, c) for c, n in sorted(CUSTOM.items())],
+        "Extras": [(n, c) for c, n in sorted(EXTRAS.items())],
     }
     return out
 
