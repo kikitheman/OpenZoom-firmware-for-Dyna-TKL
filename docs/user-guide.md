@@ -112,7 +112,7 @@ USB) and send the `trace` output.
 - **Keys:** Fn+RShift+Del (the original keyboard's per-key screen display) is permanently unmapped. The Win/Mac layout hold, bottom light keys, factory reset  are built but not tested on hardware (Fn+N and Fn+Win are tested).
 - **Layout options:** other than Split Space they are kept in the app only.
 - **USB ID:** the keyboard still uses the original USB ID (5542:C987). It will get its own before any public release.
-- **Clock after total power loss:** if the screen is unplugged and the battery disconnected, the clock restarts from the time saved up to 30 minutes before, so it is behind until the PC app syncs. No hardware keeps time without power.
+- **Clock after total power loss:** if the screen is unplugged and the battery disconnected, the clock restarts from the time saved up to 3 minutes before, so it is behind until the PC app syncs. No hardware keeps time without power.
 - **Settings reset:** settings saved by the web configurator or PC app may reset after a flash.
 - **Key held while plugging in the cable (2.4 GHz):** if a key is held on 2.4 GHz at the moment the USB cable goes in, the 2.4 GHz receiver (dongle) can keep that key down and repeat it until the cable is unplugged. The stock firmware does the same. Seven firmware workarounds were tried (release frames before and after the plug, plain frames, link drop, wait for key-up, report-format guard) and none cleared it, so it looks like module behaviour with USB power present. Workaround: let go of keys before plugging in the cable, or unplug and re-plug it.
 

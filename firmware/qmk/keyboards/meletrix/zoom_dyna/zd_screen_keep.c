@@ -23,7 +23,7 @@
 // The saved time lets the clock start from the last known time after all power was removed (screen unplugged and battery
 // disconnected). It is only the time of the last save: the outage itself cannot be counted, so the clock is behind until the
 // PC app (or phone) sends the real time.
-#define TIME_SAVE_EVERY_MS (30UL * 60UL * 1000UL)
+#define TIME_SAVE_EVERY_MS (3UL * 60UL * 1000UL)
 typedef struct {
     uint8_t magic;
     uint8_t weather[WEATHER_LEN];

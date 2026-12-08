@@ -14,7 +14,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - Three more idle timers in the PC app (Tool page): lights off (5 s steps, default 60 s), screen off (minutes, 0 = default: 3 on Bluetooth, 10 otherwise) and Bluetooth dim time (seconds, default 20). New EEPROM block (8 bytes) below the settings block; the VIA macro buffer now ends at 3751. **[built]**, not tested on hardware.
 - Settings backup and restore in the PC app: keymap, knob, layout options, lighting and Tool settings as one JSON file. Per-key colours and the screen are not included. **[built]**, covered by unit tests, not tested on hardware.
 - "Enter flash mode (DFU)" button in the PC app (asks first; firmware starts the bootloader 300 ms after the command) and a "How to flash" link. **[built]**, not tested on hardware.
-- The screen clock is saved to flash every 30 minutes and used as the starting time after all power is removed (screen unplugged and battery disconnected). It is the time of the last save, so it is behind by the outage until the PC app syncs. **[built]**, not tested on hardware.
+- The screen clock is saved to flash every 3 minutes and used as the starting time after all power is removed (screen unplugged and battery disconnected). It is the time of the last save, so it is behind by the outage until the PC app syncs. **[built]**, not tested on hardware.
 - GitHub Actions job that builds the firmware on every change (pinned QMK commit) and prints the SHA-256. The hash is reported, not enforced: compiler versions change the bytes. Issue templates (bug report asks for board revision, firmware version, connection mode).
 - Charger IC marking recorded in the hardware notes (`4056 NKG476000 2550`, TP4056-class assumed, not verified).
 
