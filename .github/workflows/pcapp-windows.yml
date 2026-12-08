@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release tag used in the file name (for example v0.1.0-beta.3)
+        description: Release tag used in the file name (for example v1.0.0-beta.3)
         required: true
   push:
     tags: ["v*"]

@@ -2,13 +2,13 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-**Unreleased (0.1.0-dev)**: experimental, no public release yet.
+Current release: **v1.0.0-beta.3** (pre-release). Earlier pre-releases: v0.1.0-beta.1 and v0.1.0-beta.2.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
-## 2026-12-08 (Unreleased, 0.1.0-dev)
+## v1.0.0-beta.3 (pre-release, 2026-12-08)
 
 ### Added
 - Deep sleep time is a setting: PC app, Keyboard tab, Tool page, "Deep sleep after N minutes" (1 to 240, default 10, saved in the keyboard). The screen goes off at the same time when that is shorter than the normal screen-off time. **[HW]** set and saved from the app (owner 2026-12-08); the 10-minute default is not separately tested.

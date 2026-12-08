@@ -1,9 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Assembles the Windows flasher package: build/release/OpenZoom-TKL-Dyna-<version>-windows-flasher.zip
-# Usage (Git Bash, after tools/build_release.sh):  bash tools/make_release_package.sh v0.1.0-beta.1
+# Usage (Git Bash, after tools/build_release.sh):  bash tools/make_release_package.sh v1.0.0-beta.3
 set -e
-VER="${1:?usage: make_release_package.sh <version tag, e.g. v0.1.0-beta.1>}"
+VER="${1:?usage: make_release_package.sh <version tag, e.g. v1.0.0-beta.3>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/release"
 BIN="$OUT/openzoom_tkl_dyna.bin"

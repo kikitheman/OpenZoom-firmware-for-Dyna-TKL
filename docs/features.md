@@ -1,7 +1,7 @@
 # OpenZoom features (Meletrix Zoom TKL Dyna)
 
 OpenZoom is open-source firmware for the Meletrix Zoom TKL Dyna, built on QMK. It is **experimental and unofficial**,
-not yet released (0.1.0-dev), and supports only this keyboard. Flashing can leave the keyboard unusable until you
+a pre-release (v1.0.0-beta.3), and supports only this keyboard. Flashing can leave the keyboard unusable until you
 recover it, so read [flashing.md](flashing.md) first.
 
 **Status labels**

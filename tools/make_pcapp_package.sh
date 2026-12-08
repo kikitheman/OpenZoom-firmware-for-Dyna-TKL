@@ -3,7 +3,7 @@
 # Builds the Windows PC app exe with PyInstaller and packs it with the licence texts:
 #   build/release/OpenZoom-App-<version>-windows.zip   (OpenZoom.exe, licenses/, LICENSE, DISCLAIMER, README, THIRD_PARTY)
 # Usage (Git Bash, Windows Python with PyInstaller, Pillow, bleak, psutil, tkinterdnd2 installed):
-#   bash tools/make_pcapp_package.sh v0.1.0-beta.2
+#   bash tools/make_pcapp_package.sh v1.0.0-beta.3
 # Code signing (CI): BUILD_ONLY=1 stops after PyInstaller and leaves build/release/unsigned/OpenZoom.exe for signing;
 # SIGNED_EXE=<path> skips PyInstaller and packs that (signed) exe instead. See docs/code-signing.md.
 # The sensor helper binaries must exist in pc-app/sensors_helper/bin (run pc-app/sensors_helper/build.sh first).
