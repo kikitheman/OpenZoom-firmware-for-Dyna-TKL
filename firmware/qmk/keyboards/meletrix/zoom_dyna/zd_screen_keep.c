@@ -24,6 +24,9 @@
 // disconnected). It is only the time of the last save: the outage itself cannot be counted, so the clock is behind until the
 // PC app (or phone) sends the real time.
 #define TIME_SAVE_EVERY_MS (3UL * 60UL * 1000UL)
+// The PC app's system monitor sends a frame every second or so, so the host is never quiet: after waiting this long past
+// the due time the save goes ahead anyway (one short flash write, still only while no key is being used).
+#define TIME_SAVE_FORCE_MS 60000UL
 typedef struct {
     uint8_t magic;
     uint8_t weather[WEATHER_LEN];
@@ -177,7 +180,7 @@ static void now_payload(uint8_t out[DATETIME_LEN]) {
 void zd_keep_task(void) {
     if (!loaded) load();
     if (time_ok && !weather_dirty && timer_elapsed32(time_saved_ms) >= TIME_SAVE_EVERY_MS) weather_dirty = true; // save the time too
-    if (weather_dirty && last_input_activity_elapsed() >= KEEP_SAVE_IDLE_MS && (!last_host_ms || timer_elapsed32(last_host_ms) >= KEEP_SAVE_HOST_QUIET_MS)) {
+    if (weather_dirty && last_input_activity_elapsed() >= KEEP_SAVE_IDLE_MS && (!last_host_ms || timer_elapsed32(last_host_ms) >= KEEP_SAVE_HOST_QUIET_MS || timer_elapsed32(time_saved_ms) >= TIME_SAVE_EVERY_MS + TIME_SAVE_FORCE_MS)) {
         weather_dirty = false;
         save_weather();
     }
