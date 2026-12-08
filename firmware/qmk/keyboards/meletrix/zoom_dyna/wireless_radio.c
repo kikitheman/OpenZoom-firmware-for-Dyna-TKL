@@ -15,6 +15,7 @@
 
 #include <hal.h>
 #include <stdio.h>
+#include "zd_strbuild.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -345,31 +346,43 @@ static bool step_queued(op_t op) {
 
 static void build_cmd(char *b, size_t n) {
     uint8_t ch = cmd.arg;
+    size_t  i  = 0;
+    b[0]       = 0;
     switch (cmd.op) {
         case OP_AT:
-        case OP_WAKE_AT: snprintf(b, n, "AT"); break;
-        case OP_VERSION: snprintf(b, n, "AT+VERSION?"); break;
-        case OP_NAME_BASE: snprintf(b, n, "AT+NAME=%s", RADIO_NAME_BASE); break;
-        case OP_AUTOIDLE: snprintf(b, n, "AT+AUTOIDLE=%s", (zw_usb_power() || zw_is_charging()) ? "DISABLE" : "ENABLE"); break;
-        case OP_IDLETIMES: snprintf(b, n, "AT+IDLETIMES=600"); break;
-        case OP_VIDPID: snprintf(b, n, "AT+VIDPID=5542C987"); break;
-        case OP_EVENT: snprintf(b, n, "AT+EVENT=00FF"); break;
-        case OP_MODULETYPE: snprintf(b, n, "AT+MODULETYPE=09"); break;
-        case OP_KEYBOARDQ: snprintf(b, n, "AT+KEYBOARD?"); break;
-        case OP_BATCHARGE: snprintf(b, n, "AT+BATCHARGE=%u", (zw_is_charging() ? 2u : 0u) + (zw_usb_power() ? 1u : 0u)); break;
-        case OP_BATSTATE: snprintf(b, n, "AT+BATSTATE?"); break;
-        case OP_KEYBOARD: snprintf(b, n, "AT+KEYBOARD=%u", (unsigned)ch); break;
+        case OP_WAKE_AT: zd_put(b, n, 0, "AT"); break;
+        case OP_VERSION: zd_put(b, n, 0, "AT+VERSION?"); break;
+        case OP_NAME_BASE:
+            i = zd_put(b, n, i, "AT+NAME=");
+            zd_put(b, n, i, RADIO_NAME_BASE);
+            break;
+        case OP_AUTOIDLE: zd_put(b, n, 0, (zw_usb_power() || zw_is_charging()) ? "AT+AUTOIDLE=DISABLE" : "AT+AUTOIDLE=ENABLE"); break;
+        case OP_IDLETIMES: zd_put(b, n, 0, "AT+IDLETIMES=600"); break;
+        case OP_VIDPID: zd_put(b, n, 0, "AT+VIDPID=5542C987"); break;
+        case OP_EVENT: zd_put(b, n, 0, "AT+EVENT=00FF"); break;
+        case OP_MODULETYPE: zd_put(b, n, 0, "AT+MODULETYPE=09"); break;
+        case OP_KEYBOARDQ: zd_put(b, n, 0, "AT+KEYBOARD?"); break;
+        case OP_BATCHARGE:
+            i = zd_put(b, n, i, "AT+BATCHARGE=");
+            zd_putu(b, n, i, (zw_is_charging() ? 2u : 0u) + (zw_usb_power() ? 1u : 0u));
+            break;
+        case OP_BATSTATE: zd_put(b, n, 0, "AT+BATSTATE?"); break;
+        case OP_KEYBOARD:
+            i = zd_put(b, n, i, "AT+KEYBOARD=");
+            zd_putu(b, n, i, (unsigned)ch);
+            break;
         case OP_NAME_CH:
             // Spec A.4: BT1..BT3 names; the 2.4 GHz channel uses the BT1 name.
-            snprintf(b, n, "AT+NAME=%s BT%u", RADIO_NAME_BASE, ch == ZW_CH_24G ? 1u : (unsigned)ch);
+            i = zd_put(b, n, i, "AT+NAME=" RADIO_NAME_BASE " BT");
+            zd_putu(b, n, i, ch == ZW_CH_24G ? 1u : (unsigned)ch);
             break;
-        case OP_CONN: snprintf(b, n, "AT+CONN=3"); break;
-        case OP_DISCOVER: snprintf(b, n, "AT+DISCOVER=2"); break;
-        case OP_CONNQ: snprintf(b, n, "AT+CONN?"); break;
-        case OP_LEDPAGE: snprintf(b, n, "AT+LEDPAGE?"); break;
-        case OP_DISCONN: snprintf(b, n, "AT+DISCONN"); break;
-        case OP_DEEPSLEEP: snprintf(b, n, "AT+DEEPSLEEP"); break;
-        default: b[0] = 0; break;
+        case OP_CONN: zd_put(b, n, 0, "AT+CONN=3"); break;
+        case OP_DISCOVER: zd_put(b, n, 0, "AT+DISCOVER=2"); break;
+        case OP_CONNQ: zd_put(b, n, 0, "AT+CONN?"); break;
+        case OP_LEDPAGE: zd_put(b, n, 0, "AT+LEDPAGE?"); break;
+        case OP_DISCONN: zd_put(b, n, 0, "AT+DISCONN"); break;
+        case OP_DEEPSLEEP: zd_put(b, n, 0, "AT+DEEPSLEEP"); break;
+        default: break;
     }
 }
 
