@@ -18,7 +18,7 @@ New typing tools in the firmware and the PC app. Flash the new firmware and use 
 - **[HW]** Firmware and PC app: **Advanced keys** tab on the Keyboard page: 8 **tap dances** (tap, hold, double tap, tap then hold), 8 **combos** (two keys together) and 8 **key overrides** (for example Shift+Backspace = Delete). Stored in the keyboard and run by QMK's own engines. Key codes Tap dance 0 to 7 are in the Keymap list (Extras). See [docs/advanced-keys.md](docs/advanced-keys.md).
 - **[HW]** PC app: **Macros** tab on the Keyboard page: 16 macros of typed text, key taps, holds and waits, and the Macro 0 to 15 key codes. See [docs/macros.md](docs/macros.md).
 - **[built]** PC app: setting **Save changes to the keyboard automatically** (Settings > Defaults, off by default) for Advanced keys, Macros and SOCD. Tested in the app with a fake keyboard only.
-- Docs: new pages for SOCD, Caps Word and Repeat, Advanced keys and Macros; feature table in [docs/features.md](docs/features.md).
+- Docs: new pages for SOCD, Caps Word and Repeat, Advanced keys and Macros; feature table in [docs/features.md](docs/features.md); a printable key manual, [docs/OpenZoom_TKL_Dyna_Key_Manual.pdf](docs/OpenZoom_TKL_Dyna_Key_Manual.pdf), also attached to this release.
 
 ### Changed
 - The firmware is about 7 KB larger than rc.3 (about 76 KB of 256 KB flash).

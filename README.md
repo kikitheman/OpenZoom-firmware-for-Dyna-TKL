@@ -45,12 +45,13 @@ screen and radio modules keep their own proprietary firmware; the screen cannot 
 2. **Back up your flash, then flash** with `dfu-util` at `0x08000000` after entering DFU (`2E3C:DF11`):
    [docs/flashing.md](docs/flashing.md).
 3. **Recovery:** the ROM bootloader cannot be overwritten; restore your own backup. Never publish the original firmware.
-4. **Keys:** [docs/keybindings.md](docs/keybindings.md). Fn+Z/X/C = Bluetooth 1 to 3, Fn+V = 2.4 GHz, Fn+Space = USB.
+4. **Keys:** [printable key manual (PDF)](docs/OpenZoom_TKL_Dyna_Key_Manual.pdf), also attached to the release, and
+   [docs/keybindings.md](docs/keybindings.md). Fn+Z/X/C = Bluetooth 1 to 3, Fn+V = 2.4 GHz, Fn+Space = USB.
 5. **PC app** (screen image and GIF upload over Bluetooth, keymap and lighting over VIA, weather, system monitor, tray icon and
    sensor helper): [pc-app/README.md](pc-app/README.md).
 
 ## Documentation
-[User guide](docs/user-guide.md) · [Features](docs/features.md) · [Key bindings](docs/keybindings.md) ·
+[User guide](docs/user-guide.md) · [Key manual (PDF)](docs/OpenZoom_TKL_Dyna_Key_Manual.pdf) · [Features](docs/features.md) · [Key bindings](docs/keybindings.md) ·
 [Architecture](docs/architecture.md) · [Hardware](docs/hardware.md) · [Compatibility](docs/hardware-compatibility.md) ·
 [Screen](docs/lcd.md) · [Wireless](docs/wireless.md) · [Protocols](docs/protocol-specs.md) · [Flashing](docs/flashing.md) ·
 [Development](docs/development.md) · [Battery](docs/battery-optimizations.md) · [Bluetooth battery](docs/bluetooth-battery.md) ·
