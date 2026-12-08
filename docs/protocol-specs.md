@@ -254,3 +254,7 @@ Upload goes over the screen module's own Bluetooth LE radio instead. That protoc
 `1f40eaf8-aab4-14a3-f1ba-f61f35cddbaa`, write `1f400001`, notify `1f400002`, GIF data `1f400003`; outer packet
 `88 00 00 | length | XOR | payload`) never passes through the keyboard MCU and is implemented in `tools/zoom_ble_upload.py`
 and the PC app. See [lcd.md](lcd.md).
+
+## Screen module over Bluetooth: date and time (observed 2026-12-08)
+
+Seen on the wire between the phone app and the screen module's own BLE link (command characteristic `1f400001-...`), then confirmed by sending it from the PC (owner: screen showed the new time). Frame: `88 00 00 | length (4 bytes, big endian) | xor of payload | payload`, payload = `04 01 <year hi> <year lo> <month> <day> <hour> <minute> <second>` (local time). Reply on the notify characteristic: `88 00 00 00 00 00 05 01 07 02 01 04 01`. `tools/zoom_ble_upload.py sync-time` sends it. No weather command was seen: the phone app did not show or send weather in that capture, so weather has no known Bluetooth path (USB only). STOCK (observed), VERIFIED on hardware.

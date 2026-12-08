@@ -9,6 +9,7 @@ Usage:
   python tools/zoom_ble_upload.py scan
   python tools/zoom_ble_upload.py info                      # read-only status query
   python tools/zoom_ble_upload.py upload pic.gif [--speed 5] [--dry-run] [--address XX:..]
+  python tools/zoom_ble_upload.py sync-time                 # set the screen clock to this PC's time
   python tools/zoom_ble_upload.py gui                       # small window (pick file, upload)
 
 Needs: pip install bleak pillow
@@ -281,11 +282,30 @@ def gui():
     root.mainloop()
 
 
+
+def time_packet(t):
+    """Date/time frame as sent by the phone app (seen on the wire, 2026-12-08): 04 01 <year BE> <month> <day> <hour> <minute> <second>."""
+    return full_packet(bytes([4, 1]) + t.year.to_bytes(2, "big") + bytes([t.month, t.day, t.hour, t.minute, t.second]))
+
+
+async def do_sync_time(address):
+    import datetime
+    from bleak import BleakClient
+    addr = await find_device(address)
+    async with BleakClient(addr, timeout=20) as c:
+        link = Link(c)
+        await link.start()
+        r = await link.cmd(time_packet(datetime.datetime.now()), lambda r: True, timeout=4)
+        print("time sent, reply:", None if r is None else r.hex())
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("scan")
     sub.add_parser("gui")
+    t = sub.add_parser("sync-time")
+    t.add_argument("--address")
     i = sub.add_parser("info")
     i.add_argument("--address")
     u = sub.add_parser("upload")
@@ -298,6 +318,8 @@ def main():
         print(asyncio.run(find_device(None)))
     elif a.cmd == "info":
         asyncio.run(do_info(a.address))
+    elif a.cmd == "sync-time":
+        asyncio.run(do_sync_time(a.address))
     elif a.cmd == "gui":
         gui()
     else:
