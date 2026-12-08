@@ -308,8 +308,8 @@ void housekeeping_task_kb(void) {
     }
 #ifdef DFU_FALLBACK_MS
     dfu_fallback_task();
-    zd_tune_task();
 #endif
+    zd_tune_task(); // Enter DFU from the PC app
     housekeeping_task_user();
 
 #if ZD_IDLE_YIELD
