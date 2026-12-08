@@ -2,13 +2,15 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-Current release: **v1.0.0-rc.1** (release candidate). Earlier pre-releases: v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
+Current release: **v1.0.0-rc.2** (release candidate). Earlier: v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
-## Unreleased (next release)
+## v1.0.0-rc.2 (release candidate, 2026-12-08)
+
+The firmware source is unchanged since rc.1 (the release is now built by GitHub Actions, so the image is a different build of the same code). The PC app has new features.
 
 ### Added
 - **[HW]** PC app: **Update firmware** button (Settings > Keyboard). Finds the newest GitHub release (pre-releases included), downloads its flasher zip, checks the SHA-256 of the zip and of the image, asks twice, enters flash mode and flashes with the bundled dfu-util. Windows only. Flashing the rc.1 release from the app worked on the owner's keyboard.
