@@ -74,3 +74,45 @@ def test_via_macro_and_extra_keycodes():
     names = dict((c, n) for cat in V.categories().values() for n, c in cat)
     assert names[0x7C73] == "Caps Word" and names[0x7E1A] == "SOCD on/off"
     assert V.keycode_name(0x7C79) == "Repeat key"
+
+
+def test_macros_panel_load_edit_save(monkeypatch, tmp_path):
+    tk = pytest.importorskip("tkinter")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    try:
+        from openzoom_app import theme
+        from openzoom_app.macros_tab import MacrosPanel
+        theme.apply(root, "dark")
+        fake = FakeKbd(300)
+        fake.buf[:7] = b"hi\x00\x01\x01\x28\x00"[:7]
+
+        class Kbd:
+            via = V.Via(fake)
+            listeners = []
+            status = []
+
+            def set_status(self, s, d=""):
+                self.status.append((s, d))
+        k = Kbd()
+        p = MacrosPanel(root, k)
+        root.update()
+        assert p.scripts[0] == "type hi" and p.scripts[1] == "tap ENT"   # loaded from the keyboard
+        p.txt.insert("end", "\nwait 50\ntap A")
+        p.lb.selection_clear(0, "end")
+        p.lb.selection_set(2)
+        p._select()
+        p.txt.insert("1.0", "type bye")
+        p.save()
+        assert k.status[-1] == ("Done", "Macros saved")
+        assert M.unpack(bytes(fake.buf), 16)[:3] == ["type hi\nwait 50\ntap A", "tap ENT", "type bye"]
+        shown = []
+        monkeypatch.setattr("openzoom_app.macros_tab.messagebox.showerror", lambda *a, **k: shown.append(a))
+        p.txt.insert("1.0", "bogus")
+        p.save()  # a bad line is reported, nothing is written
+        assert shown and "Line" in shown[0][1] and bytes(fake.buf)[-1] == 0
+    finally:
+        root.destroy()

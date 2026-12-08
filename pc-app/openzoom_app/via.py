@@ -30,6 +30,7 @@ DEEP_SLEEP = {"default": 10, "max": 240}  # minutes (a dict: the test that bans 
 TOOL_LIGHTS, TOOL_SCREEN, TOOL_DIM = 6, 7, 8  # OpenZoom additions, stored in 5 s steps (lights), minutes (screen), seconds (BT dim)
 TIMERS = {"lights_default_s": 60, "lights_max_s": 1275, "lights_step_s": 5, "screen_max_min": 240, "dim_default_s": 20, "dim_max_s": 255}  # screen 0 = firmware default (3 min on Bluetooth, 10 min otherwise)
 SOCD_VALUE_ID = 5  # zd_tune.c SOCD_VALUE_ID: sub 0 = [mode, enabled], sub 1..4 = pair [key a, key b]
+EXTRAS_VALUE_ID = 6  # zd_tune.c EXTRAS_VALUE_ID: sub = (table << 4) | index, then the entry bytes (zd_extras.h)
 SOCD = {"pairs": 4, "modes": [(0, "Off"), (1, "Last key wins"), (2, "Neutral (both = nothing)"), (3, "First key wins")]}
 TOOL_DFU, DFU_MAGIC = 9, 0xD5  # OpenZoom: starts the flash-mode (DFU) bootloader after ~300 ms; the keyboard disappears from USB
 RGB_BRIGHTNESS, RGB_EFFECT, RGB_SPEED, RGB_COLOR = 1, 2, 3, 4
@@ -223,6 +224,19 @@ class Via:
             self.custom_set(CH_TOOL, SOCD_VALUE_ID, i, a, b)
         self.custom_set(CH_TOOL, SOCD_VALUE_ID, 0, mode, 1 if enabled else 0)
 
+    def extras_get(self, table, index):
+        """The entry bytes of one tap dance / combo / leader / key override slot, or None when the firmware lacks them."""
+        from . import extras as X
+        try:
+            r = self.custom_get(CH_TOOL, EXTRAS_VALUE_ID, (table << 4) | index)
+        except ViaError:
+            return None
+        return bytes(r[4:4 + X.SIZES[table]])
+
+    def extras_set(self, table, index, data):
+        """Write one slot (not saved until tool_save)."""
+        self.custom_set(CH_TOOL, EXTRAS_VALUE_ID, (table << 4) | index, *data)
+
     def enter_dfu(self):
         """Ask the firmware to start its DFU bootloader. The keyboard then leaves USB, so a late or missing reply is normal."""
         try:
@@ -242,12 +256,13 @@ CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
     0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now", 0x7E1A: "SOCD on/off",
 }
 EXTRAS = {  # QMK features switched on in keyboard.json: Caps Word, Repeat Key, mouse keys (values from quantum/keycodes.h)
-    0x7C73: "Caps Word", 0x7C79: "Repeat key", 0x7C7A: "Alt repeat key",
+    0x7C58: "Leader key", 0x7C73: "Caps Word", 0x7C79: "Repeat key", 0x7C7A: "Alt repeat key",
     0x00CD: "Mouse up", 0x00CE: "Mouse down", 0x00CF: "Mouse left", 0x00D0: "Mouse right",
     0x00D1: "Mouse btn 1", 0x00D2: "Mouse btn 2", 0x00D3: "Mouse btn 3", 0x00D4: "Mouse btn 4", 0x00D5: "Mouse btn 5",
     0x00D9: "Wheel up", 0x00DA: "Wheel down", 0x00DB: "Wheel left", 0x00DC: "Wheel right",
     0x00DD: "Mouse speed 0", 0x00DE: "Mouse speed 1", 0x00DF: "Mouse speed 2",
 }
+EXTRAS.update({0x5700 + i: "Tap dance %d" % i for i in range(8)})
 MACRO_BASE, MACRO_COUNT = 0x7700, 16  # QK_MACRO_0..15, filled in from the Macros page
 SPECIAL = {0x7C00: "Bootloader", 0x7C01: "Reboot"}  # shown, never offered in the picker
 LAYER_BASES = [(0x5200, "TO"), (0x5220, "MO"), (0x5240, "DF"), (0x5260, "TG"), (0x52C0, "TT")]
@@ -314,6 +329,7 @@ def categories():
         "RGB": grab(list(K.RGB), K.RGB),
         "OpenZoom": [(n, c) for c, n in sorted(CUSTOM.items())],
         "Extras": [(n, c) for c, n in sorted(EXTRAS.items())],
+        "Macros": [("Macro %d" % i, MACRO_BASE + i) for i in range(MACRO_COUNT)],
     }
     return out
 
@@ -329,4 +345,4 @@ def parse_custom_keycode(text):
 
 def is_risky_keycode(code):
     """QMK system codes (0x7C00-0x7C5F: bootloader, reboot, clear EEPROM, debug, ...) that the picker never offers."""
-    return 0x7C00 <= code <= 0x7C5F
+    return 0x7C00 <= code <= 0x7C5F and code != 0x7C58  # 0x7C58 is the Leader key

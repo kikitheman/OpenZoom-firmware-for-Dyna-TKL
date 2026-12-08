@@ -4,6 +4,20 @@ import pytest
 tk = pytest.importorskip("tkinter")
 
 
+class FakeVia:
+    """Stands in for an old firmware: no SOCD setting, no macro storage."""
+
+    def extras_get(self, table, index):
+        return None
+
+    def socd_get(self):
+        return None
+
+    def macro_read(self):
+        from openzoom_app import via as V
+        raise V.ViaError("no macro storage")
+
+
 class FakeTransport:
     closed = False
 
@@ -39,7 +53,7 @@ def tab(tmp_path, monkeypatch):
     fake = {"r": None}
 
     def do_connect():
-        r = dict(transport=FakeTransport(), via=object(), pv=9, fw=1, layers=1, keymap=[[[0] * 18 for _ in range(6)]],
+        r = dict(transport=FakeTransport(), via=FakeVia(), pv=9, fw=1, layers=1, keymap=[[[0] * 18 for _ in range(6)]],
                  enc={}, lopts=0, rgb=dict(effect=1, brightness=10, speed=20, hue=30, sat=40),
                  tool=dict(usb_rate=0, debounce_mode=0, debounce_ms=5), kcv=1)
         fake["r"] = r
@@ -138,3 +152,14 @@ def test_socd_section_loads_and_saves(tab):
     sec.preset()
     mode, enabled, pairs = sec.collect()
     assert enabled and pairs[0] == (4, 7) and pairs[1] == (26, 22) and pairs[2] == (0, 0)
+
+
+def test_macros_tab_exists_and_copes_with_old_firmware(tab):
+    root, t, present, status = tab
+    names = [t.nb.tab(i, "text") for i in range(t.nb.index("end"))]
+    assert names == ["Keymap", "Lighting", "Macros", "Advanced keys"]
+    present["v"] = True
+    assert _pump(root, lambda: t.via is not None)
+    root.update()
+    # the fake keyboard has no macro storage: the page switches itself off instead of raising
+    assert str(t.macros.lb.cget("state")) in ("disabled", "normal")

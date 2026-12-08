@@ -47,3 +47,8 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
     [2] = {ENCODER_CCW_CW(_______, _______)},
 };
 #endif
+
+// QMK's introspection needs these symbols; the real tables are filled at run time by zd_extras.c.
+combo_t key_combos[] = {};
+tap_dance_action_t tap_dance_actions[] = {};
+const key_override_t *key_overrides[] = {};

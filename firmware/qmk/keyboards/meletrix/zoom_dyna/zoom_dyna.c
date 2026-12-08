@@ -10,6 +10,7 @@
 #include "zd_tune.h"
 #include "zd_keys.h"
 #include "zd_socd.h"
+#include "zd_extras.h"
 #include "ws2812.h"
 #include <hal.h>
 #include "usb_main.h"
@@ -167,6 +168,7 @@ void keyboard_pre_init_kb(void) {
     zd_trace_boot();
     zd_tune_load();
     zd_socd_load();
+    zd_extras_load();
     gpio_set_pin_output(LED_POWER_PIN);
     gpio_write_pin_low(LED_POWER_PIN);
     keyboard_pre_init_user();

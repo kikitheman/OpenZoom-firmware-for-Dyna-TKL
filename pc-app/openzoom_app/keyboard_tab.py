@@ -62,6 +62,12 @@ class KeyboardTab(ttk.Frame):
         self._build_keymap()
         self._build_rgb()
         self.listeners = []  # fn(connected: bool): other pages that share this connection (Settings > Keyboard)
+        from .macros_tab import MacrosPanel
+        self.macros = MacrosPanel(self.nb, self)
+        self.nb.add(self.macros, text="Macros")
+        from .extras_tab import ExtrasPanel
+        self.extras = ExtrasPanel(self.nb, self)
+        self.nb.add(self.extras, text="Advanced keys")
         self._enable(False)
         self.state.config(text="Not connected")
         self.watcher = Watcher(self._probe)

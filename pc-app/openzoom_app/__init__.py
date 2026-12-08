@@ -1,2 +1,2 @@
 """OpenZoom PC app: screen image/GIF uploader for the Zoom TKL Dyna (BLE)."""
-__version__ = "1.0.0-rc.4"
+__version__ = "1.0.0-rc.5"
