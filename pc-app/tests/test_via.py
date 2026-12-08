@@ -11,7 +11,7 @@ class FakeKbd:
         self.layers = layers
         self.km = bytearray(layers * V.ROWS * V.COLS * 2)
         self.rgb = {1: [128], 2: [1], 3: [100], 4: [10, 255]}
-        self.tool = {0: 1, 1: 5, 2: 2, 5: 0}
+        self.tool = {0: 1, 1: 5, 2: 2, 5: 0, 6: 0, 7: 0, 8: 0}
         self.saved = []
         self.lopts = 0
         self.enc = {(0, 0, 0): 0x81, (0, 0, 1): 0x80}
@@ -102,7 +102,13 @@ def test_rgb():
 def test_tool():
     k = FakeKbd()
     v = V.Via(k)
-    assert v.tool_get() == {"usb_rate": 1, "debounce_ms": 5, "debounce_mode": 2, "deep_sleep_min": 10}
+    assert v.tool_get() == {"usb_rate": 1, "debounce_ms": 5, "debounce_mode": 2, "deep_sleep_min": 10,
+                              "lights_s": 60, "screen_min": 0, "dim_s": 20}
+    v.tool_set(V.TOOL_LIGHTS, 12)  # 12 x 5 s
+    v.tool_set(V.TOOL_SCREEN, 7)
+    v.tool_set(V.TOOL_DIM, 45)
+    t = v.tool_get()
+    assert (t["lights_s"], t["screen_min"], t["dim_s"]) == (60, 7, 45)
     v.tool_set(V.TOOL_DEEP_SLEEP, 30)
     assert v.tool_get()["deep_sleep_min"] == 30
     v.tool_set(V.TOOL_USB_RATE, 4)
@@ -170,3 +176,9 @@ def test_stray_screen_report_is_skipped():
     v = V.Via(T())
     v.set_keycode(0, 1, 13, 0x7E00)
     assert v.t.n == 2
+
+
+def test_enter_dfu_sends_one_command():
+    k = FakeKbd()
+    V.Via(k).enter_dfu()
+    assert k.sent[-1][:5] == bytes([7, 0, 4, 9, 0xD5])

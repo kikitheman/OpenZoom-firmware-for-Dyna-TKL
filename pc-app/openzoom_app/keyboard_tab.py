@@ -583,9 +583,39 @@ class KeyboardTab(ttk.Frame):
         ttk.Label(row, text="minutes idle on battery (default 10). The screen goes off then too if that is sooner.",
                   foreground="gray").pack(side="left", padx=8)
         ws.append(self.t_deep_sp)
+        self.t_lights, self.t_screen, self.t_dim = tk.IntVar(value=V.TIMERS["lights_default_s"]), tk.IntVar(value=0), tk.IntVar(value=V.TIMERS["dim_default_s"])
+        self.t_timer_sps = []
+        for label, var, lo, hi, step, note in (
+                ("Lights off after", self.t_lights, V.TIMERS["lights_step_s"], V.TIMERS["lights_max_s"], V.TIMERS["lights_step_s"],
+                 "seconds idle on battery (default 60, steps of 5)."),
+                ("Screen off after", self.t_screen, 0, V.TIMERS["screen_max_min"], 1,
+                 "minutes idle on battery. 0 = default (3 on Bluetooth, 10 otherwise)."),
+                ("Bluetooth dim after", self.t_dim, 1, V.TIMERS["dim_max_s"], 1,
+                 "seconds idle on Bluetooth before the lights dim (default 20).")):
+            row = ttk.Frame(f)
+            row.pack(fill="x", pady=4)
+            ttk.Label(row, text=label, width=18).pack(side="left")
+            w = ttk.Spinbox(row, from_=lo, to=hi, increment=step, textvariable=var, width=6)
+            w.pack(side="left")
+            ttk.Label(row, text=note, foreground="gray").pack(side="left", padx=8)
+            self.t_timer_sps.append(w)
+            ws.append(w)
         ap = ttk.Button(f, text="Apply and save", style="Accent.TButton", command=self.tool_apply)
         ap.pack(anchor="w", pady=10)
-        self._writers += ws + [ap]
+        ttk.Separator(f).pack(fill="x", pady=8)
+        ttk.Label(f, text="Backup and update", font=theme.font(11, True)).pack(anchor="w")
+        ttk.Label(f, text="A backup holds the keymap, knob, layout options, lighting and the Tool settings above (not per-key colours or the screen). "
+                          "Restoring writes them to the keyboard.", foreground="gray", wraplength=700).pack(anchor="w", pady=(0, 6))
+        br = ttk.Frame(f)
+        br.pack(anchor="w")
+        b1 = ttk.Button(br, text="Save settings to file...", command=self.backup_export)
+        b2 = ttk.Button(br, text="Restore settings from file...", command=self.backup_import)
+        b3 = ttk.Button(br, text="Enter flash mode (DFU)...", command=self.enter_dfu)
+        b4 = ttk.Button(br, text="How to flash...", command=self.flash_help)
+        for b in (b1, b2, b3):
+            b.pack(side="left", padx=(0, 8))
+        b4.pack(side="left")
+        self._writers += ws + [ap, b1, b2, b3]
 
     def _load_tool(self):
         t = self.tool
@@ -596,6 +626,13 @@ class KeyboardTab(ttk.Frame):
             self.t_deep.set(t["deep_sleep_min"])
         self.deep_ok = bool(t.get("deep_sleep_min"))
         self.t_deep_sp.config(state="normal" if self.deep_ok else "disabled")
+        self.timers_ok = t.get("lights_s") is not None
+        if self.timers_ok:
+            self.t_lights.set(t["lights_s"])
+            self.t_screen.set(t["screen_min"])
+            self.t_dim.set(t["dim_s"])
+        for w in self.t_timer_sps:
+            w.config(state="normal" if self.timers_ok else "disabled")
 
     def tool_apply(self):
         try:
@@ -603,6 +640,9 @@ class KeyboardTab(ttk.Frame):
             mode = {n: i for i, n in V.DEBOUNCE_MODES}[self.t_mode.get()]
             ms = max(0, min(255, int(self.t_ms.get())))
             deep = max(1, min(V.DEEP_SLEEP["max"], int(self.t_deep.get())))
+            lights = max(1, min(255, round(int(self.t_lights.get()) / V.TIMERS["lights_step_s"])))
+            screen = max(0, min(V.TIMERS["screen_max_min"], int(self.t_screen.get())))
+            dim = max(1, min(V.TIMERS["dim_max_s"], int(self.t_dim.get())))
         except (KeyError, ValueError, tk.TclError):
             messagebox.showerror("Tool", "Choose valid values first.")
             return
@@ -612,7 +652,63 @@ class KeyboardTab(ttk.Frame):
             self.via.tool_set(V.TOOL_DEBOUNCE_MS, ms)
             if getattr(self, "deep_ok", False):  # older firmware has no such setting
                 self.via.tool_set(V.TOOL_DEEP_SLEEP, deep)
+            if getattr(self, "timers_ok", False):
+                self.via.tool_set(V.TOOL_LIGHTS, lights)
+                self.via.tool_set(V.TOOL_SCREEN, screen)
+                self.via.tool_set(V.TOOL_DIM, dim)
             self.via.tool_save()
             return True
         if self._do(go, "Saving the Tool settings"):
             self.set_status("Done", "Tool settings saved")
+
+    # ---------------------------------------------------------------- backup, restore, DFU
+    def backup_export(self):
+        from tkinter import filedialog
+        from . import backup
+        path = filedialog.asksaveasfilename(title="Save settings", defaultextension=".json", initialfile="openzoom-settings.json",
+                                            filetypes=[("OpenZoom settings", "*.json")])
+        if not path:
+            return
+        b = self._do(lambda: backup.make_backup(self.via, self.layers, self.lopts, self.enc), "Reading the settings")
+        if b is None:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(backup.dumps(b))
+        except OSError as e:
+            messagebox.showerror("Save settings", str(e))
+            return
+        self.set_status("Done", "Settings saved to %s" % path)
+
+    def backup_import(self):
+        from tkinter import filedialog
+        from . import backup
+        path = filedialog.askopenfilename(title="Restore settings", filetypes=[("OpenZoom settings", "*.json")])
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as fh:
+                b = backup.loads(fh.read(), V.ROWS, V.COLS)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Restore settings", str(e))
+            return
+        if not messagebox.askyesno("Restore settings", "Replace the keymap, lighting and Tool settings on the keyboard with the ones in this file?"):
+            return
+        n = self._do(lambda: backup.apply_backup(self.via, b, self.keymap, self.layers), "Restoring the settings")
+        if n is None:
+            return
+        self.connect()  # read everything back
+        self.set_status("Done", "Settings restored (%d keys changed)" % n)
+
+    def enter_dfu(self):
+        if not messagebox.askyesno("Enter flash mode", "The keyboard will stop working as a keyboard and show up as a flash device (2E3C:DF11) "
+                                   "until you flash it or unplug the cable and plug it in again.\n\nContinue?"):
+            return
+        self._do(lambda: (self.via.enter_dfu(), True)[1], "Entering flash mode")
+        self.state.config(text="Flash mode requested")
+        self.info.config(text="If the keyboard does not show as 2E3C:DF11, unplug and re-plug the cable.")
+        self.set_status("Idle", "Flash mode requested")
+
+    def flash_help(self):
+        import webbrowser
+        webbrowser.open("https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/flashing.md")

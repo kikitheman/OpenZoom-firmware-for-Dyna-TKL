@@ -487,6 +487,8 @@ static uint32_t deep_ms(void) {
 // screen is off).
 static uint32_t screen_off_ms(uint32_t normal) {
     uint32_t d = deep_ms();
+    uint32_t u = zd_tune_screen_ms(); // PC app setting overrides the normal time
+    if (u) normal = u;
     return (d && d < normal) ? d : normal;
 }
 
@@ -506,7 +508,7 @@ bool zw_battery_idle(void) {
 bool zw_battery_lights_idle(void) {
     if (zw_battery_idle()) return true;
 #if ZW_LIGHTS_MS > 0
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > ZW_LIGHTS_MS;
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > zd_tune_lights_ms();
 #else
     return false;
 #endif

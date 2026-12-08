@@ -1,0 +1,53 @@
+name: Bug report
+description: Something does not work on your Zoom TKL Dyna
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only the Meletrix Zoom TKL Dyna is supported. Do not attach the original firmware, dumps or vendor code.
+  - type: input
+    id: board
+    attributes:
+      label: Board revision
+      description: Silkscreen text on the PCB (supported board is `WQ301A1UBTG2 V2.0 1725 KB87`).
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Release tag (for example v1.0.0-beta.3) or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Connection mode when it happened
+      options: [USB cable, Bluetooth, 2.4 GHz receiver, Not sure]
+    validations:
+      required: true
+  - type: dropdown
+    id: power
+    attributes:
+      label: Power
+      options: [Cable plugged in, Battery only]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: What you expected instead, and whether it happens every time.
+    validations:
+      required: true
+  - type: textarea
+    id: trace
+    attributes:
+      label: Diagnostic output
+      description: With the keyboard connected, output of `python tools/winhid.py trace`, `screen` and `flog`.
+      render: text
+  - type: input
+    id: app
+    attributes:
+      label: PC app version (if relevant)

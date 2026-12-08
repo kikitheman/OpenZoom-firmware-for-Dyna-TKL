@@ -142,4 +142,6 @@ extern unsigned char zd_shifts_held(void);
 #define ZD_PERKEY_EEPROM_ADDR 3776 // = 4096 - 16 - 304
 // 16 bytes below that: bottom light and sleep-time settings (zd_keys.c); the VIA macro buffer now ends at 3759.
 #define ZD_SETTINGS_EEPROM_ADDR 3760 // = 3776 - 16
-#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3759 // literal: QMK data parser cannot evaluate expressions
+// 8 bytes below that: idle timers set from the PC app (zd_tune.c); the VIA macro buffer now ends at 3751.
+#define ZD_TIMERS_EEPROM_ADDR 3752 // = 3760 - 8
+#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3751 // literal: QMK data parser cannot evaluate expressions

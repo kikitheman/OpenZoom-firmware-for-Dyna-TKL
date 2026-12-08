@@ -17,6 +17,7 @@ keyboard is supported. Licence: GPL-3.0-or-later.
 | RGB lighting, Caps Lock LED | Works (basic use) |
 | Battery: lights off after 1 minute, deep sleep after 10 minutes | Works with 1-minute test timers; the 10-minute release timers still need a test |
 | Deep sleep time set in the PC app, and the screen clock catching up after deep sleep | Works (owner 2026-12-08); long-sleep accuracy not measured |
+| More timers (lights off, screen off, Bluetooth dim), settings backup and restore, Enter DFU button in the PC app | Built, not yet tested on hardware |
 | Cable plug and unplug switches USB and wireless | Works |
 | PC app: GIF upload, keyboard keymap, lighting, weather, system monitor | GIF, weather and key rebinding work; the rest is not yet recorded as tested |
 
@@ -76,6 +77,7 @@ The PC app (`pc-app/`) runs on Windows (Linux: untested) and does not replace th
 - **Layout:** the sidebar has Screen, Keyboard, Weather and Settings. Closing the window hides the app in the tray (Windows); right-click the tray icon for Quit.
 - **Upload:** pick an image or GIF, choose Fill, Fit or Stretch, check the preview, then Upload to keyboard. Uploads go over Bluetooth to the screen. Close the phone app first.
 - **Keyboard:** edit keys (click a key, then a code), lighting, and the Tool page (USB polling rate and debounce). Needs the USB cable.
+- **Tool page:** USB rate, debounce, deep sleep, lights-off, screen-off and Bluetooth dim times; **Save settings to file / Restore settings from file** (keymap, knob, layout options, lighting, Tool settings); **Enter flash mode (DFU)** (asks first; the keyboard then shows as `2E3C:DF11`).
 - **Lighting:** effect, brightness, speed, saturation and a colour wheel. Save keeps the setting.
 - **Weather:** look up a city and send the weather (and the PC time) to the screen over USB. Optional System monitor (Settings): CPU/GPU temperature, fan and network speed on the screen's system info page; CPU temperature and fans need the one-time sensor helper install (administrator prompt).
 - **Settings:** window and theme, auto-connect (connects when the cable is plugged in), default GIF speed, weather and screen-clock timers, system monitor, tray and Start with Windows.
@@ -110,6 +112,7 @@ USB) and send the `trace` output.
 - **Keys:** Fn+RShift+Del (the original keyboard's per-key screen display) is permanently unmapped. The Win/Mac layout hold, bottom light keys, factory reset  are built but not tested on hardware (Fn+N and Fn+Win are tested).
 - **Layout options:** other than Split Space they are kept in the app only.
 - **USB ID:** the keyboard still uses the original USB ID (5542:C987). It will get its own before any public release.
+- **Clock after total power loss:** if the screen is unplugged and the battery disconnected, the clock restarts from the time saved up to 30 minutes before, so it is behind until the PC app syncs. No hardware keeps time without power.
 - **Settings reset:** settings saved by the web configurator or PC app may reset after a flash.
 - **Key held while plugging in the cable (2.4 GHz):** if a key is held on 2.4 GHz at the moment the USB cable goes in, the 2.4 GHz receiver (dongle) can keep that key down and repeat it until the cable is unplugged. The stock firmware does the same. Seven firmware workarounds were tried (release frames before and after the plug, plain frames, link drop, wait for key-up, report-format guard) and none cleared it, so it looks like module behaviour with USB power present. Workaround: let go of keys before plugging in the cable, or unplug and re-plug it.
 

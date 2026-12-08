@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Other board or Zoom model
+    url: https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/hardware-compatibility.md
+    about: Other boards are not supported. Read this first and do not flash.

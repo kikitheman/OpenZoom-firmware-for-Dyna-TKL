@@ -109,6 +109,10 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | A6 | PC app exe from the release zip (v1.0.0-beta.3), started and used | Tested on hardware | owner 2026-12-08: works |
 | F1 | Windows flasher (`Flash_OpenZoom.bat` from the v0.1.0-beta.2 release zip): backup, checksum check, flash | Tested on hardware | owner 2026-12-07, worked |
 | F2 | Deep sleep time setting (PC app Tool page) | Tested on hardware | owner 2026-12-08 |
+| F4 | Timers on the Tool page (lights off, screen off, Bluetooth dim) | Compiles | not tested on hardware |
+| F5 | Settings backup and restore | Tested in simulation (unit tests) | not tested on hardware |
+| F6 | Enter flash mode button | Compiles | not tested on hardware |
+| F7 | Screen clock restored from flash after total power loss | Compiles | not tested on hardware |
 | F3 | Screen clock corrected after processor deep sleep (ERTC on LICK, calibrated) | Tested on hardware | owner 2026-12-08, time right after a sleep; accuracy over long sleeps and the calibration range not measured |
 | K5b | Key held on 2.4 GHz while the cable is plugged in | Known limitation | receiver keeps the key down until the cable is unplugged; same on stock firmware; 7 workarounds tried, none worked (see user guide) |
 

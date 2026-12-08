@@ -1,0 +1,49 @@
+# Builds the firmware on every change and prints its SHA-256. The binary is uploaded as an artifact for inspection only.
+# It is NOT a release image and is never flashed automatically: releases are built and tested by the owner.
+# Different compiler versions give different bytes, so the hash is reported, not enforced (see docs/development.md).
+name: firmware-build
+on:
+  push:
+    paths: ["firmware/**", "tools/build_release.sh", ".github/workflows/firmware-build.yml"]
+  pull_request:
+    paths: ["firmware/**", "tools/build_release.sh", ".github/workflows/firmware-build.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  QMK_REPO: https://github.com/qmk-arterytek/qmk_firmware.git
+  QMK_COMMIT: 12c465554b23b20440a55d2932abe67720e6f4fc
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi make git python3-pip
+          arm-none-eabi-gcc --version | head -1
+      - name: QMK tree (AT32F405 support, pinned commit)
+        run: |
+          git clone "$QMK_REPO" qmk
+          cd qmk
+          git checkout "$QMK_COMMIT"
+          git submodule update --init --recursive --depth 1
+          python3 -m pip install --user qmk
+      - name: Build
+        run: |
+          mkdir -p qmk/keyboards/meletrix/zoom_dyna
+          cp -r firmware/qmk/keyboards/meletrix/zoom_dyna/. qmk/keyboards/meletrix/zoom_dyna/
+          cd qmk
+          make meletrix/zoom_dyna:default ZD_RELEASE=yes
+          mkdir -p ../out
+          cp meletrix_zoom_dyna_default.bin ../out/openzoom_tkl_dyna.bin
+          cd ../out
+          sha256sum openzoom_tkl_dyna.bin | tee openzoom_tkl_dyna.bin.sha256
+          echo "### Firmware build" >> "$GITHUB_STEP_SUMMARY"
+          echo "QMK commit \`$QMK_COMMIT\`, gcc $(arm-none-eabi-gcc -dumpversion)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat openzoom_tkl_dyna.bin.sha256 >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openzoom-ci-build
+          path: out/

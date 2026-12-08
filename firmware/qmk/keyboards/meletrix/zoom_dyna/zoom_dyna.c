@@ -308,6 +308,7 @@ void housekeeping_task_kb(void) {
     }
 #ifdef DFU_FALLBACK_MS
     dfu_fallback_task();
+    zd_tune_task();
 #endif
     housekeeping_task_user();
 
@@ -403,7 +404,7 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
 #if ZD_BT_DIM_MS > 0
     // Bluetooth on battery only: dim everything after a short idle (lights go off at ZW_LIGHTS_MS). Done before the
     // battery, Caps and link indicators below so those stay at full brightness. The first key restores the next frame.
-    if (zw_bt_on_battery() && last_input_activity_elapsed() > ZD_BT_DIM_MS) {
+    if (zw_bt_on_battery() && last_input_activity_elapsed() > zd_tune_bt_dim_ms()) {
         for (uint8_t i = led_min; i < led_max && i < WS2812_LED_COUNT; i++) {
             ws2812_leds[i].r = (uint8_t)((ws2812_leds[i].r * ZD_BT_DIM_PERCENT) / 100);
             ws2812_leds[i].g = (uint8_t)((ws2812_leds[i].g * ZD_BT_DIM_PERCENT) / 100);

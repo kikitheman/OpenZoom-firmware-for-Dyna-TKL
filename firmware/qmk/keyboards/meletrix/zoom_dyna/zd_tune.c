@@ -2,7 +2,8 @@
 // Meletrix web configurator "Tool" page, protocol read from the page's script:
 //   set  07 00 04 <sub> <value>    get  08 00 04 <sub>    save  09 00
 //   sub 0 USB rate 1..8 (kHz), 1 debounce ms, 2 debounce mode, 4 "onLine RGB"
-// OpenZoom addition: sub 5 deep sleep minutes on battery (0 = build default, 1..240)
+// OpenZoom additions: sub 5 deep sleep minutes on battery (0 = build default, 1..240); sub 6 lights-off (x5 s), sub 7 screen-off
+// minutes, sub 8 Bluetooth dim seconds (all 0 = build default; stored in their own EEPROM block)
 // "onLine RGB" is not implemented (meaning unknown) and answers "unhandled".
 // Debounce applies at once; the USB rate applies at the next enumeration.
 // Defaults (latency work): USB 8 kHz for the keyboard endpoints (bInterval 1 = 125 us at high speed), eager debounce 5 ms.
@@ -11,6 +12,9 @@
 #include "usb_main.h"
 #include <hal.h>
 #include "zd_tune.h"
+#include "eeprom.h"
+#include "bootloader.h"
+#include "timer.h"
 
 #ifdef VIA_ENABLE
 #    include "via.h"
@@ -40,6 +44,52 @@ uint8_t zd_tune_deep_minutes(void) {
     return deep_min;
 }
 
+// Timers block at ZD_TIMERS_EEPROM_ADDR: 'T', version, lights (x5 s), screen (min), BT dim (s), checksum. 0 = build default.
+#define TM_BYTES 8
+#define TM_LIGHTS_MAX 255
+#define TM_SCREEN_MAX 240
+static uint8_t tm_lights, tm_screen, tm_dim;
+
+static uint8_t tm_sum(uint8_t a, uint8_t b, uint8_t c) {
+    return (uint8_t)(0x5A ^ a ^ (uint8_t)(b + 1) ^ (uint8_t)(c + 2));
+}
+
+static void tm_load(void) {
+    uint8_t b[TM_BYTES];
+    eeprom_read_block(b, (void *)(uintptr_t)ZD_TIMERS_EEPROM_ADDR, TM_BYTES);
+    if (b[0] == 'T' && b[1] == 1 && b[5] == tm_sum(b[2], b[3], b[4]) && b[3] <= TM_SCREEN_MAX) {
+        tm_lights = b[2];
+        tm_screen = b[3];
+        tm_dim    = b[4];
+    }
+}
+
+static void tm_save(void) {
+    uint8_t b[TM_BYTES] = {'T', 1, tm_lights, tm_screen, tm_dim, tm_sum(tm_lights, tm_screen, tm_dim)};
+    eeprom_update_block(b, (void *)(uintptr_t)ZD_TIMERS_EEPROM_ADDR, TM_BYTES);
+}
+
+uint32_t zd_tune_lights_ms(void) {
+    return tm_lights ? (uint32_t)tm_lights * 5000UL : (uint32_t)ZW_LIGHTS_MS;
+}
+uint32_t zd_tune_screen_ms(void) {
+    return (uint32_t)tm_screen * 60000UL; // 0 = caller keeps its own default
+}
+uint32_t zd_tune_bt_dim_ms(void) {
+    return tm_dim ? (uint32_t)tm_dim * 1000UL : (uint32_t)ZD_BT_DIM_MS;
+}
+
+#define DFU_SUB 9
+#define DFU_MAGIC 0xD5
+static uint32_t dfu_at; // timer_read32() + 300 ms, 0 = none
+
+void zd_tune_task(void) {
+    if (dfu_at && timer_expired32(timer_read32(), dfu_at)) {
+        dfu_at = 0;
+        bootloader_jump();
+    }
+}
+
 void zd_tune_load(void) {
 #ifdef VIA_ENABLE
     tune_t saved;
@@ -54,6 +104,7 @@ void zd_tune_load(void) {
     via_read_custom_config(&d, DEEP_OFFSET, 1);
     deep_min = (d >= 1 && d <= DEEP_MAX) ? d : 0;
 #endif
+    tm_load();
 }
 
 void zd_tune_keymap_check(void) {
@@ -75,18 +126,28 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         if (data[0] == id_custom_save) {
             via_update_custom_config(&tune, 0, sizeof(tune));
             via_update_custom_config(&deep_min, DEEP_OFFSET, 1);
+            tm_save();
+            return;
+        }
+        if (data[2] == TUNE_VALUE_ID && data[0] == id_custom_set_value && data[3] == DFU_SUB) {
+            if (data[4] != DFU_MAGIC) {
+                data[0] = id_unhandled;
+                return;
+            }
+            dfu_at = timer_read32() + 300;
+            if (dfu_at == 0) dfu_at = 1;
             return;
         }
         if (data[2] == TUNE_VALUE_ID) {
             bool     set   = data[0] == id_custom_set_value;
-            uint8_t *value = data[3] == 0 ? &tune.usb_rate : data[3] == 1 ? &tune.debounce_ms : data[3] == 2 ? &tune.debounce_mode : data[3] == 5 ? &deep_min : NULL;
+            uint8_t *value = data[3] == 0 ? &tune.usb_rate : data[3] == 1 ? &tune.debounce_ms : data[3] == 2 ? &tune.debounce_mode : data[3] == 5 ? &deep_min : data[3] == 6 ? &tm_lights : data[3] == 7 ? &tm_screen : data[3] == 8 ? &tm_dim : NULL;
             if (value != NULL) {
                 if (!set) {
                     data[4] = *value;
                     return;
                 }
                 uint8_t v  = data[4];
-                bool    ok = data[3] == 0 ? (v >= 1 && v <= 8) : data[3] == 2 ? v <= ZD_DEBOUNCE_DEFER : data[3] == 5 ? v <= DEEP_MAX : true;
+                bool    ok = data[3] == 0 ? (v >= 1 && v <= 8) : data[3] == 2 ? v <= ZD_DEBOUNCE_DEFER : data[3] == 5 ? v <= DEEP_MAX : data[3] == 7 ? v <= TM_SCREEN_MAX : true;
                 if (ok) {
                     *value = v;
                     if (data[3] == 1 || data[3] == 2) zd_debounce_set(tune.debounce_mode, tune.debounce_ms);

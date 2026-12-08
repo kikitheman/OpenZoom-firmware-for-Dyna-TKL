@@ -94,7 +94,7 @@ The keyboard cannot draw pixels on the screen; it sends commands to the module. 
 | Level | Measured and reported by the radio module (`+BATSTATE`); reads 99 to 100 % on a charged battery | HW |
 | Charge status | PA0 is read as "charging" when low; polarity not measured with a meter | INF |
 | USB power sense | PA9, high = USB power present | HW |
-| Charger IC | Not identified. A SOP-8 left of the MCU could be it, or an SPI flash | UNK |
+| Charger IC | Marking `4056 NKG476000 2550` (owner reading 2026-12-08): a TP4056-class linear charger is assumed, not verified against a datasheet. Its end voltage is fixed in the chip (4.2 V); charge current is set by a resistor. Whether its enable pin reaches the MCU or radio module is UNKNOWN | INF + UNK |
 | Cable plug-in | Resets the MCU once or twice (lights blink) in some builds | HW |
 
 ## 7. Matrix and knob

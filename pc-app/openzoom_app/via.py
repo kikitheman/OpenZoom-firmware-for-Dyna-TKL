@@ -26,6 +26,9 @@ TOOL_VALUE_ID = 4  # zd_tune.c TUNE_VALUE_ID
 TOOL_USB_RATE, TOOL_DEBOUNCE_MS, TOOL_DEBOUNCE_MODE = 0, 1, 2
 TOOL_DEEP_SLEEP = 5  # OpenZoom addition: deep sleep minutes on battery (0 = firmware default 10)
 DEEP_SLEEP = {"default": 10, "max": 240}  # minutes (a dict: the test that bans command ids 0x0A/0x0B looks at int constants)
+TOOL_LIGHTS, TOOL_SCREEN, TOOL_DIM = 6, 7, 8  # OpenZoom additions, stored in 5 s steps (lights), minutes (screen), seconds (BT dim)
+TIMERS = {"lights_default_s": 60, "lights_max_s": 1275, "lights_step_s": 5, "screen_max_min": 240, "dim_default_s": 20, "dim_max_s": 255}  # screen 0 = firmware default (3 min on Bluetooth, 10 min otherwise)
+TOOL_DFU, DFU_MAGIC = 9, 0xD5  # OpenZoom: starts the flash-mode (DFU) bootloader after ~300 ms; the keyboard disappears from USB
 RGB_BRIGHTNESS, RGB_EFFECT, RGB_SPEED, RGB_COLOR = 1, 2, 3, 4
 
 # RGB matrix effect ids: QMK enum order of the effects enabled in keyboard.json
@@ -165,10 +168,23 @@ class Via:
             t["deep_sleep_min"] = g(TOOL_DEEP_SLEEP) or DEEP_SLEEP["default"]
         except ViaError:
             t["deep_sleep_min"] = None
+        try:
+            t["lights_s"] = (g(TOOL_LIGHTS) * TIMERS["lights_step_s"]) or TIMERS["lights_default_s"]
+            t["screen_min"] = g(TOOL_SCREEN)
+            t["dim_s"] = g(TOOL_DIM) or TIMERS["dim_default_s"]
+        except ViaError:
+            t["lights_s"] = t["screen_min"] = t["dim_s"] = None
         return t
 
     def tool_set(self, sub, value):
         self.custom_set(CH_TOOL, TOOL_VALUE_ID, sub, value)
+
+    def enter_dfu(self):
+        """Ask the firmware to start its DFU bootloader. The keyboard then leaves USB, so a late or missing reply is normal."""
+        try:
+            self.custom_set(CH_TOOL, TOOL_VALUE_ID, TOOL_DFU, DFU_MAGIC)
+        except (TransportError, ViaError):
+            pass
 
     def tool_save(self):
         self.custom_save(CH_TOOL)
