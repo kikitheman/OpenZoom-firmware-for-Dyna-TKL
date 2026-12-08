@@ -59,3 +59,8 @@ freezing it (`zd_trace.c`).
 - `tests/debounce`: C program that compares the debounce fast path with a reference over millions of random scans.
 - `tests/scan`: electrical RC-model test of the fast matrix reader (`zd_matrix.c`); a model, not a measurement.
 - `pc-app/tests`: `python -m pytest` (protocol helpers, VIA, layout, weather, tray, sensors).
+
+## CI builds and release files
+
+- `firmware-build` (Linux) and `PC app (Windows)` run on every change or tag. They prove the source builds and packages; their outputs are workflow artifacts, not release files.
+- Hashes differ from the release files: the Linux compiler gives different firmware bytes than the maintainer's Windows toolchain, and PyInstaller zips are not byte-reproducible. The release notes give the hash of the file actually published and tested.

@@ -17,7 +17,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Toolchain
         run: |
           sudo apt-get update
@@ -43,7 +43,7 @@ jobs:
           echo "### Firmware build" >> "$GITHUB_STEP_SUMMARY"
           echo "QMK commit \`$QMK_COMMIT\`, gcc $(arm-none-eabi-gcc -dumpversion)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"; cat openzoom_tkl_dyna.bin.sha256 >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: openzoom-ci-build
           path: out/

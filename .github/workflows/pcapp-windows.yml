@@ -20,8 +20,8 @@ jobs:
     env:
       VERSION: ${{ github.event.inputs.version || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install build dependencies
@@ -31,7 +31,7 @@ jobs:
         run: BUILD_ONLY=1 bash tools/make_pcapp_package.sh "$VERSION"
       - name: Upload the unsigned exe
         id: upload-unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openzoom-unsigned
           path: build/release/unsigned/OpenZoomTKLToolbox.exe
@@ -52,7 +52,7 @@ jobs:
         run: |
           if [ -f signed/OpenZoomTKLToolbox.exe ]; then export SIGNED_EXE="$PWD/signed/OpenZoomTKLToolbox.exe"; else echo "::warning::exe is NOT signed"; export SIGNED_EXE="$PWD/build/release/unsigned/OpenZoomTKLToolbox.exe"; fi
           bash tools/make_pcapp_package.sh "$VERSION"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: openzoom-app-windows
           path: |
