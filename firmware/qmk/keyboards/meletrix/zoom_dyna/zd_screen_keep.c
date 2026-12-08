@@ -11,7 +11,8 @@
 #define WEATHER_LEN 8  // 00, icon, current(2), max(2), min(2)
 #define DATETIME_LEN 10 // 00 01 year(2) month day hour minute second weekday
 #define QUIET_MS 5000   // never interleave with host traffic (uploads!)
-#define FIRST_DELAY_MS 3000
+#define FIRST_DELAY_MS 800   // after the screen comes up (was 3000: the clock showed the default for 3 s)
+#define SECOND_SEND_MS 4000 // sent again this long after the first one, in case the module's own start-up overwrote it
 #define TIME_EVERY_MS 60000UL
 #define WEATHER_EVERY_MS 300000UL
 
@@ -42,6 +43,7 @@ static uint32_t dt_ms;       // timer_read32() when dt was set
 static uint32_t last_host_ms;
 static bool     was_on;
 static uint32_t due_time, due_weather;
+static bool     second_due; // one extra clock send shortly after the screen came up
 static bool     weather_dirty; // RAM copy newer than the flash copy
 static uint32_t time_saved_ms;
 
@@ -76,6 +78,8 @@ static void load(void) {
     loaded = true;
     keep_t k;
     eeprom_read_block(&k, (void *)(uintptr_t)KEEP_ADDR, sizeof(k));
+    zd_trace.keep_load = 1 | (k.magic == KEEP_MAGIC ? 2 : 0) | (k.check == xor_check(&k) ? 4 : 0);
+    zd_trace.keep_year = ((uint16_t)k.time[0] << 8) | k.time[1];
     if (k.magic == KEEP_MAGIC && k.check == xor_check(&k)) {
         memcpy(weather, k.weather, WEATHER_LEN);
         weather_ok = true;
@@ -92,6 +96,7 @@ static void load(void) {
             dt[8] = 0;
             dt[9] = weekday_of(y, k.time[2], k.time[3]);
             dt_ms   = timer_read32();
+            zd_trace.keep_load |= 8;
             time_ok = true; // approximate until the host sends the real time (it replaces this)
         }
     }
@@ -119,7 +124,10 @@ static void save_weather(void) {
 
 void zd_keep_note(const uint8_t *f, uint16_t len) {
     if (!loaded) load();
-    last_host_ms = timer_read32();
+    // Small periodic frames (clock, weather, the PC app's system monitor every few seconds) do not count as host traffic: they
+    // used to keep the quiet window from ever opening, so the clock was not re-sent for minutes after the screen came back.
+    bool periodic = len >= 5 && f[0] == 0xA5 && (f[1] == CMD_DATETIME || f[1] == CMD_WEATHER || f[1] == 0xFF);
+    if (!periodic) last_host_ms = timer_read32();
     if (len < 5 || f[0] != 0xA5) return;
     uint16_t plen = ((uint16_t)f[2] << 8) | f[3];
     if (plen + 5u > len) return;
@@ -188,6 +196,7 @@ void zd_keep_task(void) {
     uint32_t now = timer_read32();
     if (on && !was_on) { // screen (re)started: send what we know soon
         due_time    = now + FIRST_DELAY_MS;
+        second_due  = true;
         due_weather = now + FIRST_DELAY_MS + 500;
     }
     was_on = on;
@@ -195,7 +204,10 @@ void zd_keep_task(void) {
     if (time_ok && (int32_t)(now - due_time) >= 0) {
         uint8_t p[DATETIME_LEN];
         now_payload(p);
-        if (zd_screen_send(CMD_DATETIME, p, DATETIME_LEN)) due_time = now + TIME_EVERY_MS;
+        if (zd_screen_send(CMD_DATETIME, p, DATETIME_LEN)) {
+            due_time = now + (second_due ? SECOND_SEND_MS : TIME_EVERY_MS);
+            second_due = false;
+        }
         return;
     }
     if (weather_ok && (int32_t)(now - due_weather) >= 0) {

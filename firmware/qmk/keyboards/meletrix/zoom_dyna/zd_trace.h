@@ -79,6 +79,10 @@ typedef struct {
     uint16_t       ms_per_tick_x10;    // calibration: ms per ERTC tick x 10 (nominal 9984), 0 = not calibrated yet
     uint8_t        ertc_state;         // b0 ERTC started, b1 counter seen advancing, b2 last conversion used the calibration
     uint8_t        time_fixes;         // wakes that added a non-zero sleep time to the clock
+    // Saved screen clock (zd_screen_keep.c). Offsets 192..195.
+    uint8_t        keep_load;          // b0 load ran, b1 magic ok, b2 check ok, b3 time restored from flash
+    uint8_t        keep_saves;         // saves of the clock block since start (saturating)
+    uint16_t       keep_year;          // year found in the block when it was read at start (0 = none)
 } zd_trace_t;
 
 extern zd_trace_t zd_trace;

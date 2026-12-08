@@ -145,6 +145,8 @@ if __name__ == '__main__':
         sm = struct.unpack_from('<8H', data, 164)  # longest single call per task since power-up (us), see zd_trace.h ZD_STALL_*
         sl_ms, sl_tk, mpt, es, tf = struct.unpack_from('<IIHBB', data, 180)  # deep-sleep clock, zd_trace.h
         print('sleep_clock: last_slept_ms=%d last_slept_ticks=%d ms_per_tick=%s ertc_state=%d(b0 started,b1 advancing,b2 calibrated) time_fixes=%d' % (sl_ms, sl_tk, ('%.1f' % (mpt / 10)) if mpt else 'uncalibrated', es, tf))
+        kl, ks, ky = struct.unpack_from('<BBH', data, 192)  # saved screen clock, zd_trace.h
+        print('saved_clock: load=%d(b0 ran,b1 magic ok,b2 check ok,b3 time restored) saves_since_start=%d year_in_flash=%d' % (kl, ks, ky))
         print('stall_max_us: rgb_flush=%d zw_task=%d radio_task=%d screen_task=%d sleep_task=%d flash_write=%d housekeeping=%d (loop_max_us above = longest whole pass in the last second)' % sm[:7])
     elif cmd == 'flog':  # OpenZoom: screen link events (kept over resets)
         h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
