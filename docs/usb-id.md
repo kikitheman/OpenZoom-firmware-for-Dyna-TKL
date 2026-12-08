@@ -27,3 +27,7 @@ Decision date: 2026-12-07 (owner).
 
 ## Status
 Names: done. pid.codes ID: pending a public repository. The ID switch has not been tested on hardware.
+
+## PC app and tools
+
+The PC app and `tools/winhid.py` accept both `5542:C987` and `1209:CA75` (the ID requested from pid.codes). The firmware, `keyboard.json`, `via.json` and the radio module's `AT+VIDPID` string still use the stock ID until the request is approved.

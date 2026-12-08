@@ -22,6 +22,7 @@ Fedora: `python3-tkinter`; Arch: `tk`.
 Normal users cannot open `/dev/hidraw*`. Create `/etc/udev/rules.d/99-openzoom.rules`:
 ```
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="5542", ATTRS{idProduct}=="c987", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="ca75", TAG+="uaccess"
 ```
 then `sudo udevadm control --reload && sudo udevadm trigger` and replug the keyboard.
 (The USB IDs are the current development IDs and will change if a pid.codes allocation is granted, see usb-id.md.)

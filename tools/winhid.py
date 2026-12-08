@@ -15,6 +15,7 @@ The info query is the same packet zoom-sync sends on connect
 import ctypes as C, ctypes.wintypes as W, sys, time, threading, uuid
 
 VID, PID = 0x5542, 0xC987
+IDS = ((0x5542, 0xC987), (0x1209, 0xCA75))  # stock ID, and the pid.codes ID requested for later
 setupapi = C.WinDLL('setupapi', use_last_error=True)
 hidd = C.WinDLL('hid', use_last_error=True)
 k32 = C.WinDLL('kernel32', use_last_error=True)
@@ -44,7 +45,7 @@ def devices():
         C.cast(buf, C.POINTER(W.DWORD))[0] = 8  # cbSize for x64
         if setupapi.SetupDiGetDeviceInterfaceDetailW(W.HANDLE(h), C.byref(d), buf, need, None, None):
             path = C.wstring_at(C.addressof(buf) + 4)
-            if ('vid_%04x&pid_%04x' % (VID, PID)) in path.lower(): out.append(path)
+            if any(("vid_%04x&pid_%04x" % i) in path.lower() for i in IDS): out.append(path)
     setupapi.SetupDiDestroyDeviceInfoList(W.HANDLE(h))
     return out
 

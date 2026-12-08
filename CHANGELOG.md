@@ -8,6 +8,11 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
+## Unreleased
+
+- **[built]** PC app: Keyboard > Tool > Update firmware. Finds the newest GitHub release, downloads the flasher zip, checks its SHA-256, asks, enters flash mode and flashes. Windows only.
+- **[built]** PC app and tools also recognise the USB ID `1209:CA75` (requested from pid.codes) besides `5542:C987`. The firmware still uses the stock ID.
+
 ## v1.0.0-rc.1 (release candidate, 2026-12-08)
 
 Firmware and the PC app change together in this release. Flash the new firmware, then use the new app (the app's new Tool-page timers and Enter DFU button need it).

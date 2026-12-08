@@ -6,7 +6,8 @@ import ctypes as C
 import ctypes.wintypes as W
 from .via import TransportError, REPORT
 
-VID, PID = 0x5542, 0xC987
+VID, PID = 0x5542, 0xC987  # stock ID, still used by the firmware today
+IDS = ((0x5542, 0xC987), (0x1209, 0xCA75))  # also accepts the pid.codes ID (1209:CA75) the project has requested
 USAGE_PAGE, USAGE = 0xFF60, 0x61
 
 try:
@@ -50,7 +51,7 @@ def _paths():
         C.cast(buf, C.POINTER(W.DWORD))[0] = 8  # cbSize on x64
         if setupapi.SetupDiGetDeviceInterfaceDetailW(W.HANDLE(h), C.byref(d), buf, need, None, None):
             p = C.wstring_at(C.addressof(buf) + 4)
-            if ("vid_%04x&pid_%04x" % (VID, PID)) in p.lower():
+            if any(("vid_%04x&pid_%04x" % i) in p.lower() for i in IDS):
                 out.append(p)
     setupapi.SetupDiDestroyDeviceInfoList(W.HANDLE(h))
     return out

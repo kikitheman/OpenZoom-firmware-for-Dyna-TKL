@@ -57,3 +57,8 @@ def test_timeout_raises():
     t.timeout, t.fd = 0.1, s1.fileno()
     with pytest.raises(TransportError):
         t.exchange(b"\x2a\x00")
+
+
+def test_find_accepts_pidcodes_id(tmp_path):
+    _node(tmp_path, "hidraw0", 0x1209, 0xCA75, bytes([0x06, 0x60, 0xFF, 0x09, 0x61, 0xA1, 0x01]))
+    assert H.find_raw_path(str(tmp_path)) == "/dev/hidraw0"

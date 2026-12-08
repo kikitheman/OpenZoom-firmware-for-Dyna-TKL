@@ -13,7 +13,8 @@ import time
 
 from .via import TransportError, REPORT
 
-VID, PID = 0x5542, 0xC987
+VID, PID = 0x5542, 0xC987  # stock ID, still used by the firmware today
+IDS = ((0x5542, 0xC987), (0x1209, 0xCA75))  # also accepts the pid.codes ID (1209:CA75) the project has requested
 USAGE_PAGE, USAGE = 0xFF60, 0x61
 SYS = "/sys/class/hidraw"
 _DESC_MARK = bytes([0x06, 0x60, 0xFF, 0x09, 0x61])  # Usage Page (0xFF60), Usage (0x61)
@@ -30,8 +31,8 @@ def _read(path, mode="rb"):
 def _matches(sysdir):
     """True when this hidraw node is the VIA raw interface of our keyboard."""
     uevent = _read(os.path.join(sysdir, "device", "uevent"), "r") or ""
-    want = "HID_ID=0003:%08X:%08X" % (VID, PID)
-    if want not in uevent.upper():
+    wants = ["HID_ID=0003:%08X:%08X" % i for i in IDS]
+    if not any(w in uevent.upper() for w in wants):
         return False
     desc = _read(os.path.join(sysdir, "device", "report_descriptor")) or b""
     return _DESC_MARK in desc

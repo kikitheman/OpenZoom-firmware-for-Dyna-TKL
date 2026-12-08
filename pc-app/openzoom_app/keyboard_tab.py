@@ -3,6 +3,7 @@
 Every write happens only on a button press. Controls are labelled with how they were verified:
 all of them are "from firmware source" until the owner has tested them on hardware.
 """
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -612,8 +613,10 @@ class KeyboardTab(ttk.Frame):
         b2 = ttk.Button(br, text="Restore settings from file...", command=self.backup_import)
         b3 = ttk.Button(br, text="Enter flash mode (DFU)...", command=self.enter_dfu)
         b4 = ttk.Button(br, text="How to flash...", command=self.flash_help)
+        b5 = ttk.Button(br, text="Update firmware...", command=self.update_firmware)
         for b in (b1, b2, b3):
             b.pack(side="left", padx=(0, 8))
+        b5.pack(side="left", padx=(0, 8))
         b4.pack(side="left")
         self._writers += ws + [ap, b1, b2, b3]
 
@@ -710,6 +713,111 @@ class KeyboardTab(ttk.Frame):
         self.state.config(text="Flash mode requested")
         self.info.config(text="If the keyboard does not show as 2E3C:DF11, unplug and re-plug the cable.")
         self.set_status("Idle", "Flash mode requested")
+
+    # ---------------------------------------------------------------- firmware update from GitHub
+    def _bg(self, fn, done):
+        """Run fn in a thread, then call done(result, error) in the GUI thread."""
+        box = {}
+
+        def work():
+            try:
+                box["r"] = fn()
+            except Exception as e:
+                box["e"] = e
+
+        def poll():
+            if "r" in box or "e" in box:
+                done(box.get("r"), box.get("e"))
+            else:
+                self.after(150, poll)
+        threading.Thread(target=work, daemon=True).start()
+        self.after(150, poll)
+
+    def update_firmware(self):
+        from . import updater as U
+        import sys
+        if sys.platform != "win32":
+            messagebox.showinfo("Update firmware", "Updating from the app works on Windows only. Use the steps under How to flash.")
+            return
+        self.set_status("Connecting", "Looking for the newest release...")
+
+        def got(rel, err):
+            if err:
+                self.set_status("Idle", "Update check failed")
+                messagebox.showerror("Update firmware", str(err))
+                return
+            try:
+                U.find_assets(rel)
+            except U.UpdateError as e:
+                self.set_status("Idle", "Update check failed")
+                messagebox.showerror("Update firmware", str(e))
+                return
+            tag = rel.get("tag_name", "?")
+            kind = " (pre-release)" if rel.get("prerelease") else ""
+            if not messagebox.askyesno(
+                    "Update firmware",
+                    "Newest release: %s%s\n\nDownload it, check its checksum, and then ask before flashing?\n"
+                    "Nothing is changed on the keyboard yet." % (tag, kind)):
+                self.set_status("Idle", "Update cancelled")
+                return
+            self.set_status("Connecting", "Downloading %s..." % tag)
+            tmp = tempfile.mkdtemp(prefix="openzoom_update_")
+
+            def prog(a, b):
+                self.after(0, lambda: self.set_status("Connecting", "Downloading %s... %d%%" % (tag, 100 * a // b)))
+            self._bg(lambda: U.prepare(rel, tmp, prog), lambda r, e: ready(tag, r, e))
+
+        def ready(tag, r, err):
+            if err:
+                self.set_status("Idle", "Update failed")
+                messagebox.showerror("Update firmware", "%s" % err)
+                return
+            dfu, binp, digest = r
+            self.set_status("Idle", "Downloaded and checked %s" % tag)
+            if not messagebox.askyesno(
+                    "Flash firmware %s" % tag,
+                    "Downloaded and checked.\nFile: %s\nSHA-256: %s\n\n"
+                    "Flash it now? The keyboard switches to flash mode and restarts when done. "
+                    "Keep the USB cable connected and do not unplug it until it is finished.\n"
+                    "A failed flash can leave the keyboard unusable until you flash it again from flash mode (DFU)."
+                    % (U.BIN_NAME, digest), icon="warning"):
+                self.set_status("Idle", "Flash cancelled; nothing was changed")
+                return
+            self._bg(lambda: U.dfu_present(dfu), lambda p, e: go_dfu(tag, dfu, binp, bool(p)))
+
+        def go_dfu(tag, dfu, binp, already):
+            if not already:
+                if not self.via:
+                    messagebox.showerror("Update firmware", "Connect the keyboard with the USB cable first "
+                                         "(or put it in flash mode yourself), then try again.")
+                    return
+                if self._do(lambda: (self.via.enter_dfu(), True)[1], "Entering flash mode") is None:
+                    return
+                self._close()
+            self.set_status("Connecting", "Waiting for flash mode, then flashing...")
+
+            def job():
+                if not U.wait_dfu(dfu, 25):
+                    raise U.UpdateError("The keyboard did not show up as 2E3C:DF11. Nothing was flashed. "
+                                        "Unplug and re-plug the cable, or enter flash mode by hand, then try again.")
+                return U.flash(dfu, binp)
+            self._bg(job, lambda r, e: finished(tag, r, e))
+
+        def finished(tag, r, err):
+            if err:
+                self.set_status("Idle", "Update failed")
+                messagebox.showerror("Update firmware", str(err))
+                return
+            ok, out = r
+            if ok:
+                self.set_status("Done", "Firmware %s flashed" % tag)
+                messagebox.showinfo("Update firmware", "Flashed %s. The keyboard restarts now; the app reconnects when it is back." % tag)
+            else:
+                self.set_status("Idle", "Flashing failed")
+                messagebox.showerror("Update firmware", "Flashing did not finish. Keep the keyboard in flash mode and try again "
+                                     "(or follow How to flash).\n\n" + out[-800:])
+
+        self._bg(U.latest_release, got)
 
     def flash_help(self):
         import webbrowser
