@@ -1,7 +1,7 @@
 # Code signing policy
 
 The Windows PC app (`OpenZoomTKLToolbox.exe`) is built by GitHub Actions from the source in this repository
-(`.github/workflows/pcapp-windows.yml`, `tools/make_pcapp_package.sh`). Release builds are meant to be signed through
+(`.github/workflows/release.yml`, `tools/make_pcapp_package.sh`). Release builds are meant to be signed through
 [SignPath.io](https://signpath.io) with a certificate from the [SignPath Foundation](https://signpath.org).
 **Status: not signed yet.** The application has not been made, and releases to date are unsigned, so Windows SmartScreen may
 warn. The sign-in steps in the workflow are skipped until signing is set up.

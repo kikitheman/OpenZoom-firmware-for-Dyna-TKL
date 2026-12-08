@@ -1,0 +1,164 @@
+# Builds every release file from a tag and attaches them to a DRAFT release. Nothing is published automatically:
+# flash and test the files from the draft, then publish it by hand. Run manually (Actions > Release > Run workflow) with
+# "publish" off to build and look at the files without creating a release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag used in file names (for example v1.0.0-rc.2)
+        required: true
+      publish:
+        description: Create the draft release (needs the tag to exist)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  QMK_REPO: https://github.com/qmk-arterytek/qmk_firmware.git
+  QMK_COMMIT: 12c465554b23b20440a55d2932abe67720e6f4fc
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi make git python3-pip dfu-util
+      - name: QMK tree (AT32F405 support, pinned commit)
+        run: |
+          git clone "$QMK_REPO" qmk
+          cd qmk && git checkout "$QMK_COMMIT" && git submodule update --init --recursive --depth 1
+          python3 -m pip install --user qmk
+      - name: Build
+        run: |
+          mkdir -p qmk/keyboards/meletrix/zoom_dyna out
+          cp -r firmware/qmk/keyboards/meletrix/zoom_dyna/. qmk/keyboards/meletrix/zoom_dyna/
+          ( cd qmk && make meletrix/zoom_dyna:default ZD_RELEASE=yes )
+          cp qmk/meletrix_zoom_dyna_default.bin out/openzoom_tkl_dyna.bin
+          ( cd out && sha256sum openzoom_tkl_dyna.bin | tee openzoom_tkl_dyna.bin.sha256 )
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: out/
+
+  app:
+    needs: firmware
+    runs-on: windows-latest
+    outputs:
+      signed: ${{ steps.pack.outputs.signed }}
+    # SignPath reads the job details and the uploaded artifact
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: python -m pip install pyinstaller pillow bleak psutil tkinterdnd2 darkdetect
+      - name: Build the exe (unsigned)
+        shell: bash
+        run: BUILD_ONLY=1 bash tools/make_pcapp_package.sh "$TAG"
+      - name: Upload the unsigned exe
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-exe
+          path: build/release/unsigned/OpenZoomTKLToolbox.exe
+      - name: Sign with SignPath
+        id: sign
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: OpenZoom
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: Pack the app zip
+        id: pack
+        shell: bash
+        run: |
+          if [ -f signed/OpenZoomTKLToolbox.exe ]; then
+            export SIGNED_EXE="$PWD/signed/OpenZoomTKLToolbox.exe"; echo "signed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::the exe is NOT signed"; export SIGNED_EXE="$PWD/build/release/unsigned/OpenZoomTKLToolbox.exe"; echo "signed=no" >> "$GITHUB_OUTPUT"
+          fi
+          bash tools/make_pcapp_package.sh "$TAG"
+      - uses: actions/download-artifact@v7
+        with:
+          name: firmware
+          path: firmware-out
+      - name: Pack the flasher zip
+        shell: bash
+        run: |
+          mkdir -p build/release
+          cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 build/release/
+          # dfu-util (GPL-2.0) and libusb (LGPL-2.1) from MSYS2, the same projects the flasher has always shipped
+          /c/msys64/usr/bin/pacman.exe -S --noconfirm mingw-w64-x86_64-dfu-util
+          ls /c/msys64/mingw64/bin | grep -i "dfu-util\|libusb" || true
+          export DFU=/c/msys64/mingw64/bin/dfu-util.exe LIBUSB=/c/msys64/mingw64/bin/libusb-1.0.dll
+          bash tools/make_release_package.sh "$TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: |
+            build/release/*-windows.zip
+            build/release/*-windows.zip.sha256
+            build/release/*-windows-flasher.zip
+            build/release/*-windows-flasher.zip.sha256
+            build/release/openzoom_tkl_dyna.bin
+            build/release/openzoom_tkl_dyna.bin.sha256
+
+  draft-release:
+    needs: app
+    if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-files
+          path: files
+      - name: Draft release with notes and hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.app.outputs.signed }}
+        run: |
+          ls -l files
+          python3 - <<'PY'
+          import glob, hashlib, os, re
+          tag = os.environ["TAG"]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(r"^## " + re.escape(tag) + r"\b.*?\n(.*?)(?=^## )", text, re.S | re.M)
+          changelog = m.group(1).strip() if m else "See CHANGELOG.md."
+          lines = []
+          for f in sorted(glob.glob("files/*")):
+              if f.endswith(".sha256"):
+                  continue
+              h = hashlib.sha256(open(f, "rb").read()).hexdigest()
+              lines.append("%s  %s" % (h, os.path.basename(f)))
+          t = open(".github/release-notes-template.md", encoding="utf-8").read()
+          kind = " (release candidate)" if "-rc" in tag else " (pre-release)" if "-" in tag else ""
+          t = t.replace("@TAG@", tag).replace("@KIND@", kind).replace("@CHANGELOG@", changelog).replace("@HASHES@", "\n".join(lines))
+          note = ("The exe is code-signed (SignPath Foundation)." if os.environ.get("SIGNED") == "yes"
+                  else "The exe is not code-signed, so Windows SmartScreen may warn.")
+          t = t.replace("@SIGNING@", note)
+          open("notes.md", "w", encoding="utf-8").write(t)
+          PY
+          FLAGS="--draft"
+          case "$TAG" in *-*) FLAGS="$FLAGS --prerelease";; esac
+          gh release create "$TAG" files/* --title "OpenZoom $TAG" --notes-file notes.md $FLAGS --target "${{ github.sha }}"

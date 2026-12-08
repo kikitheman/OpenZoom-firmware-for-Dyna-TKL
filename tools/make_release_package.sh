@@ -7,8 +7,8 @@ VER="${1:?usage: make_release_package.sh <version tag, e.g. v1.0.0-rc.1>}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/release"
 BIN="$OUT/openzoom_tkl_dyna.bin"
-DFU=/c/QMK_MSYS/opt/qmk/bin/dfu-util.exe
-LIBUSB=/c/QMK_MSYS/mingw64/bin/libusb-1.0.dll
+DFU="${DFU:-/c/QMK_MSYS/opt/qmk/bin/dfu-util.exe}"
+LIBUSB="${LIBUSB:-/c/QMK_MSYS/mingw64/bin/libusb-1.0.dll}"
 for f in "$BIN" "$OUT/openzoom_tkl_dyna.bin.sha256" "$DFU" "$LIBUSB"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
 NAME="OpenZoom-TKL-Dyna-$VER-windows-flasher"
 STAGE="$OUT/$NAME"
