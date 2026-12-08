@@ -666,7 +666,7 @@ class KeyboardTab(ttk.Frame):
         from tkinter import filedialog
         from . import backup
         path = filedialog.asksaveasfilename(title="Save settings", defaultextension=".json", initialfile="openzoom-settings.json",
-                                            filetypes=[("Zoom TKL Toolbox settings", "*.json")])
+                                            filetypes=[("OpenZoomTKL Toolbox settings", "*.json")])
         if not path:
             return
         b = self._do(lambda: backup.make_backup(self.via, self.layers, self.lopts, self.enc), "Reading the settings")
@@ -683,7 +683,7 @@ class KeyboardTab(ttk.Frame):
     def backup_import(self):
         from tkinter import filedialog
         from . import backup
-        path = filedialog.askopenfilename(title="Restore settings", filetypes=[("Zoom TKL Toolbox settings", "*.json")])
+        path = filedialog.askopenfilename(title="Restore settings", filetypes=[("OpenZoomTKL Toolbox settings", "*.json")])
         if not path:
             return
         try:

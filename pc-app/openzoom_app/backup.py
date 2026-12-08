@@ -30,7 +30,7 @@ def loads(text, rows, cols):
     except ValueError as e:
         raise ValueError("Not a settings file (%s)" % e)
     if not isinstance(b, dict) or b.get("format") != FORMAT:
-        raise ValueError("Not a Zoom TKL Toolbox settings file")
+        raise ValueError("Not a OpenZoomTKL Toolbox settings file")
     if b.get("version") != VERSION:
         raise ValueError("Unsupported settings file version %r" % b.get("version"))
     km = b.get("keymap")

@@ -19,11 +19,11 @@ def ensure():
     root = tk.Tk()
     root.withdraw()
     if os.name != "nt":  # Linux distributions block pip in the system Python (PEP 668)
-        messagebox.showerror("Zoom TKL Toolbox - missing packages",
+        messagebox.showerror("OpenZoomTKL Toolbox - missing packages",
                              "Install the requirements in a virtual environment:"+BS+"n"+BS+"n"
                              "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"+BS+"n"+BS+"nSee docs/linux.md.")
         return False
-    if not messagebox.askyesno("Zoom TKL Toolbox - first run",
+    if not messagebox.askyesno("OpenZoomTKL Toolbox - first run",
                                "Required packages (bleak, pillow) are missing."+BS+"n"
                                "Install them now? (needs internet, takes a minute)"):
         return False
@@ -38,7 +38,7 @@ def ensure():
     except Exception as e:
         ok, err = False, str(e)
     if ok:
-        messagebox.showinfo("Zoom TKL Toolbox", "Installed. Starting the app.")
+        messagebox.showinfo("OpenZoomTKL Toolbox", "Installed. Starting the app.")
     else:
-        messagebox.showerror("Zoom TKL Toolbox - install failed", err)
+        messagebox.showerror("OpenZoomTKL Toolbox - install failed", err)
     return ok and not missing()
