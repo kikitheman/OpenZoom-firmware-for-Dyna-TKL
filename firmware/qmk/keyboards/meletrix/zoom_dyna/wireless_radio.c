@@ -65,13 +65,13 @@
 
 // Pacing (spec A.5 / A.7). The gap between two HID frames is an OpenZoom design value (protocol-specs.md A.7 [DESIGN]),
 // not a module limit that is known from the specs. The gaps may be changed at build time (-DHID_GAP_24G_MS=1) to test;
-// the default stays 2 ms until a fast-roll test on hardware shows no dropped or stuck keys
+// the defaults were lowered to 1 ms (2.4 GHz) and 3 ms (Bluetooth) on 2026-12-08 and must pass a fast-roll test on hardware
 // (docs/latency-wireless-and-wake.md, test W3). The module's own pause request (event 0x200) still applies on top.
 #ifndef HID_GAP_BT_MS
-#    define HID_GAP_BT_MS 5
+#    define HID_GAP_BT_MS 3 // was 5 (2026-12-08): shorter gap for fast rolls; keep only if a fast-roll test shows no dropped or stuck keys
 #endif
 #ifndef HID_GAP_24G_MS
-#    define HID_GAP_24G_MS 2
+#    define HID_GAP_24G_MS 1 // was 2 (2026-12-08): same condition; revert with -DHID_GAP_24G_MS=2
 #endif
 #define PAUSE_BT_MS 50
 #define PAUSE_24G_MS 20
