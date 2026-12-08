@@ -94,7 +94,7 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | ID | Item | Level | Notes |
 |---|---|---|---|
 | K1 | Fn+Backspace = screen menu back (both Backspace cells) | Tested on hardware | owner 2026-12-07 |
-| K2 | Fn+N NKRO toggle (default on, N key flashes green / red) | Tested on hardware | owner 2026-12-07; whether more than 6 keys arrive over Bluetooth / 2.4 GHz is untested |
+| K2 | Fn+N NKRO toggle (default on, N key flashes green / red) | Tested on hardware | owner 2026-12-07; owner 2026-12-08: NKRO also works over Bluetooth and 2.4 GHz (with the 3 ms / 1 ms frame gaps) |
 | K3 | Fn+Win Windows key lock | Tested on hardware | owner 2026-12-07 |
 | K4 | Fn+Q / Fn+W held 5 s: Windows / Mac layout | Implemented | built only; the Mac icon on the screen (status byte 15 = 2) is inferred |
 | K6 | Fn+Left Shift+R held 5 s: factory reset | Implemented | built only; clears the settings EEPROM, not Bluetooth bonds or screen data |
