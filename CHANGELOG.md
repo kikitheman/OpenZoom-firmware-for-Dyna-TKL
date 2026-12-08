@@ -2,23 +2,35 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-Current release: **v1.0.0-beta.3** (pre-release). Earlier pre-releases: v0.1.0-beta.1 and v0.1.0-beta.2.
+Current release: **v1.0.0-rc.1** (release candidate). Earlier pre-releases: v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
-## Unreleased (after v1.0.0-beta.3)
+## v1.0.0-rc.1 (release candidate, 2026-12-08)
+
+Firmware and the PC app change together in this release. Flash the new firmware, then use the new app (the app's new Tool-page timers and Enter DFU button need it).
 
 ### Added
 - Three more idle timers in the PC app (Tool page): lights off (5 s steps, default 60 s), screen off (minutes, 0 = default: 3 on Bluetooth, 10 otherwise) and Bluetooth dim time (seconds, default 20). New EEPROM block (8 bytes) below the settings block; the VIA macro buffer now ends at 3751. **[HW]** works (owner 2026-12-08).
 - Settings backup and restore in the PC app: keymap, knob, layout options, lighting and Tool settings as one JSON file. Per-key colours and the screen are not included. **[built]**, covered by unit tests, not tested on hardware.
 - "Enter flash mode (DFU)" button in the PC app (asks first; firmware starts the bootloader 300 ms after the command) and a "How to flash" link. **[HW]** works (owner 2026-12-08).
-- The screen clock is saved to flash every 3 minutes and used as the starting time after all power is removed (screen unplugged and battery disconnected). It is the time of the last save, so it is behind by the outage until the PC app syncs. **[built]**, not tested on hardware.
+- The screen clock is saved to flash every 3 minutes and used as the starting time after all power is removed (screen unplugged and battery disconnected). It is the time of the last save, so it is behind by the outage until the PC app syncs. **[HW]** works (owner 2026-12-08, all power removed; with the PC app closed the time returned at once), not tested on hardware.
 - GitHub Actions job that builds the firmware on every change (pinned QMK commit) and prints the SHA-256. The hash is reported, not enforced: compiler versions change the bytes. Issue templates (bug report asks for board revision, firmware version, connection mode).
 - The PC app sets the screen clock over the screen's own Bluetooth link when the USB cable is not connected (Settings > Screen time, on by default; the phone app must be closed). Format seen from the phone app and confirmed on hardware: the frame sets the time. Weather still needs the cable (no Bluetooth weather command seen). PC app version is now 1.0.0-beta. **[HW]** time frame sent from a script (owner 2026-12-08); the app's automatic fallback is **[built]**, not tested.
 - Wireless key frame gap lowered: 2.4 GHz 2 ms to 1 ms, Bluetooth 5 ms to 3 ms (`HID_GAP_24G_MS`, `HID_GAP_BT_MS`). Faster when several keys are typed together. **[HW]** basic test (owner 2026-12-08: no doubled letters, NKRO works on both); long-run use not checked; revert with `-DHID_GAP_24G_MS=2 -DHID_GAP_BT_MS=5`.
 - Charger IC marking recorded in the hardware notes (`4056 NKG476000 2550`, TP4056-class assumed, not verified).
+
+### Changed
+- The PC app is now called **OpenZoomTKL Toolbox** (`OpenZoomTKLToolbox.exe`, release zip `OpenZoomTKLToolbox-<version>-windows.zip`). Settings stay in `%APPDATA%\OpenZoom`, so they carry over. Sidebar pages are now GIF Upload, Keyboard, Screen (weather, time, system monitor) and Settings. App version string is `1.0.0-rc.1`.
+- Restoring a settings backup now lists what actually changed (keys, brightness, effect, each Tool setting).
+- After the screen comes back (cable or power change), the clock is re-sent about 1 s later and again 4 s after. The PC app's system monitor frames no longer keep that from happening (it could take minutes before). **[HW]** owner 2026-12-08.
+
+### Notes
+- Settings saved by older firmware are kept. The VIA macro buffer is 8 bytes shorter (ends at 3751), which only matters if you use many macros.
+- Weather still needs the USB cable; there is no Bluetooth weather command.
+- Not tested on hardware in this release: settings backup and restore on the keyboard, reconnect after long sleep, battery life.
 
 ## v1.0.0-beta.3 (pre-release, 2026-12-08)
 
