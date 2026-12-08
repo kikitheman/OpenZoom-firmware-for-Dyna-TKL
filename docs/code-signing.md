@@ -25,6 +25,20 @@ The PC app sends no data anywhere on its own. The only network traffic is the we
 (Open-Meteo.com, city name or coordinates). Optional full CPU sensors use a helper that listens on `127.0.0.1` only and needs a
 one-time Windows administrator prompt that the user must confirm. The app does not collect, store or transmit personal data.
 
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+## Setting up signing (maintainer checklist)
+The workflow already contains the signing step. It runs only when the repository variable `SIGNPATH_ORGANIZATION_ID` is set.
+
+1. Apply for a free certificate at <https://signpath.org/apply> (needs a public, OSI-licensed project with releases).
+2. In SignPath: create the project with slug `OpenZoom`, link GitHub.com as trusted build system, and add an artifact
+   configuration whose root is `<zip-file>` containing `OpenZoomTKLToolbox.exe` (Authenticode).
+3. Add a signing policy with slug `release-signing` (manual approval).
+4. In GitHub: add the secret `SIGNPATH_API_TOKEN` and the variable `SIGNPATH_ORGANIZATION_ID`.
+5. Tag a release. Approve the request in SignPath. The workflow packs the signed exe.
+
+Until then the exe is unsigned and the release notes say so.
+
 ## Not affiliated
 OpenZoom is an independent project. It is not made, endorsed or supported by Meletrix. See `DISCLAIMER.md`.
 
