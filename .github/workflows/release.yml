@@ -106,9 +106,16 @@ jobs:
           mkdir -p build/release
           cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 build/release/
           # dfu-util (GPL-2.0) and libusb (LGPL-2.1) from MSYS2, the same projects the flasher has always shipped
-          /c/msys64/usr/bin/pacman.exe -Sy --noconfirm mingw-w64-x86_64-dfu-util
-          ls /c/msys64/mingw64/bin | grep -i "dfu-util\|libusb" || true
-          export DFU=/c/msys64/mingw64/bin/dfu-util.exe LIBUSB=/c/msys64/mingw64/bin/libusb-1.0.dll
+          PAC=/c/msys64/usr/bin/pacman.exe
+          $PAC -Sy --noconfirm || true
+          $PAC -Ss dfu | head -20 || true
+          for pkg in mingw-w64-x86_64-dfu-util mingw-w64-ucrt-x86_64-dfu-util dfu-util; do
+            if $PAC -S --noconfirm "$pkg"; then echo "installed $pkg"; break; fi
+          done
+          DFU=$(find /c/msys64 -name dfu-util.exe | head -1); LIBUSB=$(find /c/msys64 -name 'libusb-1.0.dll' | head -1)
+          echo "DFU=$DFU LIBUSB=$LIBUSB"
+          [ -n "$DFU" ] && [ -n "$LIBUSB" ] || { echo "dfu-util or libusb not found"; exit 1; }
+          export DFU LIBUSB
           bash tools/make_release_package.sh "$TAG"
       - uses: actions/upload-artifact@v7
         with:
