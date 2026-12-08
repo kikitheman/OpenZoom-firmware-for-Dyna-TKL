@@ -109,9 +109,9 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | A6 | PC app exe from the release zip (v1.0.0-beta.3), started and used | Tested on hardware | owner 2026-12-08: works |
 | F1 | Windows flasher (`Flash_OpenZoom.bat` from the v0.1.0-beta.2 release zip): backup, checksum check, flash | Tested on hardware | owner 2026-12-07, worked |
 | F2 | Deep sleep time setting (PC app Tool page) | Tested on hardware | owner 2026-12-08 |
-| F4 | Timers on the Tool page (lights off, screen off, Bluetooth dim) | Tested on hardware (read back in the app) | the timer effects themselves not yet timed |
+| F4 | Timers on the Tool page (lights off, screen off, Bluetooth dim) | Tested on hardware | owner 2026-12-08: the timers work |
 | F5 | Settings backup and restore | Tested in simulation (unit tests) | not tested on hardware |
-| F6 | Enter flash mode button | Compiles | not tested on hardware |
+| F6 | Enter flash mode button | Tested on hardware | owner 2026-12-08: the keyboard enters DFU from the app (fixed build) |
 | F7 | Screen clock restored from flash after total power loss (saved every 3 min; resent about 1 s after the screen returns) | Tested on hardware | owner 2026-12-08, PC app closed: time came back at once. With the PC app's system monitor running it was slow before the fix; that case not retested |
 | F3 | Screen clock corrected after processor deep sleep (ERTC on LICK, calibrated) | Tested on hardware | owner 2026-12-08, time right after a sleep; accuracy over long sleeps and the calibration range not measured |
 | K5b | Key held on 2.4 GHz while the cable is plugged in | Known limitation | receiver keeps the key down until the cable is unplugged; same on stock firmware; 7 workarounds tried, none worked (see user guide) |
