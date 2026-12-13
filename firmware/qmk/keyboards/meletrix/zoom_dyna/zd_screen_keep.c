@@ -5,11 +5,13 @@
 #include "zd_screen.h"
 #include "zd_screen_keep.h"
 #include "zd_trace.h"
+#include "zd_sleep.h"
+#include "zd_clock_core.h"
 
 #define CMD_DATETIME 0x38
 #define CMD_WEATHER 0xFE
 #define WEATHER_LEN 8  // 00, icon, current(2), max(2), min(2)
-#define DATETIME_LEN 10 // 00 01 year(2) month day hour minute second weekday
+#define DATETIME_LEN ZD_DT_LEN // 00 01 year(2) month day hour minute second weekday
 #define QUIET_MS 5000   // never interleave with host traffic (uploads!)
 #define FIRST_DELAY_MS 800   // after the screen comes up (was 3000: the clock showed the default for 3 s)
 #define SECOND_SEND_MS 4000 // sent again this long after the first one, in case the module's own start-up overwrote it
@@ -23,7 +25,8 @@
 // 16 bytes: magic, weather, time of the last save (year hi/lo, month, day, hour, minute; year 0 = none), one check byte over all.
 // The saved time lets the clock start from the last known time after all power was removed (screen unplugged and battery
 // disconnected). It is only the time of the last save: the outage itself cannot be counted, so the clock is behind until the
-// PC app (or phone) sends the real time.
+// PC app (or phone) sends the real time. After a processor reset without a power loss the ERTC anchor (zd_sleep.c) is used
+// instead: it has counted through the reset.
 #define TIME_SAVE_EVERY_MS (3UL * 60UL * 1000UL)
 // The PC app's system monitor sends a frame every second or so, so the host is never quiet: after waiting this long past
 // the due time the save goes ahead anyway (one short flash write, still only while no key is being used).
@@ -37,9 +40,12 @@ typedef struct {
 
 static bool     loaded;
 static bool     weather_ok, time_ok;
+static bool     time_stale;  // a deep sleep of unknown length happened since the time was set: do not show or save it
 static uint8_t  weather[WEATHER_LEN];
-static uint8_t  dt[DATETIME_LEN];
-static uint32_t dt_ms;       // timer_read32() when dt was set
+static uint8_t  dt[DATETIME_LEN]; // bytes 0 and 1 are the host's frame head (00 01); the time itself is dt_secs
+static uint32_t dt_secs;     // date/time as seconds since 2000-01-01 at dt_ms
+static uint32_t dt_ms;       // timer_read32() when dt_secs was valid
+static uint8_t  flash_time[6]; // time fields of the flash copy, kept when the RAM time is stale or unknown
 static uint32_t last_host_ms;
 static bool     was_on;
 static uint32_t due_time, due_weather;
@@ -64,14 +70,15 @@ static uint8_t xor_check(const keep_t *k) {
     return x;
 }
 
-static bool leap(uint16_t y);
 static void now_payload(uint8_t out[DATETIME_LEN]);
 
-// Screen weekday byte: Sunday = 0 .. Saturday = 6 (same as the PC app).
-static uint8_t weekday_of(uint16_t y, uint8_t m, uint8_t d) {
-    static const uint8_t t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-    if (m < 3) y--;
-    return (y + y / 4 - y / 100 + y / 400 + t[(m - 1) % 12] + d) % 7; // 0 = Sunday
+static void set_time(uint32_t secs) {
+    dt[0]      = 0;
+    dt[1]      = 1;
+    dt_secs    = secs;
+    dt_ms      = timer_read32();
+    time_ok    = true;
+    time_stale = false;
 }
 
 static void load(void) {
@@ -80,24 +87,26 @@ static void load(void) {
     eeprom_read_block(&k, (void *)(uintptr_t)KEEP_ADDR, sizeof(k));
     zd_trace.keep_load = 1 | (k.magic == KEEP_MAGIC ? 2 : 0) | (k.check == xor_check(&k) ? 4 : 0);
     zd_trace.keep_year = ((uint16_t)k.time[0] << 8) | k.time[1];
-    if (k.magic == KEEP_MAGIC && k.check == xor_check(&k)) {
+    bool flash_ok = k.magic == KEEP_MAGIC && k.check == xor_check(&k);
+    if (flash_ok) {
         memcpy(weather, k.weather, WEATHER_LEN);
+        memcpy(flash_time, k.time, sizeof(flash_time));
         weather_ok = true;
+    }
+    // A processor reset without a power loss: the ERTC counted through it, so its anchor gives the real time (to LICK
+    // accuracy). Only after a power loss is the flash copy, up to 3 minutes old and not counting the outage, the best guess.
+    uint32_t secs;
+    if (zd_ertc_boot_wall(&secs)) {
+        set_time(secs);
+        zd_trace.keep_load |= 16;
+        return;
+    }
+    if (flash_ok) {
         uint16_t y = ((uint16_t)k.time[0] << 8) | k.time[1];
-        if (y >= 2024 && y <= 2099 && k.time[2] >= 1 && k.time[2] <= 12 && k.time[3] >= 1 && k.time[3] <= 31 && k.time[4] < 24 && k.time[5] < 60) {
-            dt[0] = 0;
-            dt[1] = 1;
-            dt[2] = k.time[0];
-            dt[3] = k.time[1];
-            dt[4] = k.time[2];
-            dt[5] = k.time[3];
-            dt[6] = k.time[4];
-            dt[7] = k.time[5];
-            dt[8] = 0;
-            dt[9] = weekday_of(y, k.time[2], k.time[3]);
-            dt_ms   = timer_read32();
+        secs       = zd_clock_to_secs(y, k.time[2], k.time[3], k.time[4], k.time[5], 0);
+        if (y >= 2024 && y <= 2099 && secs != ZD_CLOCK_INVALID) {
+            set_time(secs); // approximate until the host sends the real time (it replaces this)
             zd_trace.keep_load |= 8;
-            time_ok = true; // approximate until the host sends the real time (it replaces this)
         }
     }
 }
@@ -105,7 +114,7 @@ static void load(void) {
 static void save_weather(void) {
     keep_t k = {.magic = KEEP_MAGIC};
     memcpy(k.weather, weather, WEATHER_LEN);
-    if (time_ok) {
+    if (time_ok && !time_stale) {
         uint8_t p[DATETIME_LEN];
         now_payload(p);
         k.time[0] = p[2];
@@ -114,7 +123,10 @@ static void save_weather(void) {
         k.time[3] = p[5];
         k.time[4] = p[6];
         k.time[5] = p[7];
+    } else {
+        memcpy(k.time, flash_time, sizeof(flash_time)); // keep the last good time rather than a wrong one
     }
+    memcpy(flash_time, k.time, sizeof(flash_time));
     time_saved_ms = timer_read32();
     k.check = xor_check(&k);
     uint32_t t0 = zd_cyc();
@@ -139,55 +151,51 @@ void zd_keep_note(const uint8_t *f, uint16_t len) {
             weather_dirty = true; // written by zd_keep_task when the keyboard is quiet
         }
     } else if (f[1] == CMD_DATETIME && plen == DATETIME_LEN) {
-        memcpy(dt, p, DATETIME_LEN);
-        dt_ms   = timer_read32();
-        if (!time_ok) time_saved_ms = dt_ms;
-        time_ok = true;
+        uint32_t secs = zd_clock_payload_secs(p);
+        if (secs != ZD_CLOCK_INVALID) {
+            bool was_ok = time_ok;
+            set_time(secs);
+            dt[0] = p[0];
+            dt[1] = p[1];
+            if (!was_ok) time_saved_ms = dt_ms;
+            zd_ertc_anchor(secs); // the real time, kept through a processor reset
+        }
     }
+}
+
+// Whole seconds since dt_ms are moved into dt_secs, so timer_read32() - dt_ms stays small (no wrap after 49 days).
+static uint32_t now_secs(void) {
+    uint32_t el = timer_read32() - dt_ms;
+    dt_secs += el / 1000;
+    dt_ms += (el / 1000) * 1000;
+    return dt_secs;
 }
 
 void zd_keep_slept(uint32_t ms) {
-    if (time_ok) dt_ms -= ms; // now_payload adds (timer - dt_ms), so this adds the time the timer missed
+    if (!time_ok) return;
+    now_secs();
+    dt_secs += ms / 1000; // the time the timer missed
+    dt_ms -= ms % 1000;
 }
 
-static bool leap(uint16_t y) {
-    return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+void zd_keep_slept_unknown(void) {
+    if (time_ok) time_stale = true;
 }
 
-// dt advanced by the time since it was set. Only valid while the keyboard has kept running.
+bool zd_keep_now_secs(uint32_t *secs) {
+    if (!loaded || !time_ok || time_stale) return false;
+    *secs = now_secs();
+    return true;
+}
+
+// The stored date/time advanced by the time since it was set.
 static void now_payload(uint8_t out[DATETIME_LEN]) {
-    memcpy(out, dt, DATETIME_LEN);
-    uint32_t add = (timer_read32() - dt_ms) / 1000;
-    uint32_t sec = out[8] + (add % 60);
-    uint32_t min = out[7] + (add / 60) % 60 + sec / 60;
-    uint32_t hr  = out[6] + (add / 3600) % 24 + min / 60;
-    uint32_t days = add / 86400 + hr / 24;
-    out[8] = sec % 60;
-    out[7] = min % 60;
-    out[6] = hr % 24;
-    uint16_t year = ((uint16_t)out[2] << 8) | out[3];
-    uint8_t  mon = out[4], day = out[5];
-    out[9] = (out[9] + days) % 7;
-    static const uint8_t mlen[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    while (days--) {
-        uint8_t ml = mlen[(mon - 1) % 12] + ((mon == 2 && leap(year)) ? 1 : 0);
-        if (++day > ml) {
-            day = 1;
-            if (++mon > 12) {
-                mon = 1;
-                year++;
-            }
-        }
-    }
-    out[2] = year >> 8;
-    out[3] = year & 0xFF;
-    out[4] = mon;
-    out[5] = day;
+    zd_clock_payload(now_secs(), dt, out);
 }
 
 void zd_keep_task(void) {
     if (!loaded) load();
-    if (time_ok && !weather_dirty && timer_elapsed32(time_saved_ms) >= TIME_SAVE_EVERY_MS) weather_dirty = true; // save the time too
+    if (time_ok && !time_stale && !weather_dirty && timer_elapsed32(time_saved_ms) >= TIME_SAVE_EVERY_MS) weather_dirty = true; // save the time too
     if (weather_dirty && last_input_activity_elapsed() >= KEEP_SAVE_IDLE_MS && (!last_host_ms || timer_elapsed32(last_host_ms) >= KEEP_SAVE_HOST_QUIET_MS || timer_elapsed32(time_saved_ms) >= TIME_SAVE_EVERY_MS + TIME_SAVE_FORCE_MS)) {
         weather_dirty = false;
         save_weather();
@@ -201,7 +209,7 @@ void zd_keep_task(void) {
     }
     was_on = on;
     if (!on || (last_host_ms && timer_elapsed32(last_host_ms) < QUIET_MS)) return;
-    if (time_ok && (int32_t)(now - due_time) >= 0) {
+    if (time_ok && !time_stale && (int32_t)(now - due_time) >= 0) { // a stale time is not shown as if it were right
         uint8_t p[DATETIME_LEN];
         now_payload(p);
         if (zd_screen_send(CMD_DATETIME, p, DATETIME_LEN)) {

@@ -3,6 +3,7 @@
 // screen module and sends them again after the module comes back, because the module forgets
 // them when it loses power (screen cable unplugged).
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 // Call with every complete A5 frame the host sends to the screen (cmd 0x38 date/time, 0xFE weather).
@@ -12,3 +13,8 @@ void zd_keep_task(void);
 // The processor was in deep sleep for this many milliseconds, during which timer_read32() did not run:
 // move the stored date/time forward by that much. Does nothing until the host has sent a date/time.
 void zd_keep_slept(uint32_t ms);
+// The processor slept for a time nobody measured: the stored date/time is wrong by an unknown amount. It is no longer
+// sent to the screen or saved until the host sends the real time again.
+void zd_keep_slept_unknown(void);
+// Current date/time as seconds since 2000-01-01 (zd_clock_core.h). False if unknown or stale.
+bool zd_keep_now_secs(uint32_t *secs);

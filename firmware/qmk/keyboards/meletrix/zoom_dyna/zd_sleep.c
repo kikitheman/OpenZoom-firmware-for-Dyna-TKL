@@ -11,6 +11,7 @@
 #include "zd_trace.h"
 #include "zd_screen_keep.h"
 #include "zd_sleep.h"
+#include "zd_clock_core.h"
 
 #ifndef ZD_SLEEP_ANALOG_PINS
 #    define ZD_SLEEP_ANALOG_PINS 0 // 1: every other pin goes analog while asleep, as stock (no effect on the screen reset when tried)
@@ -85,28 +86,42 @@ static void pins_restore(void) {
 #endif // ZD_SLEEP_ANALOG_PINS
 
 // ---- Clock that keeps running during processor deep sleep (ZD_SLEEP_TIME_FIX) ------------------------------------
-// timer_read32() stops in deep sleep, so the screen clock fell behind by the sleep time. The ERTC (battery powered
-// domain) is not stopped by deep sleep (assumed from the datasheet, NOT verified on hardware). A 32.768 kHz crystal is
-// not confirmed on this board, so the ERTC runs from LICK (internal, nominal 40 kHz, can be off by tens of percent).
-// Therefore the ERTC is calibrated against timer_read32() while the processor is awake (see ertc_sample).
-// Not verified on hardware: register behaviour below comes from the header and the usual ERTC model, not from a test.
+// timer_read32() stops in deep sleep, so the screen clock (zd_screen_keep.c) needs the time spent asleep from a clock that
+// keeps running there. The ERTC (battery powered domain) is assumed to keep counting in deep sleep (usual AT32/STM32 model:
+// the ERTC can wake the chip from deep sleep, so its clock must run; NOT verified on this board). A 32.768 kHz crystal is
+// not confirmed on this board, so the ERTC runs from LICK (internal, nominal 40 kHz, can be off by tens of percent) and is
+// calibrated against timer_read32() while the processor is awake (see ertc_sample).
+//
+// Changes 2026-12-13 (screen clock stood still over a deep sleep, owner report):
+// - ChibiOS reset the whole battery powered domain at every start (hal_lld_battery_powered_domain_init: our LICK choice
+//   differed from the board's AT32_ERTCSEL = NOCLOCK), so any processor reset threw the ERTC count away and the clock fell
+//   back to the flash copy, saved up to 3 minutes before the sleep. mcuconf.h now names LICK as the ERTC clock, so the
+//   domain is kept, and an anchor (wall time at an ERTC count) is kept in the ERTC data registers BPR1..BPR5. After a reset
+//   the clock is rebuilt from it.
+// - The count is read from DATE and TIME (days and seconds), not only the seconds of the day: sleeps over 24 h are counted.
+// - A sleep that cannot be measured (ERTC not started, or never seen counting) no longer leaves the old time on the screen as
+//   if it were right: the time is marked stale and not sent to the screen until the host sends the real time.
+// Register behaviour below comes from the device header and the usual ERTC model, not from a test on this board.
 #ifndef ZD_SLEEP_TIME_FIX
 #    define ZD_SLEEP_TIME_FIX 1
 #endif
 
 #if ZD_SLEEP_TIME_FIX
-// ERTC "second" = LICK / ((DIVA+1) * (DIVB+1)) = 40000 / (128 * 312) = 1.0016 Hz nominal, 998.4 ms. Only the
-// seconds part of TIME is used (sub-seconds would need an assumption about the count direction).
+// ERTC "second" = LICK / ((DIVA+1) * (DIVB+1)) = 40000 / (128 * 312) = 1.0016 Hz nominal, 998.4 ms.
 #    define ERTC_DIVA 127
 #    define ERTC_DIVB 311
-#    define ERTC_NOMINAL_MS_X10 9984
-#    define ERTC_CAL_MIN_MS 60000UL // calibrate only from this much awake time
+#    define ERTC_DIV_VALUE (((uint32_t)ERTC_DIVA << 16) | ERTC_DIVB)
+#    define ERTC_CAL_MIN_MS 60000UL                    // calibrate only from this much awake time
+#    define ANCHOR_EVERY_MS (10UL * 60UL * 1000UL)     // refresh the anchor while awake
 
-static bool     ertc_up;                    // initialisation mode was entered and left
-static uint32_t ertc_last_sod, ertc_ticks_total; // seconds-of-day at the last read, ticks since start (wraps every 24 h in hardware)
-static uint32_t seg_ticks, seg_ms;          // start of the current awake stretch
-static uint32_t cal_ticks, cal_ms;          // awake time measured in both clocks
-static uint32_t sleep_ticks;                // ticks at deep-sleep entry
+static bool     ertc_up;        // the ERTC is counting with our divider (started now, or kept over a reset)
+static bool     ertc_kept;      // ERTC and anchor were kept over the last reset (zd_ertc_boot_wall may be used once)
+static uint32_t ertc_first;     // count when this run started using the ERTC
+static uint32_t seg_ticks, seg_ms; // start of the current awake stretch
+static uint32_t cal_ticks, cal_ms; // awake time measured in both clocks
+static uint32_t prior_us;       // us per tick restored from the anchor (0 = nominal), used until this run calibrates
+static uint32_t sleep_ticks;    // count at deep-sleep entry (ZD_CLOCK_INVALID = not taken)
+static bool     ertc_running;   // the count has been seen to advance in this run
 
 // Bounded wait: the ERTC bus access can be slow and nothing here may hang the start-up.
 static bool wait_set(volatile uint32_t *reg, uint32_t mask, bool want) {
@@ -117,49 +132,117 @@ static bool wait_set(volatile uint32_t *reg, uint32_t mask, bool want) {
     return true;
 }
 
+static volatile uint32_t *bpr(uint8_t i) {
+    return &ERTC->BPR1 + i; // BPR1..BPR20 are consecutive words (device header)
+}
+
+// Seconds since the ERTC start, from DATE and TIME (direct read, DREN). Re-read at 23:59:59 so a date that turned between
+// the two reads is not paired with the old time.
+static uint32_t ertc_count(void) {
+    for (uint8_t tries = 0; tries < 3; tries++) {
+        uint32_t t = ERTC->TIME, d = ERTC->DATE;
+        uint32_t c = zd_ertc_count(t, d);
+        if (c == ZD_CLOCK_INVALID) continue; // caught mid-update: read again
+        if (c % 86400UL == 86399UL && ERTC->TIME != t) continue;
+        return c;
+    }
+    return ZD_CLOCK_INVALID;
+}
+
+static uint32_t us_per_tick(bool *calibrated) {
+    uint32_t us = zd_ertc_us_per_tick(cal_ms, cal_ticks, ERTC_CAL_MIN_MS);
+    *calibrated = us != 0;
+    return us ? us : prior_us;
+}
+
+static void anchor_write(uint32_t wall) {
+    if (!ertc_up || wall == ZD_CLOCK_INVALID) return;
+    uint32_t c = ertc_count();
+    if (c == ZD_CLOCK_INVALID) return;
+    bool     cal;
+    uint32_t w[ZD_ANCHOR_WORDS];
+    zd_anchor_make(w, wall, c, us_per_tick(&cal));
+    ERTC->WP = 0xCA; // the data registers may not need it; harmless
+    ERTC->WP = 0x53;
+    for (uint8_t i = 0; i < ZD_ANCHOR_WORDS; i++) *bpr(i) = w[i];
+    ERTC->WP = 0xFF;
+}
+
+static void anchor_clear(void) {
+    ERTC->WP = 0xCA;
+    ERTC->WP = 0x53;
+    for (uint8_t i = 0; i < ZD_ANCHOR_WORDS; i++) *bpr(i) = 0;
+    ERTC->WP = 0xFF;
+}
+
 void zd_ertc_init(void) {
     CRM->APB1EN |= CRM_APB1EN_PWCEN;
     PWC->CTRL |= PWC_CTRL_BPWEN; // ChibiOS already does this; harmless
-    CRM->CTRLSTS |= CRM_CTRLSTS_LICKEN;
+    CRM->CTRLSTS |= CRM_CTRLSTS_LICKEN; // mcuconf.h also starts it early in at32_clock_init
     if (!wait_set(&CRM->CTRLSTS, CRM_CTRLSTS_LICKSTBL, true)) return;
-    if (!(CRM->BPDC & CRM_BPDC_ERTCEN)) { // ChibiOS clears BPDC at every start once it holds a clock choice
-        CRM->BPDC |= CRM_BPDC_ERTCSEL_LICK;
-        CRM->BPDC |= CRM_BPDC_ERTCEN;
-        for (volatile uint8_t i = 0; i < 64; i++) { // ChibiOS errata note: first ERTC access needs a short pause
+
+    // Kept over a reset: ERTC on LICK, our divider and direct read, a valid anchor, and a count not behind it.
+    bool running = (CRM->BPDC & CRM_BPDC_ERTCEN) && (CRM->BPDC & CRM_BPDC_ERTCSEL_Msk) == CRM_BPDC_ERTCSEL_LICK;
+    if (running && ERTC->DIV == ERTC_DIV_VALUE && (ERTC->CTRL & ERTC_CTRL_DREN)) {
+        uint32_t w[ZD_ANCHOR_WORDS];
+        for (uint8_t i = 0; i < ZD_ANCHOR_WORDS; i++) w[i] = *bpr(i);
+        if (zd_anchor_wall_now(w, ertc_count()) != ZD_CLOCK_INVALID) {
+            ertc_up   = true;
+            ertc_kept = true;
+            prior_us  = (w[3] >= ZD_ERTC_MIN_US_PER_TICK && w[3] <= ZD_ERTC_MAX_US_PER_TICK) ? w[3] : 0;
         }
     }
-    ERTC->WP  = 0xCA;
-    ERTC->WP  = 0x53;
-    ERTC->STS = ERTC_STS_IMEN; // enter initialisation mode (written whole: the other bits are flags)
-    if (wait_set(&ERTC->STS, ERTC_STS_IMF, true)) {
-        ERTC->DIV  = ((uint32_t)ERTC_DIVA << 16) | ERTC_DIVB;
-        ERTC->TIME = 0;                          // 24 h format, 00:00:00
-        ERTC->CTRL = ERTC_CTRL_DREN;             // read the calendar directly, no shadow register that may be stale after sleep
-        ERTC->STS  = 0;                          // leave initialisation mode: the counter starts
-        ertc_up    = true;
+
+    if (!ertc_up) {
+        if (!(CRM->BPDC & CRM_BPDC_ERTCEN)) {
+            CRM->BPDC = (CRM->BPDC & ~CRM_BPDC_ERTCSEL_Msk) | CRM_BPDC_ERTCSEL_LICK;
+            CRM->BPDC |= CRM_BPDC_ERTCEN;
+            for (volatile uint8_t i = 0; i < 64; i++) { // ChibiOS errata note: first ERTC access needs a short pause
+            }
+        }
+        ERTC->WP  = 0xCA;
+        ERTC->WP  = 0x53;
+        ERTC->STS = ERTC_STS_IMEN; // enter initialisation mode (written whole: the other bits are flags)
+        if (wait_set(&ERTC->STS, ERTC_STS_IMF, true)) {
+            ERTC->DIV  = ERTC_DIV_VALUE;
+            ERTC->TIME = 0;                  // 24 h format, 00:00:00
+            ERTC->DATE = ZD_ERTC_DATE_START; // 2000-01-01, so the count runs for decades
+            ERTC->CTRL = ERTC_CTRL_DREN;     // read the calendar directly, no shadow register that may be stale after sleep
+            ERTC->STS  = 0;                  // leave initialisation mode: the counter starts
+            ertc_up    = true;
+        }
+        ERTC->WP = 0xFF;
+        if (ertc_up) anchor_clear(); // an anchor from before belongs to a count that was just restarted
     }
-    ERTC->WP = 0xFF;
-    ertc_last_sod = 0;
-    seg_ticks     = 0;
-    seg_ms        = timer_read32();
-    zd_trace.ertc_state = ertc_up ? 1 : 0;
+
+    ertc_first  = ertc_up ? ertc_count() : ZD_CLOCK_INVALID;
+    seg_ticks   = ertc_first;
+    seg_ms      = timer_read32();
+    sleep_ticks = ZD_CLOCK_INVALID;
+    if (ertc_first == ZD_CLOCK_INVALID) ertc_up = false;
+    zd_trace.ertc_state = (ertc_up ? 1 : 0) | (ertc_kept ? 8 : 0);
 }
 
-// Ticks since start, unwrapped. Must be called at least once per 24 h of awake time (it is, every 10 s).
-static uint32_t ertc_ticks(void) {
-    uint32_t t   = ERTC->TIME; // BCD hh:mm:ss
-    uint32_t sod = ((((t >> 20) & 3) * 10 + ((t >> 16) & 15)) * 60 + ((t >> 12) & 7) * 10 + ((t >> 8) & 15)) * 60 + ((t >> 4) & 7) * 10 + (t & 15);
-    if (sod >= 86400) sod = ertc_last_sod; // not a valid time: ignore this reading
-    ertc_ticks_total += (sod + 86400 - ertc_last_sod) % 86400;
-    ertc_last_sod = sod;
-    return ertc_ticks_total;
+// The wall time kept through a processor reset, once, for zd_screen_keep.c. False if there is none.
+bool zd_ertc_boot_wall(uint32_t *wall) {
+    if (!ertc_kept) return false;
+    ertc_kept = false;
+    uint32_t w[ZD_ANCHOR_WORDS];
+    for (uint8_t i = 0; i < ZD_ANCHOR_WORDS; i++) w[i] = *bpr(i);
+    *wall = zd_anchor_wall_now(w, ertc_count());
+    return *wall != ZD_CLOCK_INVALID;
+}
+
+void zd_ertc_anchor(uint32_t wall) {
+    anchor_write(wall);
 }
 
 // Add the awake stretch since the last call to the calibration pair. Old data is halved after 10 minutes so the
 // ratio follows temperature and battery voltage (LICK drifts with both).
 static void ertc_sample(void) {
     if (!ertc_up) return;
-    uint32_t t = ertc_ticks(), ms = timer_read32();
+    uint32_t t = ertc_count(), ms = timer_read32();
+    if (t == ZD_CLOCK_INVALID || t < seg_ticks) return;
     cal_ticks += t - seg_ticks;
     cal_ms += ms - seg_ms;
     seg_ticks = t;
@@ -168,32 +251,48 @@ static void ertc_sample(void) {
         cal_ms /= 2;
         cal_ticks /= 2;
     }
-    if (t > 3) zd_trace.ertc_state |= 2; // the counter has been seen to advance
+    if (t > ertc_first + 3) { // the counter has been seen to advance
+        ertc_running = true;
+        zd_trace.ertc_state |= 2;
+    }
 }
 
 static uint32_t ticks_to_ms(uint32_t ticks) {
-    // Ratio sanity range 400..2500 ms per tick: outside it something is wrong, use the nominal value.
-    if (cal_ms >= ERTC_CAL_MIN_MS && cal_ticks && cal_ms > 400UL * cal_ticks && cal_ms < 2500UL * cal_ticks) {
-        zd_trace.ms_per_tick_x10 = (uint32_t)cal_ms * 10 / cal_ticks;
+    bool     cal;
+    uint32_t us              = us_per_tick(&cal);
+    zd_trace.ms_per_tick_x10 = cal ? (uint16_t)(us / 100) : 0;
+    if (cal) {
         zd_trace.ertc_state |= 4;
-        return (uint32_t)((uint64_t)ticks * cal_ms / cal_ticks);
+    } else {
+        zd_trace.ertc_state &= ~4;
     }
-    zd_trace.ms_per_tick_x10 = 0;
-    zd_trace.ertc_state &= ~4;
-    return ticks * (ERTC_NOMINAL_MS_X10 / 10) + ticks * (ERTC_NOMINAL_MS_X10 % 10) / 10;
+    return zd_ertc_ticks_to_ms(ticks, us);
 }
 
 static void ertc_before_sleep(void) {
+    sleep_ticks = ZD_CLOCK_INVALID;
     if (!ertc_up) return;
     ertc_sample();
     sleep_ticks = seg_ticks;
+    uint32_t wall;
+    if (zd_keep_now_secs(&wall)) anchor_write(wall); // fresh anchor, in case the sleep ends in a reset
 }
 
 static void ertc_after_sleep(void) {
-    if (!ertc_up) return;
-    uint32_t t       = ertc_ticks();
-    uint32_t slept   = t - sleep_ticks;
-    uint32_t ms      = ticks_to_ms(slept);
+    uint32_t t = ertc_up ? ertc_count() : ZD_CLOCK_INVALID;
+    if (t != ZD_CLOCK_INVALID && sleep_ticks != ZD_CLOCK_INVALID && t > sleep_ticks) ertc_running = true;
+    // Not measurable: no ERTC, no reading, or a counter that has never been seen to move (awake or across this sleep).
+    if (t == ZD_CLOCK_INVALID || sleep_ticks == ZD_CLOCK_INVALID || t < sleep_ticks || !ertc_running) {
+        zd_trace.ertc_state |= 16;
+        zd_keep_slept_unknown();
+        if (t != ZD_CLOCK_INVALID) {
+            seg_ticks = t;
+            seg_ms    = timer_read32();
+        }
+        return;
+    }
+    uint32_t slept            = t - sleep_ticks;
+    uint32_t ms               = ticks_to_ms(slept);
     zd_trace.slept_ticks_last = slept;
     zd_trace.slept_ms_last    = ms;
     if (ms && zd_trace.time_fixes != 0xFF) zd_trace.time_fixes++;
@@ -203,8 +302,17 @@ static void ertc_after_sleep(void) {
 }
 #else
 void zd_ertc_init(void) {}
+bool zd_ertc_boot_wall(uint32_t *wall) {
+    (void)wall;
+    return false;
+}
+void zd_ertc_anchor(uint32_t wall) {
+    (void)wall;
+}
 static inline void ertc_before_sleep(void) {}
-static inline void ertc_after_sleep(void) {}
+static inline void ertc_after_sleep(void) {
+    zd_keep_slept_unknown(); // nothing measured the sleep
+}
 #endif // ZD_SLEEP_TIME_FIX
 
 static void deep_sleep(void) {
@@ -289,10 +397,15 @@ void zd_sleep_task(bool blanked) {
     }
 
 #if ZD_SLEEP_TIME_FIX
-    static uint32_t sampled;
+    static uint32_t sampled, anchored;
     if (timer_elapsed32(sampled) >= 10000) { // an ERTC read can hold the bus for a while: not every pass
         sampled = timer_read32();
         ertc_sample();
+        uint32_t wall;
+        if (timer_elapsed32(anchored) >= ANCHOR_EVERY_MS && zd_keep_now_secs(&wall)) {
+            anchored = timer_read32();
+            anchor_write(wall); // a reset while awake then loses only the LICK error since this point
+        }
     }
 #endif
 

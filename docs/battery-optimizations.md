@@ -71,3 +71,49 @@ Owner test (needs the build flashed; battery mode, deep sleep on, short idle tim
 2. Leave it idle until it deep-sleeps (screen dark, no PC app connected). Wait a known time, for example 10 minutes (use a watch).
 3. Press a key. After the screen comes back, the clock should be about 10 minutes later than before, not the old time. Run `trace`: `last_slept_ms` about 600000, `time_fixes` 1, `ertc_state` 7.
 4. Report `last_slept_ms` against the real time, and whether the keyboard woke as fast as before.
+
+### Update 2026-12-13: clock still stood still after a deep sleep (owner report) - built, not hardware-tested
+
+Report: after a deep sleep the screen showed the time at which the keyboard went to sleep and counted on from there.
+
+What the code shows (V = verified in our code or the ChibiOS source, A = assumption):
+- V: the clock is software only. `zd_screen_keep.c` keeps the last host time plus `timer_read32()`; it re-sends that to the
+  screen module 0.8 s and 4.8 s after the screen comes back, then every minute, so whatever the keyboard believes overwrites
+  the module's own clock. Only the ERTC path (`zd_keep_slept`) adds the sleep time.
+- V: every path where that path adds nothing gives exactly the reported symptom: ERTC not started (`ertc_state` b0 = 0), ERTC
+  never seen counting, or the keyboard restarting instead of resuming. The old code did not tell these apart and sent the
+  frozen time as if it were right.
+- V: ChibiOS reset the whole battery powered domain at every start (`hal_lld_battery_powered_domain_init`, AT32F402_405
+  `hal_lld.c`), because our LICK choice differed from the board's `AT32_ERTCSEL = NOCLOCK`. So any processor reset during
+  or after a sleep threw the ERTC count away, and the clock restarted from the flash copy saved up to 3 minutes before the
+  sleep - the time "when it went to sleep".
+- V: only the seconds of the day were read, so sleeps over 24 h lost whole days.
+- A: which of these happened on the owner's keyboard is not known (no trace from that sleep). The ERTC counting in deep
+  sleep is still an assumption from the usual ERTC model, not measured on this board.
+
+Changes:
+- `mcuconf.h`: `AT32_ERTCSEL = LICK`, `AT32_LICK_ENABLED = TRUE` (HAL_USE_RTC stays off). ChibiOS now keeps the battery
+  powered domain over a reset (checked in the disassembly of `hal_lld_init`: the compare is against 0x200, LICK).
+- `zd_sleep.c`: the ERTC is started at 2000-01-01 and read as days plus seconds (multi-year range). An anchor (wall time,
+  ERTC count, calibration, check word) is written to ERTC data registers BPR1..BPR5 when the host sets the time, at every
+  deep-sleep entry and every 10 minutes awake. At start-up an intact ERTC with a valid anchor is kept, not re-initialised.
+- `zd_screen_keep.c`: after a reset without power loss the time is rebuilt from the anchor (`keep_load` b4) before the flash
+  copy is considered. A deep sleep that cannot be measured marks the time stale (`ertc_state` b4): it is not sent to the screen
+  or saved to flash until the host sends the time again. The time is now kept as seconds since 2000 (`zd_clock_core.h`, unit
+  test `tests/clock`), which also removes the 49-day wrap of `timer_read32()`.
+- Not changed: the screen module only gets the time from us when the USB host or the keyboard sends it; a Bluetooth sync by
+  the PC app goes to the module directly and the keyboard does not see it.
+
+Owner test for this update (battery, deep sleep set to 1 minute in the PC app):
+1. Flash, plug the cable, let the PC app sync the time, unplug. Keep typing now and then for 2 minutes (calibration).
+2. Leave it alone until the screen goes dark, wait 10 minutes by a watch, press a key. Within about 5 s of the screen coming
+   back the clock should show the real time (within a few seconds per 10 minutes). Note what it shows before step 3: the
+   PC app syncs the time as soon as the cable is in.
+3. Plug the cable and run `winhid.py trace`: `sleep_clock` should show `last_slept_ms` near 600000, `ertc_state` with b0, b1
+   and b2 set (7) and b4 clear, `time_fixes` 1 or more. Look at the `run` lines: a new run started at the wake means the
+   keyboard reset; then `ertc_state` b3 and `saved_clock` load b4 should be set and the time still right.
+4. If the time is still the old one: report the whole trace output. `ertc_state` b4 set means the sleep could not be measured
+   (ERTC not running); `ertc_state` 0 means the ERTC did not start at all. `ertc_state` 3 or 7 with `last_slept_ms` near 0
+   after a 10-minute sleep would mean the ERTC counts while awake but stops in deep sleep on this chip: that case cannot be
+   told apart from a very short sleep in the firmware, so it is only visible here.
+5. Repeat once with a sleep across midnight or longer than an hour if possible.

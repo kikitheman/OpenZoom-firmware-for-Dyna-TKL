@@ -145,9 +145,9 @@ if __name__ == '__main__':
             print('run -%d: start=%-10s end=%-12s stage=%-11s ms=%5d up=%5ds vbus=%d wl=%d shift=%d scr_on=%d asleep=%d usb_susp=%d low<2.9V=%d (last %s s) scr_tx=%d scr_rx=%d batt=%d%% wakes=%d wake_link_ms=%d pc=%08x' % (i, '+'.join(flags) or hex(f), names.get(mark, mark), stages.get(stage, stage), ms, up, st & 1, st >> 1 & 1, st >> 2 & 1, st >> 3 & 1, st >> 4 & 1, st >> 5 & 1, low, 'never' if lows == 0xFFFF else lows, tx, rx, batt, wakes, wl, pc))
         sm = struct.unpack_from('<8H', data, 164)  # longest single call per task since power-up (us), see zd_trace.h ZD_STALL_*
         sl_ms, sl_tk, mpt, es, tf = struct.unpack_from('<IIHBB', data, 180)  # deep-sleep clock, zd_trace.h
-        print('sleep_clock: last_slept_ms=%d last_slept_ticks=%d ms_per_tick=%s ertc_state=%d(b0 started,b1 advancing,b2 calibrated) time_fixes=%d' % (sl_ms, sl_tk, ('%.1f' % (mpt / 10)) if mpt else 'uncalibrated', es, tf))
+        print('sleep_clock: last_slept_ms=%d last_slept_ticks=%d ms_per_tick=%s ertc_state=%d(b0 started,b1 advancing,b2 calibrated,b3 kept over reset,b4 sleep unmeasured: clock stale) time_fixes=%d' % (sl_ms, sl_tk, ('%.1f' % (mpt / 10)) if mpt else 'uncalibrated', es, tf))
         kl, ks, ky = struct.unpack_from('<BBH', data, 192)  # saved screen clock, zd_trace.h
-        print('saved_clock: load=%d(b0 ran,b1 magic ok,b2 check ok,b3 time restored) saves_since_start=%d year_in_flash=%d' % (kl, ks, ky))
+        print('saved_clock: load=%d(b0 ran,b1 magic ok,b2 check ok,b3 time restored from flash,b4 time rebuilt from ERTC) saves_since_start=%d year_in_flash=%d' % (kl, ks, ky))
         print('stall_max_us: rgb_flush=%d zw_task=%d radio_task=%d screen_task=%d sleep_task=%d flash_write=%d housekeeping=%d (loop_max_us above = longest whole pass in the last second)' % sm[:7])
     elif cmd == 'flog':  # OpenZoom: screen link events (kept over resets)
         h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
