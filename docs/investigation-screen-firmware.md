@@ -34,6 +34,22 @@ An open firmware on the screen module could draw its own screens, relay data fro
 | The brightness register guessed earlier is not the visible backlight: no way to dim the screen was found | V (hardware) |
 | Fonts, icons, the built-in animations and the user GIF slot sit above the 512 KB that was dumped (user GIFs near 10 MB, a dial record near 16 MB) | V |
 
+### The FR800x SDK and tools (obtained 2026-12-14)
+
+The official Gitee repository `freqchip/FR8000` answers HTTP 403 without an account, but a public fork ([suniv/FR8000](https://gitee.com/suniv/FR8000), last vendor commit July 2021, "repository doesn't specify license") could be cloned. It is kept in the private research folder, not in this repository.
+
+| Fact | Tag |
+|---|---|
+| Contents: drivers (including an 8080/6800 LCD driver, PSRAM, SPI, PWM, USB), FreeRTOS and RT-Thread ports, Keil projects, ROM symbol list, `FR8000.FLM` flash algorithm, `JLinkDevices.xml`, `fr8000_config.exe`, a flashing guide (FR800x v1.0.0, 2021-05) | V |
+| The BLE stack is only a closed library (`fr8000_stack.lib`, 1.6 MB, in the Keil/armcc archive format). No licence file; the repository states none | V |
+| GCC: a Makefile and linker script exist only for the FreeRTOS and RT-Thread examples, and they still link the FR801xH library name (`fr8010h_stack`) and the FR801xH flash address (0x01000000). So GCC support for FR800x is stale or absent, and whether GNU ld can link the armcc library is **unknown** | V / U |
+| **UART download pins on the FR800x: PA0 (chip RX) and PA1 (chip TX).** The boot program tries to talk to the PC tool right after power-up. Wiring order matters because the converter's TX can back-power the chip (connect ground last), or press reset after connecting | V (vendor guide) |
+| **SWD on PC6 (clock) and PC7**, J-Link device entry: Cortex-M3, flash window at **0x10000000**, work RAM 0x11000000, loader `FR8000.FLM`. This matches the module's own firmware (flash window 0x10000000) | V (vendor guide + Ghidra) |
+| The FR800x tool (`fr8000_config.exe`, Python 2.7) uses **the same serial command set as the FR801xH tool** (same opcodes 0 to 21, same packet layout, same `MAGIC` read enable); only the handshake text differs (`FR8000OK` instead of `FR801HOK`) | V (read offline, never run) |
+| On this chip the UART0 pins default to PA0 and PA1, which are exactly the boot UART pins, and the stock firmware's flash code parks PA0 and PA1 around writes. So the module's link to the keyboard is probably **on the boot UART pins** | I |
+
+If that last point holds, the keyboard processor's serial port to the screen (PB6/PB4) would reach the ROM boot loader, and the module could be reflashed through the keyboard itself, if the module can be reset into the boot window (the roles of the three control pins PA4, PA11, PC15 on the keyboard side are unknown). That would be a recovery path without soldering. It needs checking with a logic analyser and the board.
+
 ### The vendor's download tool (read offline, FR801xH version, never run)
 
 `FR8010H_Download_Tool.exe` is a Python 2.7 / Qt program. Unpacked offline, its `uart` module shows the **ROM boot protocol** over a serial port (115200 8N1, baud can be raised to 230400, 460800 or 921600):
@@ -59,10 +75,12 @@ The earlier hope that the stock firmware could be made to carry data from the PC
 
 Zero risk, done in this session: read the existing dump analysis; unpack and read the vendor tool offline (above); write the read-only full-flash backup tool.
 
+Done 2026-12-14: the FR800x SDK and tools were obtained (above) and read; the backup tool was checked on the first 8 KB (identical to the earlier dump) and a full read-only backup was started (see Status at the end).
+
 Next, zero risk (owner):
-1. Download the FR800x SDK, the FR800x download tool and the English datasheet in a browser (Gitee `freqchip/fr8000`, freqchip.com); read the SDK licence and whether it includes the BLE stack as source or library.
-2. Photograph both sides of the screen module's board; re-read the chip marking; look for test pads (UART, SWD, reset).
-3. Run `tools/screen_flash_backup.py` twice and compare the two hashes (read-only, the same command the earlier dump used).
+1. Photograph both sides of the screen module's board; re-read the chip marking; look for the UART pads (PA0/PA1), SWD pads (PC6/PC7), reset and ground.
+2. Capture the serial lines to the screen module with a logic analyser while the keyboard powers up.
+3. Read the SDK licence situation with Freqchip (sales@freqchip.com is the contact their repository gives), since the SDK declares none.
 
 Then, only if the SDK is usable and licensed: build a minimal test firmware that does nothing but blink or print on the serial link, and try it on a **spare module** through the over-the-air update. Nothing is written to the owner's only module until the full backup exists twice and the spare module has been recovered at least once.
 
