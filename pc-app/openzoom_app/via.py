@@ -30,6 +30,8 @@ DEEP_SLEEP = {"default": 10, "max": 240}  # minutes (a dict: the test that bans 
 TOOL_LIGHTS, TOOL_SCREEN, TOOL_DIM = 6, 7, 8  # OpenZoom additions, stored in 5 s steps (lights), minutes (screen), seconds (BT dim)
 TIMERS = {"lights_default_s": 60, "lights_max_s": 1275, "lights_step_s": 5, "screen_max_min": 240, "dim_default_s": 20, "dim_max_s": 255}  # screen 0 = firmware default (3 min on Bluetooth, 10 min otherwise)
 SOCD_VALUE_ID = 5  # zd_tune.c SOCD_VALUE_ID: sub 0 = [mode, enabled], sub 1..4 = pair [key a, key b]
+APPMAP_MAX = 24  # zd_appmap.h ZD_APPMAP_MAX
+APPMAP_VALUE_ID = 7  # zd_tune.c APPMAP_VALUE_ID: per-program key replacements in RAM (zd_appmap.h)
 EXTRAS_VALUE_ID = 6  # zd_tune.c EXTRAS_VALUE_ID: sub = (table << 4) | index, then the entry bytes (zd_extras.h)
 SOCD = {"pairs": 4, "modes": [(0, "Off"), (1, "Last key wins"), (2, "Neutral (both = nothing)"), (3, "First key wins")]}
 TOOL_DFU, DFU_MAGIC = 9, 0xD5  # OpenZoom: starts the flash-mode (DFU) bootloader after ~300 ms; the keyboard disappears from USB
@@ -236,6 +238,21 @@ class Via:
     def extras_set(self, table, index, data):
         """Write one slot (not saved until tool_save)."""
         self.custom_set(CH_TOOL, EXTRAS_VALUE_ID, (table << 4) | index, *data)
+
+    def appmap_set(self, entries):
+        """Replace the per-program key replacements (RAM only): entries = [(row, col, keycode)], at most APPMAP_MAX.
+        An empty list clears them. Raises ViaError on firmware without the feature."""
+        entries = list(entries)[:APPMAP_MAX]
+        self.custom_set(CH_TOOL, APPMAP_VALUE_ID, 0)
+        for i, (r, c, kc) in enumerate(entries, 1):
+            self.custom_set(CH_TOOL, APPMAP_VALUE_ID, i, r, c, kc & 255, kc >> 8)
+
+    def appmap_count(self):
+        """Number of replacements now active, or None when the firmware lacks the feature."""
+        try:
+            return self.custom_get(CH_TOOL, APPMAP_VALUE_ID, 0)[4]
+        except ViaError:
+            return None
 
     def enter_dfu(self):
         """Ask the firmware to start its DFU bootloader. The keyboard then leaves USB, so a late or missing reply is normal."""

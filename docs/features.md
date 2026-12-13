@@ -96,6 +96,7 @@ Set in the PC app, stored in the keyboard, working over USB, Bluetooth and 2.4 G
 | [Macros](macros.md) | 16 macros of typed text, key taps, holds and waits, edited in the app | Tested on hardware |
 | [Tap dance](advanced-keys.md) | One key sends different things for tap, hold, double tap, tap then hold (8) | Tested on hardware |
 | [Combos](advanced-keys.md) | Two keys together send something else (8) | Tested on hardware |
+| [Program profiles](program-profiles.md) | Key replacements that change with the program in front (app watches the active window; USB and app running) | Built, not tested |
 | [Key overrides](advanced-keys.md) | Modifier + key sends something else, e.g. Shift+Backspace = Delete (8) | Tested on hardware |
 | Save automatically | Optional setting: Advanced keys, Macros and SOCD are written to the keyboard as you edit | Built, tested in the app only |
 

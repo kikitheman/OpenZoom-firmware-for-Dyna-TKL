@@ -14,6 +14,7 @@
 #include "zd_tune.h"
 #include "zd_socd.h"
 #include "zd_extras.h"
+#include "zd_appmap.h"
 #include "eeprom.h"
 #include "bootloader.h"
 #include "timer.h"
@@ -31,7 +32,8 @@
 #define TUNE_MAGIC 0x5B
 #define TUNE_VALUE_ID 4
 #define EXTRAS_VALUE_ID 6 // OpenZoom: tap dance, combos, leader, key overrides, see zd_extras.h
-#define SOCD_VALUE_ID 5 // OpenZoom: SOCD cleaning, see zd_socd.h
+#define APPMAP_VALUE_ID 7 // OpenZoom: per-program key replacements (RAM only), see zd_appmap.h
+#define SOCD_VALUE_ID 5// OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
     uint8_t magic, usb_rate, debounce_mode, debounce_ms;
@@ -137,6 +139,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         }
         if (data[2] == EXTRAS_VALUE_ID) {
             if (data[0] == id_custom_set_value ? zd_extras_set(data[3], &data[4]) : zd_extras_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
+            return;
+        }
+        if (data[2] == APPMAP_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_appmap_set(data[3], &data[4]) : zd_appmap_get(data[3], &data[4])) return;
             data[0] = id_unhandled;
             return;
         }

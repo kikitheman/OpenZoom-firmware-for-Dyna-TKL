@@ -8,6 +8,14 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
+## Unreleased
+
+### Added
+- **[built]** [Program profiles](docs/program-profiles.md): the PC app detects the program in front (Windows) and sends per-program key replacements to the keyboard (RAM only, up to 24 keys, base layer). Settings > Program profiles. VIA custom value id 7.
+
+### Fixed
+- The effect dropdown on the Lighting tab turned into a text box after the keyboard connected; it is pick-only again.
+
 ## v1.0.0-rc.5 (release candidate, 2026-12-08)
 
 New typing tools in the firmware and the PC app. Flash the new firmware and use the new app together. Tested on the owner's keyboard (basic use) unless marked [built].

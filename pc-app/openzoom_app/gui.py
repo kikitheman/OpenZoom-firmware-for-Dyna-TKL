@@ -190,7 +190,8 @@ class App(_Base):
         nb.add(self.weather_tab, text="Screen")
         self.kbd_tab.on_connected = self.weather_tab.keyboard_connected
         from .settings_tab import SettingsTab
-        nb.add(SettingsTab(nb, self), text="Settings")
+        self.settings_tab = SettingsTab(nb, self)
+        nb.add(self.settings_tab, text="Settings")
         if settings.get("start_last_tab"):
             try:
                 nb.select(max(0, min(len(nb.tabs()) - 1, settings.get("last_tab"))))
@@ -286,6 +287,10 @@ class App(_Base):
 
     def quit_app(self):
         self._save_geometry()
+        try:
+            self.settings_tab.appprofiles_section.stop()
+        except Exception:
+            pass
         if self.tray is not None:
             self.tray.stop()
         self.destroy()

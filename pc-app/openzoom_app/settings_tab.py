@@ -141,6 +141,9 @@ class SettingsTab(ttk.Frame):
         from .socd_tab import SocdSection
         self.socd_section = SocdSection(self.body, app)
         self.socd_section.grid(row=4, column=0, columnspan=3, sticky="nsew", pady=(0, 12))
+        from .appprofiles_tab import AppProfilesSection
+        self.appprofiles_section = AppProfilesSection(self.body, app)
+        self.appprofiles_section.grid(row=5, column=0, columnspan=3, sticky="nsew", pady=(0, 12))
         self.bind("<Configure>", lambda e: self._wrap())
         self.load()
 

@@ -11,6 +11,7 @@
 #include "zd_keys.h"
 #include "zd_socd.h"
 #include "zd_extras.h"
+#include "zd_appmap.h"
 #include "ws2812.h"
 #include <hal.h>
 #include "usb_main.h"
@@ -341,6 +342,7 @@ static bool batt_show;      // true while the battery key is held
 static bool batt_forced_on; // the battery key switched the RGB matrix on (it was off); only the battery LEDs are lit then
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    if (zd_appmap_process(record)) return false; // key replaced for the program in front (PC app)
     if (!process_record_user(keycode, record)) return false;
     if (keycode == ZD_SOCD) {
         if (record->event.pressed) zd_socd_toggle();
