@@ -18,6 +18,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ### Fixed
 - The effect dropdown on the Lighting tab turned into a text box after the keyboard connected; it is pick-only again.
+- **[built]** Firmware: the screen clock could stand still over a deep sleep (it came back showing the time the keyboard went to sleep). Causes found in the code: ChibiOS reset the ERTC, the clock that counts the sleep, at every processor start, so a reset during or after a sleep lost the count and the clock restarted from the copy saved before the sleep; only the seconds of the day were counted (sleeps over 24 h lost days); and a sleep that could not be measured still sent the old time to the screen as if it were right. Now the ERTC and a time anchor in its battery-powered registers survive a processor reset, the count includes days, and a time that is known to be wrong is not sent to the screen or saved until the PC app sends the real time. Built, not hardware-tested; which cause the owner hit is not known yet. Owner test and trace fields in [docs/battery-optimizations.md](docs/battery-optimizations.md). Date arithmetic is unit tested (`tests/clock`).
 
 ## v1.0.0-rc.5 (release candidate, 2026-12-08)
 

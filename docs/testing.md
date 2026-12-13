@@ -114,7 +114,7 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | F6 | Enter flash mode button | Tested on hardware | owner 2026-12-08: the keyboard enters DFU from the app (fixed build) |
 | F8 | Shorter wireless frame gaps (2.4 GHz 1 ms, Bluetooth 3 ms): fast rolls without dropped or stuck keys | Tested on hardware (basic) | owner 2026-12-08: no doubled letters, NKRO works on both; dropped keys and long-run use not specifically checked |
 | F7 | Screen clock restored from flash after total power loss (saved every 3 min; resent about 1 s after the screen returns) | Tested on hardware | owner 2026-12-08, PC app closed: time came back at once. With the PC app's system monitor running it was slow before the fix; that case not retested |
-| F3 | Screen clock corrected after processor deep sleep (ERTC on LICK, calibrated) | Tested on hardware | owner 2026-12-08, time right after a sleep; accuracy over long sleeps and the calibration range not measured |
+| F3 | Screen clock corrected after processor deep sleep (ERTC on LICK, calibrated) | Reopened | owner 2026-12-08, time right after a sleep; owner 2026-12-13: clock stood still over a deep sleep. Reworked (ERTC kept over resets, anchor in ERTC data registers, multi-day count, stale time not shown): built, not hardware-tested. Test in docs/battery-optimizations.md |
 | K5b | Key held on 2.4 GHz while the cable is plugged in | Known limitation | receiver keeps the key down until the cable is unplugged; same on stock firmware; 7 workarounds tried, none worked (see user guide) |
 
 ## Test procedures (what the owner does; record date and result in the Notes column)
