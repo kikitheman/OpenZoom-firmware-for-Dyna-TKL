@@ -24,3 +24,7 @@ Goal: native program profiles over Bluetooth and 2.4 GHz. The keyboard MCU must 
 `python -I tools/screen_relay_probe.py` records a baseline of the frames the MCU receives, then sends status read, time sync and page select over BLE and reports whether the MCU received anything different. Status: written, **not yet run**.
 
 Decision after the run: if no command changes what the MCU receives, the screen module cannot carry data to the MCU and the PC-side remapper stays the only option over the air. If something does, look at which frame field changed and whether it can be set freely.
+
+## Update 2026-12-14
+
+The Ghidra analysis of the screen module's own firmware (dump of 2026-12-07) shows that it sends the keyboard only acknowledgements and poll answers, and has no code that forwards data from its Bluetooth link to the keyboard. So the probe above is expected to find nothing; it is kept as a cheap hardware check. A relay needs a different firmware on the module: see [investigation-screen-firmware.md](investigation-screen-firmware.md).

@@ -1,53 +1,72 @@
 # Investigation: new firmware for the screen module's chip (Freqchip FR8008HP)
 
-Date 2026-12-14. Desk research only: nothing was sent to hardware and no vendor tool was run. Tags: **V** verified in a source named below, **I** inferred, **U** unknown. The chip is **I**: the marking on the screen module reads "FR800HP UQS1072429 TAP", which fits the Freqchip FR8008HP (the owner should re-read it under magnification).
+Updated 2026-12-14. Tags: **V** verified (source or hardware result named), **I** inferred, **U** unknown. The chip is **I**: the marking reads "FR800HP UQS1072429 TAP", which fits the Freqchip FR8008HP.
+
+What this page rests on: desk research of public documents, the owner's own earlier work on this module (a read-only dump of the first 512 KB of its flash over its Bluetooth OTA service on 2026-12-07, and a Ghidra analysis of that dump), and an offline reading of the vendor's Python download tool. Nothing was written to the module. The dump and the analysis files are vendor-derived and stay private (never committed); only conclusions are written here.
 
 ## Why this would matter
 
-An open firmware on the screen module could draw its own screens, relay data from its Bluetooth link to the keyboard processor (which would make program profiles work natively over Bluetooth and 2.4 GHz, see [investigation-screen-relay.md](investigation-screen-relay.md)), and remove a proprietary dependency. It would replace the whole product firmware of the module.
+An open firmware on the screen module could draw its own screens, relay data from its Bluetooth link to the keyboard processor (which would make program profiles work natively over Bluetooth and 2.4 GHz), and remove a proprietary dependency. It would replace the whole product firmware of the module.
 
-## What is known about the chip
+## What is known
+
+### The chip (public documents)
 
 | Fact | Tag | Source |
 |---|---|---|
-| FR8008HP: Arm Cortex-M3 up to 96 MHz, Bluetooth 5.1 LE, 56 KB SRAM, 128 KB ROM (BLE controller and boot code), 16 MB flash + 2 MB PSRAM in the package, QFN40 5x5, 8080 LCD interface, 2 UART, 2 SPI master, SWD | V | Freqchip FR800x specification v0.3.2 ([PDF](https://atta.szlcsc.com/upload/public/pdf/source/20231208/1BCE51BBEAB02CB1F057DAEB0957A227.pdf)); [LCSC listing](https://lcsc.com/product-detail/Microcontrollers-MCU-MPU-SOC_FREQCHIP-FR8008HP_C7293546.html) |
-| SWD pins on the FR801xH sibling: PC6 = SWCLK, PC7 = SWDIO; the same pins can serve as the boot UART when a system option is set | V (FR801xH) / I (FR8008HP) | FR801xH SDK documents |
-| The ROM has a UART boot loader (functions named app_boot_*), and the vendor download tool talks to it on UART pins PA2 (RX) and PA3 (TX) | V (FR801xH) | [Tuya guide](https://developer.tuya.com/en/docs/iot/burn-and-authorize-FR801xH-series-chip?id=Kasrepep3xrf1) |
-| After power-on the boot program tries to talk to the PC tool over the serial port; no boot strap pin is named anywhere | V (Tuya page), I (no strap pin) | same |
-| With a USB-to-UART converter the vendor tool can **erase the whole chip and write**; with a J-Link only **write** works (no erase), and it fails if the debug port is reused or the chip is asleep | V (FR801xH) | same |
-| The vendor flashing tools are `FR8010H_Download_Tool.exe` (a Windows tool, built with Python), `FR8010H.FLM` (a Keil flash algorithm), an Android OTA app and `trans_key.exe` | V | [GitHub mirror of the FR801xH SDK](https://github.com/zoobab/FR801xH/tree/master/tools) |
-| The mirror's own to-do list says: "Openocd support" and "Reverse the Windows serial upload tool and make a python program instead". Nobody has done either publicly | V | [mirror README](https://github.com/zoobab/FR801xH) |
-| A third-party download tool "FreqChip_Download" is said to cover FR801x and FR800x and to need the chip model, port and bin file; the FR3000 and FR8000 tools are not interchangeable | U (third-party blog, page unreadable when tried) | search results only |
-| The SDK builds with GCC (arm-none-eabi, make) as well as Keil; every example has a `gcc/Makefile` and linker script | V (FR801xH) | the SDK mirror's Dockerfile and examples |
-| The BLE controller lives in mask ROM; the host stack ships only as closed binary libraries; the SDK has no licence file | V (FR801xH) | [Gitee SDK](https://gitee.com/freqchip/FR801xH-SDK) lists "no licence declared" |
-| An FR800x SDK exists ("fr8000" on Gitee, tags up to about 0.4.15) | I | could not be opened (HTTP 403); not found anywhere else |
-| Read-out protection, debug lock, secure boot, what the vendor burned into the 96-bit eFuse | **U** | nothing public; no OpenOCD or pyOCD target for Freqchip exists |
+| FR8008HP: Arm Cortex-M3 up to 96 MHz, Bluetooth 5.1 LE, 56 KB SRAM, 128 KB ROM (BLE controller and boot code), 16 MB flash + 2 MB PSRAM in the package, QFN40 5x5, 8080 LCD interface, 2 UART, SWD | V | Freqchip FR800x specification v0.3.2 ([PDF](https://atta.szlcsc.com/upload/public/pdf/source/20231208/1BCE51BBEAB02CB1F057DAEB0957A227.pdf)); [LCSC listing](https://lcsc.com/product-detail/Microcontrollers-MCU-MPU-SOC_FREQCHIP-FR8008HP_C7293546.html) |
+| An FR800x SDK exists ("fr8000" on Gitee) but could not be opened (HTTP 403); nothing else was found | I | search |
+| No public reverse engineering, OpenOCD target or custom firmware for the FR800x family | V (searched) | search |
+| The sibling FR801xH family: SDK on [Gitee](https://gitee.com/freqchip/FR801xH-SDK), mirror with the vendor tools on [GitHub](https://github.com/zoobab/FR801xH); builds with GCC (arm-none-eabi) but links closed BLE stack libraries; no licence file | V | those pages |
+| FR801xH flashing: a USB-to-UART converter on PA2/PA3 supports erase and write, a J-Link (SWD, PC6/PC7) writes only; the boot program talks to the tool after power-on, no boot pin is named | V (FR801xH) | [Tuya guide](https://developer.tuya.com/en/docs/iot/burn-and-authorize-FR801xH-series-chip?id=Kasrepep3xrf1) |
 
-No public reverse engineering of the FR800x family, and no public custom firmware for any module using it, was found.
+### The module as it is (owner's hardware and analysis, 2026-12-07)
+
+| Fact | Tag |
+|---|---|
+| The module's flash (at least the first 512 KB, firmware about 135 KB) was read over its Bluetooth OTA service with the read-only command, twice-checked tools not yet; sha256 of the 512 KB file starts 2b49ef1f | V |
+| The module runs **one application** that does everything: the serial link to the keyboard, the Bluetooth vendor service, the LCD driver and the user interface. There is no second processor | V (Ghidra) |
+| Memory map of this chip differs from the FR801xH docs: flash window and SRAM at different base addresses, so FR801xH addresses must not be reused | V (Ghidra) |
+| LCD: SPI with DMA, 320 x 172, RGB565, the full initialisation sequence is known; the controller is probably a Jadard JD9853 | V (sequence), I (controller) |
+| Pins from the analysis: LCD CS PA5, RST PA2, TE PA3, backlight enable probably PA4; the serial link to the keyboard is UART0 at 115200 baud | V / I |
+| The Bluetooth OTA service is the **unmodified SDK sample with no authentication**: it can read any flash and any memory, write memory, erase and write flash, and reboot. Reading and a memory write worked on the real module | V (hardware) |
+| The module never sends the keyboard anything but acknowledgements to what it was sent (and poll answers); it has no message that carries data from the PC's Bluetooth link to the keyboard | V (Ghidra), I (complete) |
+| The brightness register guessed earlier is not the visible backlight: no way to dim the screen was found | V (hardware) |
+| Fonts, icons, the built-in animations and the user GIF slot sit above the 512 KB that was dumped (user GIFs near 10 MB, a dial record near 16 MB) | V |
+
+### The vendor's download tool (read offline, FR801xH version, never run)
+
+`FR8010H_Download_Tool.exe` is a Python 2.7 / Qt program. Unpacked offline, its `uart` module shows the **ROM boot protocol** over a serial port (115200 8N1, baud can be raised to 230400, 460800 or 921600):
+
+- Handshake: the chip sends text containing `f` and `reqchip` after reset; the tool answers `FR801HOK` and the chip answers `ok`. The tool then writes one byte (3) to a system register in RAM to set up the chip, and asks for the storage type.
+- Packet: 7-byte header = command, address (4 bytes, little endian), length (2 bytes, little endian), followed by data for write commands.
+- Commands: 0 get type, 2 write flash, 4 write RAM, 6 read enable, 8 read flash, 10 read RAM, 12 block erase (4096 bytes), 14 chip erase, 16 disconnect, 18 change baud rate, 21 run code in RAM. The tool also downloads a small helper program to RAM and runs it before flashing.
+- **Read-out is enabled with the fixed text `MAGIC` sent in the read-enable command**: a constant in the tool, not a secret. That points to **no real read-out protection in the ROM**, at least on the FR801xH. **I** for the FR8008HP: the FR800x ROM and tool may differ (a third-party note says the FR3000 and FR8000 tools are not interchangeable).
+- The tool also has a flash-protect option and a "config" side (keys, Bluetooth address, tone files); not needed here.
 
 ## Assessment
 
-**Possible in principle, large and risky.** What it takes:
+**It is further along than first thought.** The module can be read and written over the air without soldering and without any lock, and the stock firmware is understood well enough to know what a replacement must do. The remaining blockers are different:
 
-1. **A way in.** Either UART on PA2/PA3 (the ROM boot loader, with a protocol that has to be learned from the vendor tool, which is Python and can be unpacked and read offline) or SWD on PC6/PC7. Both need soldering to pads on the screen module's board. Whether usable pads or test points exist is unknown.
-2. **A backup of the stock firmware before anything is written.** If read-out is protected, there is no backup and no way back to the stock screen. This is the main risk. The chip also holds BLE pairing keys, so any dump stays private.
-3. **A build toolchain.** The FR801xH SDK builds with GCC but links the closed stack libraries and the SDK has no licence to redistribute. The FR800x SDK was not obtainable from here. Without the vendor SDK there is no way to use the chip's Bluetooth at all; there is no open BLE controller (it is in ROM).
-4. **A complete firmware to replace the stock one:** the UART command parser (already documented), the LCD driver (the panel controller is unknown), the 16 MB flash and PSRAM handling for GIF slots, the Bluetooth service the PC app already talks to, and the clock, weather and system-info pages. Nothing of the stock screen UI can be reused.
-5. **Recovery.** The ROM boot loader should survive a bad application (it runs before it), but that is inferred; it needs verifying on a spare module first.
+1. **The Bluetooth stack.** The chip's controller is in ROM, but the host stack (and the SDK's BLE profile code) comes as closed libraries in the FR800x SDK, which could not be opened here. Without them there is no Bluetooth at all. The same code is inside the dump, but copying it out of the manufacturer's image would break the project rule against reusing proprietary code and redistributing the manufacturer's firmware. Obtaining the FR800x SDK in a browser (and reading its licence) is the first thing to settle.
+2. **A full replacement has to redo everything the stock firmware does**: the serial command parser (documented), the LCD driver (the initialisation is known, the panel offsets are not), the user GIF storage in the 16 MB flash and PSRAM, the Bluetooth service the PC app already talks to, and the clock, weather and system-info pages. No part of the stock image can be reused.
+3. **Recovery is not proven.** The SDK's over-the-air update writes the new image to the inactive of two slots and only switches after a successful check, so a bad image should leave the old one running (I; this is the SDK sample's design, not tried on this unit, and the stock layout has the staging area at 0x32000). The ROM serial boot loader (PA2/PA3 on the FR801xH; the FR8008HP pins are not confirmed) is the fallback, but it needs soldering to pads that have not been found.
+4. **Only 512 KB of 16 MB is backed up.** A restore of user GIFs and settings needs the rest; `tools/screen_flash_backup.py` (read-only, not yet run) is written for that.
+
+The earlier hope that the stock firmware could be made to carry data from the PC to the keyboard ([investigation-screen-relay.md](investigation-screen-relay.md)) now looks very unlikely: the stock module sends the keyboard only acknowledgements.
 
 ## Recommended path
 
-Zero risk first, nothing powered or written:
-1. Photograph both sides of the screen module's board and read the chip marking again; look for test pads on PC6, PC7, PA2, PA3, reset and ground.
-2. In a browser, download the FR800x SDK, the FreqChip_Download tool and the English datasheet (Gitee `freqchip/fr8000`, freqchip.com); check the programming and protection chapters.
-3. Unpack the Python download tool offline and read how the ROM boot protocol works (baud rate, handshake, commands, whether a read command exists). Do not run it against the module.
-4. Passive logic analyser on PA2/PA3 and PC6/PC7 at power-up of the stock module.
+Zero risk, done in this session: read the existing dump analysis; unpack and read the vendor tool offline (above); write the read-only full-flash backup tool.
 
-Then read-only, reversible: SWD attach with a generic Cortex-M3 target at a slow speed, read the ID only, then (only if allowed) dump ROM and the flash window twice and compare hashes. Stop if the dump is empty or protected.
+Next, zero risk (owner):
+1. Download the FR800x SDK, the FR800x download tool and the English datasheet in a browser (Gitee `freqchip/fr8000`, freqchip.com); read the SDK licence and whether it includes the BLE stack as source or library.
+2. Photograph both sides of the screen module's board; re-read the chip marking; look for test pads (UART, SWD, reset).
+3. Run `tools/screen_flash_backup.py` twice and compare the two hashes (read-only, the same command the earlier dump used).
 
-No erase, program, eFuse or OTA command until two matching dumps exist and the recovery path has been tried on a spare module. A spare screen module (if one can be bought) should be the first thing to test on.
+Then, only if the SDK is usable and licensed: build a minimal test firmware that does nothing but blink or print on the serial link, and try it on a **spare module** through the over-the-air update. Nothing is written to the owner's only module until the full backup exists twice and the spare module has been recovered at least once.
 
 ## Decision points
 
-- If the chip is read-protected or the tool protocol cannot be learned: stop. The PC-side program remapper stays the wireless answer.
-- If a dump works and the SDK is obtainable: a minimal relay firmware (UART commands, BLE write forwarded to the keyboard, clock and basic status screen) is the smallest useful step, much smaller than redrawing the whole UI. It would still replace the stock firmware completely.
+- If the FR800x SDK cannot be obtained or its licence forbids use: stop. The PC-side program remapper stays the wireless answer.
+- If the SDK works: the smallest useful goal is a firmware with the serial commands, a clock and status page, and a Bluetooth write that is forwarded to the keyboard as a new frame type. That is still a complete replacement of the stock firmware.
