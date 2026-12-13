@@ -83,7 +83,11 @@ class KeyboardTab(ttk.Frame):
         self.wheel.enabled = on
         for w in self._writers:
             try:
-                w.config(state="normal" if on else "disabled")
+                if on:
+                    # Dropdown lists must stay pick-only; "normal" would let the user type into them.
+                    w.config(state="readonly" if isinstance(w, ttk.Combobox) else "normal")
+                else:
+                    w.config(state="disabled")
             except tk.TclError:
                 pass
         if not on:
