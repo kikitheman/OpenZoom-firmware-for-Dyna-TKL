@@ -12,6 +12,9 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ### Added
 - **[built]** [Program profiles](docs/program-profiles.md): the PC app detects the program in front (Windows) and sends per-program key replacements to the keyboard (RAM only, up to 24 keys, base layer). Settings > Program profiles. VIA custom value id 7.
+- **[built]** Firmware: RGB effect **Snow** (white and ice-blue flakes fall down the keys and fade; no per-key RAM), and two audio-reactive effects, **Audio pulse** (all keys with the sound level) and **Audio bars** (columns rise from the bottom). Built, not hardware-tested. See [docs/lighting.md](docs/lighting.md).
+- **[built]** PC app: **Send system audio level** checkbox on the Lighting page (Raw HID report 0x2B). Needs the optional `sounddevice` package; without it the app runs and the checkbox says why it is off. Not hardware-tested.
+- The new effects add about 0.85 KB to the image: 74,120 bytes before, 74,972 bytes after (measured on this branch, `make meletrix/zoom_dyna:default`, of 256 KB flash).
 
 ### Fixed
 - The effect dropdown on the Lighting tab turned into a text box after the keyboard connected; it is pick-only again.

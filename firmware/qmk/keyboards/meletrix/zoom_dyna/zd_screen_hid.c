@@ -12,6 +12,7 @@
 #include "zd_screen_keep.h"
 #include "zd_trace.h"
 #include "zd_perkey.h"
+#include "zd_audio.h"
 
 #define HID_ID 0x1C
 #define HID_LEN 32
@@ -89,6 +90,7 @@ static bool host_fragment(const uint8_t *data) {
 // which VIA does not use.
 bool via_command_kb(uint8_t *data, uint8_t length) {
     if (data[0] == ZD_PERKEY_HID_ID && zd_perkey_hid(data, length)) return true; // per-LED colours (zd_perkey.c)
+    if (data[0] == ZD_AUDIO_HID_ID && zd_audio_hid(data, length)) return true;   // audio level for the RGB effects (zd_audio.c)
     // Diagnostic (tools/winhid.py screen): 1D -> pin levels and receive counters.
     if (length == HID_LEN && data[0] == 0x1E) { // last frame heard from the screen
         uint8_t r[HID_LEN] = {0x1E, zd_screen_diag.last_len};

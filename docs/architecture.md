@@ -30,6 +30,7 @@ The AT32F405 runs QMK. Wireless and the screen are separate modules driven over 
 | `zd_screen_keep.c` | Keeps the last weather and the time in the keyboard and re-sends them after a restart | Weather tested on hardware; time and re-send built |
 | `zd_keys.c` | Bottom light controls, Win/Mac layout, factory reset, NKRO feedback | Built, not tested on hardware |
 | `zd_perkey.c`, `rgb_matrix_kb.inc` | Per-LED colours painted by a custom RGB Matrix effect, edited from the PC app (Raw HID report 0x2A), saved in EEPROM | Tested on hardware |
+| `zd_audio.c`, `rgb_matrix_kb.inc` | Audio level from the PC app (Raw HID report 0x2B) for the Audio pulse and Audio bars effects; Snow is stateless. See [lighting.md](lighting.md) | Built, not hardware-tested |
 | `zd_rgb_flush.c` | Skips the WS2812 frame conversion when no LED colour changed (shorter main-loop pass) | Tested on hardware (as part of RGB) |
 | `zd_sleep.c` | Processor deep sleep on battery; pins and wake events | Tested on hardware (1-minute timers; release timers not re-run) |
 | `zd_trace.c` | Reset log in RAM (survives resets), screen and radio logs; a fault resets the keyboard instead of hanging | Tested on hardware |
