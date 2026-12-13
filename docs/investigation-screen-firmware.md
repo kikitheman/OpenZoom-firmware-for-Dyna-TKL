@@ -24,7 +24,7 @@ An open firmware on the screen module could draw its own screens, relay data fro
 
 | Fact | Tag |
 |---|---|
-| The module's flash (at least the first 512 KB, firmware about 135 KB) was read over its Bluetooth OTA service with the read-only command, twice-checked tools not yet; sha256 of the 512 KB file starts 2b49ef1f | V |
+| The module's flash (at least the first 512 KB, firmware about 135 KB) was read over its Bluetooth OTA service with the read-only command (a single read; not yet repeated and compared); the sha256 of the 512 KB file starts 2b49ef1f | V |
 | The module runs **one application** that does everything: the serial link to the keyboard, the Bluetooth vendor service, the LCD driver and the user interface. There is no second processor | V (Ghidra) |
 | Memory map of this chip differs from the FR801xH docs: flash window and SRAM at different base addresses, so FR801xH addresses must not be reused | V (Ghidra) |
 | LCD: SPI with DMA, 320 x 172, RGB565, the full initialisation sequence is known; the controller is probably a Jadard JD9853 | V (sequence), I (controller) |
