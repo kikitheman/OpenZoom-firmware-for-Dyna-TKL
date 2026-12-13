@@ -46,7 +46,6 @@ async def main(out, end, address):
     async with BleakClient(await find(address), timeout=20) as c:
         await c.start_notify(CH_NOTIFY, lambda _, d: q.put_nowait(bytes(d)))
         print("connected; resuming at 0x%X" % have if have else "connected", flush=True)
-        prev = None
         with open(out, mode) as f:
             f.seek(have)
             addr = have
@@ -59,9 +58,6 @@ async def main(out, end, address):
                 data = bytes(await c.read_gatt_char(CH_READ))
                 if len(data) != n or head[:2] != b"\x00\x06":
                     raise SystemExit("Unexpected reply at 0x%X (got %d bytes, header %s). Stopping; run again to resume." % (addr, len(data), head.hex()))
-                if data == prev and len(set(data)) > 1:
-                    raise SystemExit("Same block twice at 0x%X: the module is repeating itself. Stopping." % addr)
-                prev = data
                 f.write(data)
                 addr += n
                 if addr % 0x10000 == 0:
