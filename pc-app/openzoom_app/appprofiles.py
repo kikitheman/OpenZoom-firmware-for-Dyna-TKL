@@ -53,7 +53,7 @@ def load():
             rules = [{"src": str(r.get("src", "")), "dst": str(r.get("dst", ""))}
                      for r in p.get("rules", []) if isinstance(r, dict)]
             profs.append({"name": str(p.get("name", "")) or str(p["exe"]), "exe": str(p["exe"]).strip().lower(), "rules": rules})
-    return {"enabled": bool(d.get("enabled")), "profiles": profs}
+    return {"enabled": bool(d.get("enabled")), "wireless": d.get("wireless", True) is not False, "profiles": profs}
 
 
 def save(cfg):
@@ -103,13 +103,29 @@ def profile_entries(profile, base):
 class Engine:
     """Polls the program in front and keeps the keyboard in step. `get_state()` -> (via, base keymap) or (None, None)."""
 
-    def __init__(self, get_state, foreground=foreground_exe):
+    def __init__(self, get_state, foreground=foreground_exe, host=None):
         self.get_state = get_state
+        self.host = host  # HostRemap: does the same on the PC when the keyboard is not on the USB cable
+        self.host_errors = []
         self.foreground = foreground
         self.applied = None  # (exe or None, signature) last sent
         self.current = ""
         self.cfg = load()
         self.errors = []
+
+    def _tick_host(self, exe):
+        """Over Bluetooth / 2.4 GHz (no USB connection to the keyboard): the PC does the replacing."""
+        if self.host is None:
+            return
+        prof = find_profile(self.cfg, exe) if (exe and self.cfg["enabled"] and self.cfg.get("wireless", True)) else None
+        if prof is None:
+            self.host_errors = []
+            self.host.set_rules({})
+            return
+        from . import hostremap
+        rules, self.host_errors = hostremap.host_rules(prof)
+        self.current = exe
+        self.host.set_rules(rules)
 
     def reload(self):
         self.cfg = load()
@@ -122,10 +138,12 @@ class Engine:
     def tick(self):
         """One poll. Returns True when something was sent to the keyboard."""
         via, keymap = self.get_state()
+        exe = self.foreground() if self.cfg["enabled"] else ""
         if via is None or not keymap:
             self.applied = None
+            self._tick_host(exe)
             return False
-        exe = self.foreground() if self.cfg["enabled"] else ""
+        self._tick_host("")  # on the USB cable the keyboard itself does it
         if self.cfg["enabled"] and not exe:
             return False  # nothing readable in front (secure desktop, lock screen): keep what is set
         self.current = exe

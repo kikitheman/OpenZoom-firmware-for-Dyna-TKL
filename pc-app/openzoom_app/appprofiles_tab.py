@@ -13,7 +13,9 @@ class AppProfilesSection(ttk.Frame):
         super().__init__(master, style="Card.TFrame", padding=14)
         self.app = app
         self.kbd = getattr(app, "kbd_tab", None)
-        self.engine = AP.Engine(self._state)
+        from .hostremap import HostRemap
+        self.host = HostRemap()
+        self.engine = AP.Engine(self._state, host=self.host)
         self.cfg = self.engine.cfg
         self._loading = False
         ttk.Label(self, text="Program profiles", font=theme.font(16, True)).pack(anchor="w", pady=(0, 6))
@@ -26,6 +28,9 @@ class AppProfilesSection(ttk.Frame):
                   ).pack(anchor="w", pady=(0, 8))
         self.en = tk.BooleanVar(value=self.cfg["enabled"])
         ttk.Checkbutton(self, text="Change keys for the program in front", variable=self.en, command=self._toggle).pack(anchor="w")
+        self.wl = tk.BooleanVar(value=self.cfg.get("wireless", True))
+        ttk.Checkbutton(self, text="Also work over Bluetooth and 2.4 GHz (the app types the replacement on this PC; Windows only)",
+                        variable=self.wl, command=self._toggle).pack(anchor="w")
         self.status = ttk.Label(self, text="", foreground="gray", wraplength=700, justify="left")
         self.status.pack(anchor="w", pady=(4, 8))
 
@@ -89,8 +94,14 @@ class AppProfilesSection(ttk.Frame):
         e = self.engine
         if not self.cfg["enabled"]:
             txt = "Off."
-        elif self._state()[0] is None:
+        elif self._state()[0] is None and not self.cfg.get("wireless", True):
             txt = "Waiting for the keyboard (USB)."
+        elif self._state()[0] is None:
+            p = AP.find_profile(self.cfg, e.current)
+            txt = "No USB connection: the app types the replacements on this PC. In front: %s. %s" % (
+                e.current or "unknown", ("Profile: %s." % p["name"]) if p else "No profile, normal keys.")
+            if e.host_errors:
+                txt += " Problem: " + "; ".join(e.host_errors)
         else:
             p = AP.find_profile(self.cfg, e.current)
             txt = "In front: %s. %s" % (e.current or "unknown", ("Profile: %s." % p["name"]) if p else "No profile, normal keys.")
@@ -101,6 +112,10 @@ class AppProfilesSection(ttk.Frame):
 
     def stop(self):
         """Called when the app quits: give the keyboard its normal keys back."""
+        try:
+            self.host.set_rules({})
+        except Exception:
+            pass
         try:
             if self.engine.applied is not None and self._state()[0] is not None:
                 self._state()[0].appmap_set([])
@@ -117,6 +132,7 @@ class AppProfilesSection(ttk.Frame):
     # ---- editing
     def _save(self):
         self.cfg["enabled"] = self.en.get()
+        self.cfg["wireless"] = self.wl.get()
         AP.save(self.cfg)
         self.engine.cfg = self.cfg
         self.engine.applied = None

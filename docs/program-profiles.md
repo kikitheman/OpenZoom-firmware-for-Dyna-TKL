@@ -17,11 +17,22 @@ Change keys depending on the program in front, for example Caps Lock sending Ctr
 3. Select it and add rules: the key as on the base layer (`CAPS`, `A`, `F5`) and what it should send (`Ctrl+Z`, `F13`, `Ctrl+Shift+T`, `MUTE`).
 4. The line under the checkbox shows which program is in front and whether a profile applies.
 
+## Over Bluetooth and 2.4 GHz
+
+Over the air the keyboard has no data channel to the app (its wireless HID carries keys only; configuration works over USB only), so the profile cannot be handed to the keyboard. Instead, when the keyboard is not connected to the app by USB and the option *Also work over Bluetooth and 2.4 GHz* is ticked, the app does the replacing on the PC itself (`hostremap.py`):
+
+- A low-level Windows keyboard hook runs only while the program in front has a profile with rules. It swallows the replaced key and types the replacement (the typed keys are marked, so the app never handles its own output).
+- It sees every keyboard on the PC, not only the Zoom, so the replacement also applies to a laptop keyboard.
+- Programs that read the keyboard in a special way (some games, anti-cheat) may ignore the typed keys or the swallowed ones.
+- It works with the key names of the rules, so no keyboard connection is needed. Keys it cannot type (macros, tap dances) are reported in the status line.
+- On the USB cable the keyboard does the replacing itself and the PC hook is off.
+- Status: **tested on this PC with injected keys only (F13 became Shift+A); not tested with the keyboard over Bluetooth or 2.4 GHz.**
+
 ## Limits
 
 - 24 replaced key positions at once.
 - The result can be a key or a modifier combination, not a macro, tap dance or other special key.
-- Needs the USB cable and the app running (it can sit in the tray). Over Bluetooth or 2.4 GHz the keyboard cannot be configured, so profiles do not apply.
+- Needs the app running (it can sit in the tray). The keyboard itself does the work on the USB cable; over Bluetooth or 2.4 GHz the app does it on the PC (see above).
 - Detection reads the program's file name, not the window title. Some protected windows (admin prompts, the lock screen) cannot be read; the keyboard then keeps the last profile.
 - To change a key everywhere, use the normal Keymap tab instead.
 
