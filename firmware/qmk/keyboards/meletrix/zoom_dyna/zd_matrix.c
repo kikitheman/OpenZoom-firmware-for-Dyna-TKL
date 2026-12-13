@@ -44,6 +44,44 @@ extern matrix_row_t raw_matrix[MATRIX_ROWS]; // previous scan's raw state (quant
 static const pin_t zd_row_pins[MATRIX_ROWS] = MATRIX_ROW_PINS;
 static const pin_t zd_col_pins[MATRIX_COLS] = MATRIX_COL_PINS;
 
+// ZD_FAST_PINS 1 (default): switch a column between the two modes by writing only the two GPIO fields that differ
+// between them (docs/latency.md, "Faster column switching"). gpio_set_pin_output() / gpio_set_pin_input_high() go
+// through ChibiOS' generic _pal_lld_setgroupmode(), which walks the pin mask bit by bit and rewrites six registers
+// (OMODE, ODRVR, PULL, HDRV, CFGR, MUX) for one pin: about 125 instructions, twice per column, 32 calls per scan.
+// For PAL_MODE_OUTPUT_PUSHPULL and PAL_MODE_INPUT_PULLUP the OMODE, ODRVR, HDRV and MUX fields are all 0 (checked
+// below at compile time), and every path that sets up a column pin uses one of these two modes (QMK's matrix_init and
+// the sleep code's restore both use gpio_set_pin_input_high), so those fields never change and only PULL and CFGR need
+// writing. Written in the driver's order (PULL, then CFGR), so the pin passes through the same states as before.
+// ZD_FAST_PINS 0 = QMK's gpio calls. Only on the AT32 GPIOv2 PAL driver; anything else (the PC test) uses the gpio calls.
+#ifndef ZD_FAST_PINS
+#    define ZD_FAST_PINS 1
+#endif
+
+#if ZD_FAST_PINS && defined(PAL_AT32_MODE_MASK) && defined(PAL_AT32_PULL_MASK)
+_Static_assert(PAL_MODE_OUTPUT_PUSHPULL == PAL_AT32_MODE_OUTPUT, "output mode must differ from input-pullup only in CFGR and PULL");
+_Static_assert(PAL_MODE_INPUT_PULLUP == (PAL_AT32_MODE_INPUT | PAL_AT32_PULL_PULLUP), "input-pullup must differ from output only in CFGR and PULL");
+
+static inline void col_select(pin_t pin) {
+    at32_gpio_t   *port = PAL_PORT(pin);
+    const uint32_t sh   = PAL_PAD(pin) * 2U;
+    const uint32_t m2   = 3U << sh;
+    ATOMIC_BLOCK_FORCEON {
+        port->PULL = port->PULL & ~m2;                                     // PAL_AT32_PULL_FLOATING
+        port->CFGR = (port->CFGR & ~m2) | ((uint32_t)PAL_AT32_MODE_OUTPUT << sh); // push-pull output
+        gpio_write_pin_low(pin);
+    }
+}
+
+static inline void col_unselect(pin_t pin) {
+    at32_gpio_t   *port = PAL_PORT(pin);
+    const uint32_t sh   = PAL_PAD(pin) * 2U;
+    const uint32_t m2   = 3U << sh;
+    ATOMIC_BLOCK_FORCEON {
+        port->PULL = (port->PULL & ~m2) | ((uint32_t)(PAL_AT32_PULL_PULLUP >> 5U) << sh); // pull-up
+        port->CFGR = port->CFGR & ~m2;                                                    // input
+    }
+}
+#else
 static inline void col_select(pin_t pin) {
     ATOMIC_BLOCK_FORCEON {
         gpio_set_pin_output(pin);
@@ -56,10 +94,14 @@ static inline void col_unselect(pin_t pin) {
         gpio_set_pin_input_high(pin);
     }
 }
+#endif
 
+// The three per-column row loops below are unrolled (the build uses -Os, which keeps them as loops with a variable
+// shift: 55 to 70 instructions each). Unrolled, the row pins and bit positions become constants. Same reads, same order.
 // Bit r set = row r reads low (key down in the selected column).
 static inline uint8_t rows_down(void) {
     uint8_t down = 0;
+#pragma GCC unroll 8
     for (uint8_t r = 0; r < MATRIX_ROWS; r++) {
         if (gpio_read_pin(zd_row_pins[r]) == MATRIX_INPUT_PRESSED_STATE) down |= 1U << r;
     }
@@ -71,6 +113,7 @@ void matrix_read_rows_on_col(matrix_row_t current_matrix[], uint8_t current_col,
 
     // The same column in the previous scan, as bits r.
     uint8_t prev = 0;
+#pragma GCC unroll 8
     for (uint8_t r = 0; r < MATRIX_ROWS; r++) {
         if (raw_matrix[r] & row_shifter) prev |= 1U << r;
     }
@@ -92,6 +135,7 @@ void matrix_read_rows_on_col(matrix_row_t current_matrix[], uint8_t current_col,
     }
     if (down != 0) wait_us(ZD_SCAN_PRESSED_US);
 
+#pragma GCC unroll 8
     for (uint8_t r = 0; r < MATRIX_ROWS; r++) {
         if (down & (1U << r))
             current_matrix[r] |= row_shifter;
