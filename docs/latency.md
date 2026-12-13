@@ -15,6 +15,22 @@ The fast reader keeps QMK's 30 us wait only after a column that has a pressed ke
 An electrical RC-model test (`tests/scan`) shows the logic holds across recovery times; it is a model, not a measurement.
 Not yet checked: double presses and ghosting with real switches, hot-plug, suspend and resume, latency with a test page.
 
+## Faster column switching (2026-12-13, built, not hardware-tested)
+Where the ~124 us pass (8,042 scans/s) went, read from the disassembly of the release build: the column scan was about
+8,500 instructions of it. Most of that was ChibiOS' generic pin-mode function (`_pal_lld_setgroupmode`), called twice per
+column (select, unselect): it walks the pin mask bit by bit and rewrites six registers, about 125 instructions per call.
+- `ZD_FAST_PINS` (default 1, `zd_matrix.c`): select and unselect write only the two fields that differ between the two column
+  modes (PULL, then CFGR, in the driver's order); the other fields are 0 in both modes (compile-time check). Register end
+  state is the same as before: `tests/pins` runs the real driver function against the new code on random register
+  contents (640,000 checks, 0 differences). 0 = QMK's gpio calls.
+- The three 6-row loops per column (previous state, row reads, result) are unrolled (`#pragma GCC unroll`); same reads, same order.
+- Per idle column about 530 instructions before, 215 after (count from the disassembly); about 5,000 fewer per scan.
+  ESTIMATE: 20 to 30 us less per pass, about 10,000 scans/s instead of 8,000 (check with `winhid.py trace`, `loops_per_s`).
+  Gain for a key press: on average half the saved pass time, so about 10 to 15 us. Small, but free.
+- The 0.25 us select delay, the 30 us waits after a pressed column and the confirm read are unchanged. The column now goes
+  low a few tens of ns closer to the row reads (fewer instructions in between); the select delay still comes first.
+- Release build 73,352 -> 73,512 bytes.
+
 ## Wireless (2.4 GHz, Bluetooth)
 Path of one press: scan (0 to 0.6 ms with the old reader), debounce (0 with eager), report queue (a few us), radio task (same
 main-loop pass), frame gap, UART transfer at 230400 baud, then module, air interface and host (UNKNOWN, probably the bulk).
@@ -40,3 +56,8 @@ same as the original firmware and slightly above cable (not measured with a tool
 - Send the module `AT` wake before the first frame if the module-idle event ever fires (needs a wire capture first).
 - Lower the 2.4 GHz frame gap from 2 ms to 1 ms (risk: dropped frames; test a fast roll).
 - Defer the battery and lock-LED queries while keys are held.
+- Held keys cost 30 us per pass each (the wait after a column with a key down): 4 held keys in different columns add
+  about 120 us, more than the rest of the pass. A shorter wait or actively driving the rows high to recharge them needs a
+  scope or a test on the keyboard first (tests/scan is only a model).
+- `timer_read32()` (QMK core) does a 64-bit division on every call, about a dozen calls per pass (a few us). Fixing it
+  means changing the QMK tree, not this keyboard folder.
