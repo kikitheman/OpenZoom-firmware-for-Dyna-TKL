@@ -8,6 +8,13 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
+## Unreleased
+
+### Added
+- **[built]** Firmware: RGB effect **Snow** (white and ice-blue flakes fall down the keys and fade; no per-key RAM), and two audio-reactive effects, **Audio pulse** (all keys with the sound level) and **Audio bars** (columns rise from the bottom). Built, not hardware-tested. See [docs/lighting.md](docs/lighting.md).
+- **[built]** PC app: **Send system audio level** checkbox on the Lighting page (Raw HID report 0x2B). Needs the optional `sounddevice` package; without it the app runs and the checkbox says why it is off. Not hardware-tested.
+- The new effects add about 0.85 KB to the image: 74,120 bytes before, 74,972 bytes after (measured on this branch, `make meletrix/zoom_dyna:default`, of 256 KB flash).
+
 ## v1.0.0-rc.5 (release candidate, 2026-12-08)
 
 New typing tools in the firmware and the PC app. Flash the new firmware and use the new app together. Tested on the owner's keyboard (basic use) unless marked [built].

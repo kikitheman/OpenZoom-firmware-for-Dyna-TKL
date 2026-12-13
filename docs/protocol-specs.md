@@ -246,7 +246,8 @@ Rules (OpenZoom):
 - The info query (cmd 0xFB, payload `00`) returns a 10-byte payload, `fe 07 <5 address bytes> 00 00 <version>`. The five
   bytes match the screen module's BLE address; the unit tested reports version 14.
 - The OpenZoom VIA channel and this passthrough share the interface; report ids 0x1C and 0x2A (per-key colours) do not collide
-  with VIA command ids.
+  with VIA command ids. Report id 0x2B (audio level for the audio effects, `zd_audio.h`) does not either: sub 0 is the info
+  query, sub 1 sets the level (0..255), and the level is forgotten after 1 s without a new one. Built, not hardware-tested.
 
 ### B.7 Image upload
 Uploading images over this UART path does not work on the tested unit ([investigation-usb-upload.md](investigation-usb-upload.md)).

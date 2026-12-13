@@ -17,7 +17,7 @@ SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_hid.c zd_screen_keep.c wireles
 
 # Web configurator Tool page: run-time debounce and USB polling rate.
 DEBOUNCE_TYPE = custom
-SRC += zd_debounce.c zd_tune.c zd_matrix.c zd_perkey.c
+SRC += zd_debounce.c zd_tune.c zd_matrix.c zd_perkey.c zd_audio.c
 
 # Custom RGB Matrix effect ZD_PERKEY (rgb_matrix_kb.inc)
 RGB_MATRIX_CUSTOM_KB = yes

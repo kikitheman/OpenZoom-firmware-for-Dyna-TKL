@@ -37,9 +37,11 @@ RGB_BRIGHTNESS, RGB_EFFECT, RGB_SPEED, RGB_COLOR = 1, 2, 3, 4
 
 # RGB matrix effect ids: QMK enum order of the effects enabled in keyboard.json
 # (solid_color is always compiled in). Derived by reading, NOT hardware-verified.
+# Custom effects (rules.mk RGB_MATRIX_CUSTOM_KB) come after the built-ins, in rgb_matrix_kb.inc order:
+# 8 = ZD_PERKEY (set from the per-key tab, not listed here), 9..11 = the effects below (built, not hardware-tested).
 EFFECTS = [(0, "Off"), (1, "Solid colour"), (2, "Breathing"), (3, "Cycle all"),
            (4, "Cycle left-right"), (5, "Cycle up-down"), (6, "Rainbow chevron"),
-           (7, "Reactive (simple)")]
+           (7, "Reactive (simple)"), (9, "Snow"), (10, "Audio pulse"), (11, "Audio bars")]
 DEBOUNCE_MODES = [(0, "None"), (1, "Eager"), (2, "Deferred")]
 USB_RATES = [(1, "1000 Hz"), (2, "2000 Hz"), (4, "4000 Hz"), (8, "8000 Hz")]  # firmware rounds others down
 

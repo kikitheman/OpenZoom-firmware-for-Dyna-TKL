@@ -245,6 +245,7 @@ class KeyboardTab(ttk.Frame):
         self._enable(False)
 
     def _close(self):
+        self._audio_stop()
         if self.transport:
             try:
                 self.transport.close()
@@ -505,6 +506,16 @@ class KeyboardTab(ttk.Frame):
         self.swatch.grid(row=5, column=1, columnspan=2, sticky="ew", padx=(12, 0), pady=4)
         sv = ttk.Button(ctl, text="Save lighting to keyboard", style="Accent.TButton", command=self.rgb_save)
         sv.grid(row=6, column=0, columnspan=3, sticky="w", pady=14)
+        # Optional: sends the system audio level for the Audio pulse / Audio bars effects (audio.py). Off by default.
+        self.v_audio = tk.BooleanVar(value=False)
+        self.audio_cb = ttk.Checkbutton(ctl, text="Send system audio level (Audio pulse, Audio bars)", variable=self.v_audio,
+                                        command=self._audio_toggled)
+        self.audio_cb.grid(row=7, column=0, columnspan=3, sticky="w", pady=4)
+        from . import audio
+        why = audio.LoopbackMeter.missing_reason()
+        if why:
+            self.audio_cb.state(["disabled"])
+            ttk.Label(ctl, text="Off: " + why, foreground="gray", wraplength=320, justify="left").grid(row=8, column=0, columnspan=3, sticky="w")
         self.wheel = ColorWheel(f, self._wheel_picked, bg=theme.colors()["bg"])
         self.wheel.grid(row=1, column=1, sticky="nsew")
         self._writers += ws + [sv]
@@ -575,6 +586,49 @@ class KeyboardTab(ttk.Frame):
     def _send_effect(self):
         n = {name: i for i, name in V.EFFECTS}[self.v_eff.get()]
         self._do(lambda: self.via.rgb_set("effect", n), "Setting the effect")
+
+    def _audio_toggled(self):
+        """Checkbox: start or stop sending the system audio level to the keyboard (audio.py, optional)."""
+        if not self.v_audio.get():
+            self._audio_stop()
+            return
+        from . import audio
+        if not self.via or getattr(self.via, "t", None) is None:
+            self.v_audio.set(False)
+            messagebox.showinfo("Audio", "Connect the keyboard first.")
+            return
+        try:
+            meter = audio.LoopbackMeter()
+            meter.start()
+        except Exception as e:  # no device, no loopback, or sounddevice refuses
+            self.v_audio.set(False)
+            messagebox.showerror("Audio", "Could not open the system audio device:\n%s" % e)
+            return
+        self._audio_meter = meter
+        self._audio = audio.AudioSender(audio.AudioClient(self.via.t), meter)
+        self._audio.start()
+        self.after(1000, self._audio_watch)
+
+    def _audio_watch(self):
+        s = getattr(self, "_audio", None)
+        if s is None or not self.v_audio.get():
+            return
+        if not s.running:  # the sender stopped itself: keyboard gone or firmware without audio levels
+            self._audio_stop()
+            self.v_audio.set(False)
+            self.set_status("Audio level stopped: %s" % (s.error or "stopped"))
+            return
+        self.after(1000, self._audio_watch)
+
+    def _audio_stop(self):
+        s, self._audio = getattr(self, "_audio", None), None
+        m, self._audio_meter = getattr(self, "_audio_meter", None), None
+        if s is not None:
+            s.stop()
+        if m is not None:
+            m.stop()
+        if hasattr(self, "v_audio"):
+            self.v_audio.set(False)
 
     def _rgb_changed(self, key):
         if getattr(self, "_loading", False) or not self.via:

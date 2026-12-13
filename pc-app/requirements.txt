@@ -4,3 +4,5 @@ pillow>=10.0
 darkdetect>=0.8
 tkinterdnd2>=0.4
 pytest>=8.0
+# Optional: audio-reactive lighting (Audio pulse, Audio bars). The app runs without it; see docs/lighting.md.
+# sounddevice>=0.4
