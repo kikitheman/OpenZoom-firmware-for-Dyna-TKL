@@ -1,6 +1,8 @@
 # Development
 
 ## Toolchain (Windows recipe used in this project)
+
+On a new Windows PC, `powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1` installs Git, Python, the GitHub CLI, the Python packages, QMK MSYS and the pinned QMK tree (`-AppOnly` skips the firmware tools). It has not yet been run on a clean PC; if a step fails, the manual recipe below still applies.
 - QMK MSYS 1.12.0 in `C:\QMK_MSYS`. It adds WinUSB/libusbK drivers for common bootloaders; the Artery DFU ID `2E3C:DF11` is not
   in its list, but Windows 11 handles it with WinUSB.
 - QMK source: `C:\qmk_work\qmk_firmware`, branch `at32f402_405_pr` of `qmk-arterytek/qmk_firmware`, commit
