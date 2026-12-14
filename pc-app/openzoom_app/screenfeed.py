@@ -101,17 +101,17 @@ class WindowsGpuLoad:
 
 
 def busiest_engine(samples):
-    """[(counter instance name, percent)] -> the load of the busiest engine type of the busiest adapter, 0 to 100.
-    Instances look like pid_123_luid_0x0_0x13e38_phys_0_eng_0_engtype_3D; the per-process values of one engine
-    type on one adapter add up (that is how Task Manager shows it)."""
+    """[(counter instance name, percent)] -> the load of the busiest engine, 0 to 100 (what Task Manager shows as the
+    GPU's utilisation). Instances look like pid_123_luid_0x0_0x13e38_phys_0_eng_3_engtype_3D: the per-process values
+    of one engine (luid + phys + eng number) add up, then the busiest engine of all adapters counts. Adding up
+    engines of one type would double-count GPUs with several 3D queues."""
     totals = {}
     for name, v in samples:
         low = name.lower()
-        if "_luid_" not in low or "_engtype_" not in low:
+        if "_luid_" not in low or "_eng_" not in low:
             continue
-        luid = low.split("_luid_")[1].split("_phys")[0]
-        eng = low.rsplit("_engtype_", 1)[1]
-        totals[(luid, eng)] = totals.get((luid, eng), 0.0) + v
+        engine = low.split("_luid_", 1)[1].split("_engtype_", 1)[0]       # 0x0_0x13e38_phys_0_eng_3
+        totals[engine] = totals.get(engine, 0.0) + v
     return min(100.0, max(totals.values())) if totals else None
 
 

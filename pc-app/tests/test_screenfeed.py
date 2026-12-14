@@ -113,3 +113,15 @@ def test_feeder_sends_and_reports_errors_and_pauses():
     f._sleep = stepper
     f.run()
     assert len(sent) == 1
+
+
+def test_gpu_load_is_the_busiest_engine_not_the_sum_of_engines():
+    a = "pid_%d_luid_0x00000000_0x00013e38_phys_0_eng_%d_engtype_%s"
+    samples = [(a % (1, 0, "3D"), 12.0), (a % (2, 0, "3D"), 8.0),       # two processes on 3D engine 0: 20
+               (a % (1, 1, "3D"), 15.0),                                 # another 3D engine: not added
+               (a % (3, 2, "VideoDecode"), 5.0),
+               ("pid_4_luid_0x00000000_0x000161d2_phys_0_eng_0_engtype_3D", 3.0),     # a second adapter
+               ("garbage", 99.0)]
+    assert F.busiest_engine(samples) == 20.0
+    assert F.busiest_engine([]) is None and F.busiest_engine([("x", 1.0)]) is None
+    assert F.busiest_engine([(a % (1, 0, "3D"), 80.0), (a % (2, 0, "3D"), 70.0)]) == 100.0
