@@ -148,6 +148,8 @@ The boot-loader test code is now a build option (`ZD_SCREEN_ROM=yes`), off in no
 
 **Screen firmware v2 (built 2026-12-14, not yet run): `firmware/screen/app/`.** The start of the real OpenZoom screen firmware. Clock: the boot ROM's clock select is register 0x50000000 bits 0 to 2 with the table 8, 16, 24, 32, 48, 96 MHz (it leaves 8 MHz; the stock image header asks for 16 MHz at byte 0x4B); v2 selects 48 MHz and uses the Cortex-M3 SysTick for a 1 ms tick. UART0's divider uses a fixed 48 MHz clock in the ROM, so the CPU clock does not change the keyboard link. v2 receives the keyboard's A5 frames (0x35 status, 0x38 time, 0x32 power) and draws connection, battery (and charging), time (kept running between the keyboard's once-a-minute time frames), layer and Windows or Mac with an own 5 x 7 font (`font_gen.py`), and turns the display and backlight off and on with the keyboard's power frames. It does not answer the keyboard yet. Prints `v2A` (start), `B` (clock switched), `C` (display ready) on UART0.
 
+**Result (2026-12-14, owner's keyboard): v2 works. VERIFIED.** Written in 40 s, read back identical; the module printed `v2ABC` (48 MHz clock switch fine). The owner's photo shows the status page drawn by our firmware: `USB`, `100%`, the time row, `LAYER 0`, `WIN`; the time first showed `--:--:--` and then the correct time once the keyboard sent its time frame. Not yet checked: the screen key (power frames), the seconds rate against a real clock, Bluetooth and 2.4 GHz connection labels, charging, Mac.
+
 ### Screen board photos (owner, 2026-12-14)
 
 Component side of the screen board, photographed in the case. V = read from the photo, I = inference.
