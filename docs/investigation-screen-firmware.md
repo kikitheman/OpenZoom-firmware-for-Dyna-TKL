@@ -138,6 +138,8 @@ The boot-loader test code is now a build option (`ZD_SCREEN_ROM=yes`), off in no
 
 **Result (2026-12-14, owner's keyboard): the whole 16 MB is IDENTICAL to the backup. VERIFIED.** First run with 1 MB pieces failed: the module hashes about 80 KB/s, so 1 MB takes about 13 s and the keyboard's 10 s limit ran out; the module did not answer the following leave either (busy), so the keyboard went STUCK; cable out, `romclear`, cable in, and the module started normally (nothing had been written). Then 256 bytes (same), 256 KB in 64 KB pieces (0.8 s each, same), and the full 0x0 to 0x1000000 in 256 pieces of 64 KB in 206 s: every piece the same as the backup. So the module's flash, including the firmware area rewritten through the keyboard, the pictures and the bonding records, is exactly as backed up. The PC tool now uses 64 KB pieces by default (`--chunk`).
 
+**First own image on the module (2026-12-14, owner's keyboard): runs, partly.** `romrestore --image firmware/screen/hello/hello.bin --force`: all 38 blocks written and read back identical in 40 s, protection back on, leave answered. Right after the leave the keyboard received exactly `OpenZoom v0\r\n` from the module (boot capture, 13 bytes). **So our own code ran on the screen module. VERIFIED.** But no second line came in over two minutes (the image should print about once a second), and no ROM greeting either (so no reset seen). Not yet known why: the delay loop may be far slower than estimated (the code runs from flash without cache), or the CPU stopped after the first line. The screen stays dark, as expected for this image (no display code).
+
 ### Screen board photos (owner, 2026-12-14)
 
 Component side of the screen board, photographed in the case. V = read from the photo, I = inference.
