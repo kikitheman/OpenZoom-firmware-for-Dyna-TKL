@@ -250,6 +250,11 @@ Rules (OpenZoom):
   with VIA command ids. Report id 0x2B (audio level for the audio effects, `zd_audio.h`) does not either: sub 0 is the info
   query, sub 1 sets the level (0..255), and the level is forgotten after 1 s without a new one. Built, not hardware-tested.
 
+### B.6a OpenZoom screen firmware: animation upload (commands 0x60 to 0x63)
+Only for the OpenZoom screen firmware, which answers the info query 0xFB with `FE 07 'O' 'Z' 'S' 'C' 'R' 00 00 <version>`.
+Format and commands: [screen-animation-format.md](screen-animation-format.md). The stock screen firmware has no case for
+0x60 to 0x63 in its frame handler. The keyboard forwards them like any other frame; no keyboard change was needed.
+
 ### B.7 Image upload
 Uploading images over this UART path does not work on the tested unit ([investigation-usb-upload.md](investigation-usb-upload.md)).
 Upload goes over the screen module's own Bluetooth LE radio instead. That protocol (GATT service

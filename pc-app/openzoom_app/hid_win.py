@@ -147,6 +147,23 @@ class Transport:
             if not _Read(self).result(0.015):
                 return
 
+    def write(self, data: bytes) -> bool:
+        """Send one report without waiting for an answer (oza.UsbLink reads the answers itself)."""
+        if self.wh is None:
+            return False
+        out = b"\x00" + bytes(data[:REPORT]).ljust(REPORT, b"\0")
+        n = W.DWORD()
+        return bool(k32.WriteFile(W.HANDLE(self.wh), out, len(out), C.byref(n), None))
+
+    def read(self, timeout_s: float):
+        """Next report from the keyboard, None after timeout_s, b"" if the read failed (unplugged)."""
+        if self.rh is None:
+            return b""
+        d = _Read(self).result(timeout_s)
+        if not d:
+            return d
+        return d[1:] if len(d) == REPORT + 1 else d
+
     def exchange(self, data: bytes) -> bytes:
         if self.rh is None:
             raise TransportError("The keyboard is not open.")

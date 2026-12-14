@@ -70,14 +70,26 @@ class Source:
                 self.durations.append(f.info.get("duration", 100) or 100)
         self.count = len(self.raw)
         self.fps = source_fps(self.durations)
-        # 1) FPS cap, 2) device limit of MAX_FRAMES
+        # 1) FPS cap, 2) the stock screen's limit of MAX_FRAMES (the OpenZoom screen firmware takes all of them)
         keep = cap_fps_indices(self.count, self.fps)
         sel = sample_indices(len(keep))
+        self.keep = keep
         self.indices = [keep[i] for i in sel]
         self.after_cap = len(keep)
 
     def frames_for(self, mode: str = MODES[0]):
         return [fit_frame(self.raw[i], mode) for i in self.indices]
+
+    def all_frames_for(self, mode: str = MODES[0]):
+        """Every frame left after the FPS cap (for the OpenZoom screen firmware)."""
+        return [fit_frame(self.raw[i], mode) for i in self.keep]
+
+    def all_delays_ms(self):
+        """Display time of each frame of all_frames_for: its own duration plus those of frames the cap dropped."""
+        if self.count == 1:
+            return [1000]
+        ends = self.keep[1:] + [self.count]
+        return [sum(max(d, 10) for d in self.durations[a:b]) for a, b in zip(self.keep, ends)]
 
 
 def to_rgb565(frame) -> bytes:

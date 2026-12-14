@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// PC test for the screen firmware's upload commands (oza_upload.h, the same code the firmware runs), against a
+// simulated 16 MB NOR flash: erase sets 4 KB to FF, write can only clear bits, both do nothing while the
+// volatile status protects the chip (as on the module, status 1 = 0x7C). Any erase or write outside the
+// animation area fails the test.
+// Usage: upload_host image.oza crc32hex      (pc-app/tests/test_oza.py builds and runs it)
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t *flash;
+static int      protected_ = 1, outside, ops;
+static uint32_t ms_now;
+static uint8_t  page, page_change, oza_ok;
+static uint8_t  last_cmd, last_status;
+static uint32_t last_value;
+
+static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
+    last_cmd    = cmd;
+    last_status = status;
+    last_value  = value;
+}
+static void check_area(uint32_t off, uint32_t n) {
+    if (off < 0xB40000u || off + n > 0xFF0000u) {
+        outside++;
+    }
+}
+static void fl_erase(uint32_t off, uint32_t size) {
+    off &= ~0xFFFu;
+    check_area(off, size);
+    if (!protected_) {
+        memset(flash + off, 0xFF, size);
+    }
+    ops++;
+}
+static void fl_write(uint32_t off, uint32_t n, const uint8_t *buf) {
+    check_area(off, n);
+    if (((uintptr_t)buf | off | n) & 7u) {
+        outside++; // the ROM routine copies 8 bytes at a time: keep everything 8-aligned
+    }
+    if (!protected_) {
+        for (uint32_t i = 0; i < n; i++) {
+            flash[off + i] &= buf[i];
+        }
+    }
+    ops++;
+}
+
+#define FL_BEGIN() ((void)0)
+#define FL_DONE() ((void)0)
+#define FL_ERASE(offset, size) fl_erase((offset), (size))
+#define FL_WRITE(offset, n, buf) fl_write((offset), (n), (buf))
+#define FL_STATUS(value) (protected_ = ((value)&0x7C) != 0)
+#define FL_PTR(offset) ((const uint8_t *)flash + (offset))
+#include "../oza_upload.h"
+
+static uint8_t command(uint8_t cmd, const uint8_t *payload, uint16_t n) { // as handle_frame + the main loop
+    memcpy(up_buf, payload, n);
+    up_cmd = cmd;
+    up_len = n;
+    upload_command();
+    if (last_cmd != cmd) {
+        printf("no answer to %02x\n", cmd);
+        exit(10);
+    }
+    return last_status;
+}
+static void put32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+#define EXPECT(cond)                                     \
+    do {                                                 \
+        if (!(cond)) {                                   \
+            printf("line %d: %s\n", __LINE__, #cond); \
+            return 1;                                    \
+        }                                                \
+    } while (0)
+
+static int run(const uint8_t *img, uint32_t total, uint32_t crc, int bad_crc) {
+    uint8_t p[8 + CHUNK_MAX];
+    memset(flash + 0xB40000u, 0x00, 0x2000); // an old animation is there
+    p[0] = 0;
+    put32(p + 1, total);
+    EXPECT(command(0x60, p, 5) == UP_OK && page == 2 && !protected_);
+    EXPECT(flash[0xB40000u] == 0xFF); // the old header is gone at once
+    uint32_t off = 0;
+    int      n_chunks = 0;
+    while (off < total) {
+        uint32_t len = total - off < CHUNK_MAX ? total - off : CHUNK_MAX;
+        put32(p + 1, off);
+        memcpy(p + 5, img + off, len);
+        if (off < 4) {
+            memset(p + 5, 0xFF, 4 - off); // the PC sends FF in place of the magic
+        }
+        EXPECT(command(0x61, p, (uint16_t)(5 + len)) == UP_OK && last_value == off + len);
+        if (n_chunks == 3) { // answer lost: the PC sends the same chunk again
+            EXPECT(command(0x61, p, (uint16_t)(5 + len)) == UP_OK && last_value == off + len);
+            put32(p + 1, off + 8); // and a wrong offset is refused with the expected one
+            EXPECT(command(0x61, p, (uint16_t)(5 + len)) == UP_WRONG_OFFSET && last_value == off + len);
+        }
+        off += len;
+        n_chunks++;
+    }
+    put32(p + 1, total);
+    put32(p + 5, bad_crc ? crc ^ 1u : crc);
+    uint8_t st = command(0x62, p, 9);
+    EXPECT(protected_);
+    if (bad_crc) {
+        EXPECT(st == UP_BAD_CHECKSUM && flash[0xB40000u] == 0xFF && page == 0);
+        return 0;
+    }
+    EXPECT(st == UP_OK && page == 1 && page_change);
+    EXPECT(memcmp(flash + 0xB40000u, img, total) == 0);
+    p[1] = 0;
+    EXPECT(command(0x63, p, 2) == UP_OK && last_value == OZA_AREA);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        return 2;
+    }
+    static uint8_t img[0x4B0000];
+    FILE          *f = fopen(argv[1], "rb");
+    if (!f) {
+        return 2;
+    }
+    uint32_t total = (uint32_t)fread(img, 1, sizeof(img), f);
+    fclose(f);
+    uint32_t crc = (uint32_t)strtoul(argv[2], 0, 16);
+    flash        = malloc(0x1000000);
+    memset(flash, 0xFF, 0x1000000);
+    memset(flash, 0x5A, 0xB40000); // everything below the area must stay as it is
+    if (run(img, total, crc, 1) || run(img, total, crc, 0)) {
+        return 1;
+    }
+    for (uint32_t i = 0; i < 0xB40000u; i++) {
+        if (flash[i] != 0x5A) {
+            printf("changed outside the area at %x\n", i);
+            return 1;
+        }
+    }
+    uint8_t p[2] = {0, 2}; // delete
+    if (command(0x63, p, 2) != UP_OK || flash[0xB40000u] != 0xFF || !protected_) {
+        return 1;
+    }
+    if (outside) {
+        printf("%d operations outside the area or unaligned\n", outside);
+        return 1;
+    }
+    printf("ok, %d flash operations\n", ops);
+    return 0;
+}

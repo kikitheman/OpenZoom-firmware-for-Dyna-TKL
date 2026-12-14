@@ -1,0 +1,437 @@
+"""OZA1: compressed animations for the OpenZoom screen firmware, and their upload over USB through the keyboard.
+
+Format (docs/screen-animation-format.md): one shared palette of up to 256 RGB565 colours, a key frame (frame 0
+complete) and one change list per frame. Entry j of the frame table turns frame j-1 into frame j (entry 0 turns
+the last frame back into frame 0, so the loop needs no key frame). A change list walks the pixels left to right,
+top to bottom:
+    00-3F  skip 1-64 pixels (unchanged)
+    40-7F  repeat the next colour index 1-64 times
+    80-BF  1-64 colour indices follow
+    C0/C1/C2 lo hi   the same three with a 16-bit count (1-65535)
+    FF     end of frame (the rest is unchanged)
+
+Upload (OpenZoom screen firmware only; ask with the info query 0xFB first, it answers "OZSCR"):
+    0x60 begin   00 total(4)              erases the old animation's header, shows the upload page
+    0x61 write   00 offset(4) data(1-448) offsets in order, multiples of 8; the same chunk twice is fine
+    0x62 end     00 total(4) crc32(4)     CRC-32 (zlib) of the image without its first 4 bytes; then the
+                                          screen writes the magic "OZA1" and plays the animation
+    0x63 control 00 n                     n = 0 query (value = area size), 1 cancel, 2 delete the animation
+Every command is answered with A5 cmd 00 06 FE status value(4): status 0 ok, 1 bad request, 2 wrong offset
+(value = the offset expected), 3 flash failed, 4 checksum mismatch, 5 no upload in progress.
+"""
+import struct
+import threading
+import time
+import zlib
+
+from .protocol import WIDTH, HEIGHT
+from .weather import crc16, screen_frame
+
+MAGIC = b"OZA1"
+HEADER_SIZE = 64
+AREA = 0x4B0000            # bytes the screen keeps for the animation (0xB40000..0xFF0000)
+MAX_IMAGE = AREA - 8
+CHUNK = 448                # data bytes per write command (a multiple of 8)
+MIN_SKIP = 8               # shorter unchanged stretches are sent again: a skip costs a new display window
+PIXELS = WIDTH * HEIGHT
+
+CMD_BEGIN, CMD_WRITE, CMD_END, CMD_CONTROL, CMD_INFO = 0x60, 0x61, 0x62, 0x63, 0xFB
+STATUS_TEXT = {0: "ok", 1: "bad request", 2: "wrong offset", 3: "flash write failed", 4: "checksum mismatch",
+               5: "no upload in progress"}
+
+
+class OzaError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- colours
+
+def rgb565(r: int, g: int, b: int) -> int:
+    return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+
+
+def _palette_image(frames, colours: int = 256):
+    """One palette for all frames: quantise a strip made from (at most 32) frames."""
+    from PIL import Image
+    step = max(1, len(frames) // 32)
+    pick = frames[::step][:32]
+    strip = Image.new("RGB", (WIDTH, HEIGHT * len(pick)))
+    for i, f in enumerate(pick):
+        strip.paste(f.convert("RGB"), (0, HEIGHT * i))
+    return strip.quantize(colors=colours, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+
+
+def index_frames(frames, dither: bool = False):
+    """PIL RGB frames (WIDTH x HEIGHT) -> (palette as RGB565 list, list of index bytes per frame)."""
+    from PIL import Image
+    if not frames:
+        raise OzaError("No frames.")
+    for f in frames:
+        if f.size != (WIDTH, HEIGHT):
+            raise OzaError(f"Frames must be {WIDTH} x {HEIGHT}.")
+    pal_img = _palette_image(frames)
+    dmode = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
+    indexed = [f.convert("RGB").quantize(palette=pal_img, dither=dmode).tobytes() for f in frames]
+    raw = pal_img.getpalette()[:768]
+    used = max(max(ix) for ix in indexed) + 1
+    pal = [rgb565(raw[3 * i], raw[3 * i + 1], raw[3 * i + 2]) for i in range(used)]
+    return pal, indexed
+
+
+# ---------------------------------------------------------------- change lists
+
+def _put(out: bytearray, kind: int, n: int, data: bytes = b"", colour: int = 0):
+    """kind 0 skip, 1 repeat, 2 literal."""
+    while n:
+        k = min(n, 0xFFFF)
+        if k <= 64:
+            out.append(kind << 6 | (k - 1))
+        else:
+            out += bytes((0xC0 | kind, k & 0xFF, k >> 8))
+        if kind == 1:
+            out.append(colour)
+        elif kind == 2:
+            out += data[:k]
+            data = data[k:]
+        n -= k
+
+
+def _put_pixels(out: bytearray, seg: bytes):
+    """Changed pixels: runs of 3 or more as repeats, the rest as literals."""
+    n, k, lit = len(seg), 0, 0
+    while k < n:
+        r = k + 1
+        c = seg[k]
+        while r < n and seg[r] == c:
+            r += 1
+        if r - k >= 3:
+            if lit < k:
+                _put(out, 2, k - lit, seg[lit:k])
+            _put(out, 1, r - k, colour=c)
+            lit = r
+        k = r
+    if lit < n:
+        _put(out, 2, n - lit, seg[lit:n])
+
+
+def encode_frame(cur: bytes, prev: bytes = None) -> bytes:
+    """Change list turning prev into cur (prev None: the whole frame)."""
+    n = len(cur)
+    out = bytearray()
+    if prev is None:
+        _put_pixels(out, cur)
+        out.append(0xFF)
+        return bytes(out)
+    i = 0
+    while i < n:
+        j = i
+        while j < n and cur[j] == prev[j]:
+            j += 1
+        if j == n:
+            break                       # the rest is unchanged: end of frame
+        if j - i >= MIN_SKIP:
+            _put(out, 0, j - i)         # long unchanged stretch: skip it
+            i = j
+        # changed stretch from i (a short unchanged start is sent again), over short unchanged gaps
+        k = j
+        while k < n:
+            if cur[k] != prev[k]:
+                k += 1
+                continue
+            g = k
+            while g < n and cur[g] == prev[g]:
+                g += 1
+            if g == n or g - k >= MIN_SKIP:
+                break
+            k = g
+        _put_pixels(out, cur[i:k])
+        i = k
+    out.append(0xFF)
+    return bytes(out)
+
+
+def decode_frame(code: bytes, screen: bytearray) -> int:
+    """Reference decoder (mirrors the screen firmware): applies a change list to screen (index per pixel).
+    Returns the number of code bytes used."""
+    p, pos, end = 0, 0, len(code)
+    while p < end:
+        c = code[p]
+        p += 1
+        if c == 0xFF:
+            break
+        if c < 0xC0:
+            kind, n = c >> 6, (c & 0x3F) + 1
+        elif c <= 0xC2:
+            kind, n = c & 3, code[p] | code[p + 1] << 8
+            p += 2
+        else:
+            raise OzaError("bad code %02x" % c)
+        if kind == 0:
+            pos += n
+        elif kind == 1:
+            screen[pos:pos + n] = bytes([code[p]]) * n
+            p += 1
+            pos += n
+        else:
+            screen[pos:pos + n] = code[p:p + n]
+            p += n
+            pos += n
+        if pos > PIXELS:
+            raise OzaError("frame runs past the screen")
+    return p
+
+
+# ---------------------------------------------------------------- image
+
+def build(frames, delays_ms, dither: bool = False) -> bytes:
+    """PIL RGB frames + per-frame delays (ms) -> OZA1 image (with its magic)."""
+    if len(frames) != len(delays_ms):
+        raise OzaError("One delay per frame.")
+    if len(frames) > 0xFFFF:
+        raise OzaError("Too many frames.")
+    pal, idx = index_frames(frames, dither)
+    n = len(idx)
+    key = encode_frame(idx[0])
+    codes = [encode_frame(idx[j], idx[j - 1]) for j in range(1, n)]
+    codes.insert(0, encode_frame(idx[0], idx[-1]) if n > 1 else b"\xff")
+    pal_off = HEADER_SIZE
+    table_off = pal_off + 2 * len(pal)
+    table_off += (-table_off) % 8
+    key_off = table_off + 8 * n
+    body = bytearray()
+    offsets = []
+    pos = key_off + len(key)
+    for c in codes:
+        offsets.append(pos)
+        pos += len(c)
+    total = pos
+    if total > MAX_IMAGE:
+        raise OzaError(f"The animation needs {total // 1024} KB after compression; the screen keeps "
+                       f"{MAX_IMAGE // 1024} KB. Use fewer frames or a shorter clip.")
+    body += struct.pack("<%dH" % len(pal), *pal)
+    body += b"\x00" * (table_off - pal_off - 2 * len(pal))
+    for off, d in zip(offsets, delays_ms):
+        body += struct.pack("<IHH", off, max(10, min(0xFFFF, int(round(d)))), 0)
+    body += key
+    for c in codes:
+        body += c
+    crc = zlib.crc32(bytes(body))
+    header = MAGIC + struct.pack("<HHHHHHIIIII", HEADER_SIZE, WIDTH, HEIGHT, n, len(pal), 0, total, crc,
+                                 pal_off, table_off, key_off)
+    header += b"\x00" * (HEADER_SIZE - len(header))
+    img = header + bytes(body)
+    assert len(img) == total
+    return img
+
+
+def parse(img: bytes):
+    """-> dict with palette, delays, key frame and change lists; checks what the screen firmware checks."""
+    if img[:4] not in (MAGIC, b"\xff\xff\xff\xff"):
+        raise OzaError("not an OZA1 image")
+    hs, w, h, n, colours, _, total, crc, pal_off, table_off, key_off = struct.unpack_from("<HHHHHHIIIII", img, 4)
+    if hs != HEADER_SIZE or (w, h) != (WIDTH, HEIGHT) or not n or not 1 <= colours <= 256 or total != len(img):
+        raise OzaError("bad header")
+    if zlib.crc32(img[HEADER_SIZE:]) != crc:
+        raise OzaError("bad checksum")
+    pal = struct.unpack_from("<%dH" % colours, img, pal_off)
+    table = [struct.unpack_from("<IHH", img, table_off + 8 * i)[:2] for i in range(n)]
+    return {"palette": pal, "frames": n, "key": key_off, "table": table, "total": total}
+
+
+def play(img: bytes, loops: int = 1):
+    """Reference playback: yields the screen (index bytes) after the key frame and after every change list."""
+    info = parse(img)
+    screen = bytearray(PIXELS)
+    decode_frame(img[info["key"]:], screen)
+    yield bytes(screen)
+    n = info["frames"]
+    for step in range(1, loops * n + 1):
+        j = step % n
+        decode_frame(img[info["table"][j][0]:], screen)
+        yield bytes(screen)
+
+
+# ---------------------------------------------------------------- upload over USB (keyboard Raw HID 0x1C)
+
+def fragments(frame: bytes):
+    """A5 frame -> 32-byte 0x1C reports of up to 24 bytes each (type 2, bit 7 = more follow)."""
+    out = []
+    for off in range(0, len(frame), 24):
+        part = frame[off:off + 24]
+        r = bytearray(32)
+        r[0] = 0x1C
+        r[1] = 2 | (0x80 if off + 24 < len(frame) else 0)
+        r[2], r[3], r[5] = off & 0xFF, off >> 8, len(part)
+        r[8:8 + len(part)] = part
+        c = crc16(bytes(r))
+        r[6], r[7] = c & 0xFF, c >> 8
+        out.append(bytes(r))
+    return out
+
+
+class Cancelled(Exception):
+    pass
+
+
+class UsbLink:
+    """Sends A5 frames to the screen through the keyboard and waits for the screen's answer, which the keyboard
+    passes back in 0x1C reports for 1 s after the last accepted fragment."""
+
+    def __init__(self, transport):
+        self.t = transport
+        self.rx = bytearray()
+
+    def _ack(self, report: bytes, replies: list):
+        for _ in range(8):
+            if not self.t.write(report):
+                raise OzaError("Write to the keyboard failed (was it unplugged?).")
+            for _ in range(20):
+                r = self.t.read(0.5)
+                if r is None:
+                    break
+                if self._take(r, replies):
+                    continue
+                if len(r) >= 6 and r[0] == 0x1C and r[5] == 0:
+                    if (r[1] & 0x3F) == 1:
+                        return
+                    break                # refused (keyboard busy): send again
+            time.sleep(0.02)
+        raise OzaError("The keyboard did not take the data.")
+
+    def _take(self, r: bytes, replies: list) -> bool:
+        """A screen frame passed back by the keyboard: collect it. Returns False for anything else."""
+        if len(r) < 8 or r[0] != 0x1C or r[5] == 0 or r[5] > 24:
+            return False
+        off = r[2] | r[3] << 8
+        if off == 0:
+            self.rx = bytearray()
+        if off == len(self.rx):
+            self.rx += r[8:8 + r[5]]
+        if not r[1] & 0x80:
+            if len(self.rx) >= 5 and self.rx[0] == 0xA5:
+                replies.append(bytes(self.rx))
+            self.rx = bytearray()
+        return True
+
+    def request(self, cmd: int, payload: bytes, timeout: float = 1.2):
+        """-> the screen's answer payload for cmd, or None."""
+        replies = []
+        for rep in fragments(screen_frame(cmd, payload)):
+            self._ack(rep, replies)
+        deadline = time.monotonic() + timeout
+        while True:
+            for f in replies:
+                if f[1] == cmd and len(f) >= 5 + (f[2] << 8 | f[3]):
+                    return f[4:4 + (f[2] << 8 | f[3])]
+            replies.clear()
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            r = self.t.read(min(left, 0.3))
+            if r:
+                self._take(r, replies)
+
+
+def is_openzoom_screen(link: UsbLink) -> bool:
+    a = link.request(CMD_INFO, b"\x00", timeout=0.8)
+    return bool(a) and len(a) >= 7 and a[2:7] == b"OZSCR"
+
+
+def _command(link: UsbLink, cmd: int, payload: bytes, timeout: float = 1.2, tries: int = 4):
+    for _ in range(tries):
+        a = link.request(cmd, b"\x00" + payload, timeout)
+        if a and len(a) >= 6 and a[0] == 0xFE:
+            return a[1], struct.unpack_from("<I", a, 2)[0]
+    raise OzaError("The screen did not answer (command %02x)." % cmd)
+
+
+def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print):
+    """Upload an OZA1 image to the OpenZoom screen firmware. progress(fraction) is called after every chunk."""
+    total = len(img)
+    if total > MAX_IMAGE:
+        raise OzaError("The image is too large for the screen.")
+    data = b"\xff\xff\xff\xff" + img[4:]          # the screen writes the magic last
+    crc = zlib.crc32(img[4:])
+    status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total), timeout=2.0)
+    if status:
+        raise OzaError("The screen refused the upload: " + STATUS_TEXT.get(status, str(status)))
+    log(f"Sending {total // 1024} KB to the screen")
+    off = 0
+    t0 = time.monotonic()
+    while off < total:
+        if cancel is not None and cancel.is_set():
+            _command(link, CMD_CONTROL, b"\x01")
+            raise Cancelled("Upload cancelled")
+        part = data[off:off + CHUNK]
+        status, value = _command(link, CMD_WRITE, struct.pack("<I", off) + part)
+        if status == 2 and value % 8 == 0 and value <= total:
+            off = value                          # resynchronise on the screen's position
+            continue
+        if status:
+            raise OzaError("Write at %d failed: %s" % (off, STATUS_TEXT.get(status, str(status))))
+        off = value
+        if progress:
+            progress(off / total)
+    status, _ = _command(link, CMD_END, struct.pack("<II", total, crc), timeout=2.0)
+    if status:
+        raise OzaError("The screen did not accept the animation: " + STATUS_TEXT.get(status, str(status)))
+    log("Upload finished in %.0f s" % (time.monotonic() - t0))
+
+
+# ---------------------------------------------------------------- command line
+
+def main(argv=None):
+    """python -m openzoom_app.oza FILE [--mode fill|fit|stretch] [--save OUT.oza] [--dry-run]
+       python -m openzoom_app.oza --delete        (removes the stored animation)"""
+    import argparse
+    from .imaging import Source, MODES
+    from . import hid as hidt
+    ap = argparse.ArgumentParser(prog="python -m openzoom_app.oza",
+                                 description="Compress a picture or GIF and upload it to the OpenZoom screen firmware.")
+    ap.add_argument("file", nargs="?")
+    ap.add_argument("--mode", choices=("fill", "fit", "stretch"), default="fill")
+    ap.add_argument("--save", help="also write the compressed image to this file")
+    ap.add_argument("--dry-run", action="store_true", help="compress only, do not upload")
+    ap.add_argument("--delete", action="store_true", help="delete the stored animation")
+    a = ap.parse_args(argv)
+    img = None
+    if a.file:
+        src = Source(a.file)
+        mode = {"fill": MODES[0], "fit": MODES[1], "stretch": MODES[2]}[a.mode]
+        t0 = time.monotonic()
+        img = build(src.all_frames_for(mode), src.all_delays_ms())
+        raw = len(src.keep) * WIDTH * HEIGHT * 2
+        print("%d frame(s), %d KB compressed (raw %d KB, %.1fx) in %.1f s; the screen keeps %d KB" % (
+            len(src.keep), len(img) // 1024, raw // 1024, raw / len(img), time.monotonic() - t0, MAX_IMAGE // 1024))
+        if a.save:
+            open(a.save, "wb").write(img)
+    if a.dry_run or (img is None and not a.delete):
+        return 0
+    path = hidt.find_raw_path()
+    if not path:
+        print("Keyboard not found (USB cable).")
+        return 1
+    t = hidt.Transport(path)
+    try:
+        link = UsbLink(t)
+        if not is_openzoom_screen(link):
+            print("The screen does not run the OpenZoom screen firmware.")
+            return 1
+        if a.delete:
+            status, _ = _command(link, CMD_CONTROL, b"\x02", timeout=2.0)
+            print("deleted" if status == 0 else "failed: " + STATUS_TEXT.get(status, str(status)))
+            return status
+        last = [0]
+
+        def prog(f):
+            if int(f * 20) != last[0]:
+                last[0] = int(f * 20)
+                print("%3d %%" % (f * 100), flush=True)
+        upload(link, img, prog)
+        return 0
+    finally:
+        t.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

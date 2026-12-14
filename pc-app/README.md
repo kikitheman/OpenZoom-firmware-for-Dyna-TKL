@@ -32,6 +32,14 @@ resized the notebook is swapped for an empty frame (every Tk widget is a Windows
 ~120 ms after the last size change; the keyboard drawing and GIF preview are redrawn once after resizing.
 Drag-and-drop of an image onto the window uses tkinterdnd2 (optional).
 
+## OpenZoom screen firmware (USB upload, no frame limit)
+If the screen runs the OpenZoom screen firmware (it answers the info query with "OZSCR"), Upload to keyboard goes over
+USB through the keyboard instead of Bluetooth. It takes every frame left after the 60 FPS cap and plays them at the
+source speed. The frames are compressed automatically (`oza.py`, format in `docs/screen-animation-format.md`). The only
+limit is the screen's 4.8 MB area, and the app says so if a clip does not fit. Command line:
+`python -m openzoom_app.oza FILE [--mode fill|fit|stretch] [--dry-run] [--save OUT.oza]`, and `--delete` removes the
+stored animation.
+
 ## GIF slot
 Only slot 2 is used. A Slot 1 experiment (swapping table ids 3/4 in the blob) wiped slot 2, see
 `docs/investigation-gif-slots.md`; the code stays in `protocol.build_image_blob(slot=...)` for a future

@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import protocol as P, settings, theme, tray
 from .imaging import Source, MODES, MAX_FPS, to_rgb565
 from .ble import Uploader, UploadError, Cancelled
+from . import oza
 
 
 def _dpi_aware():
@@ -423,8 +424,9 @@ class App(_Base):
         fps = f"{s.fps:.1f} FPS" if s.fps else "still"
         capnote = f" (capped to {MAX_FPS:.0f} FPS: {s.after_cap} frames)" if s.after_cap < s.count else ""
         self.info.set(f"Source {s.size[0]}x{s.size[1]}, {s.count} frame(s), {fps}{capnote}\n"
-                      f"Will upload {len(self.frames)} frame(s). The keyboard stores at most {P.MAX_FRAMES} frames, "
-                      f"so playback rate is set by the GIF speed control, not the source FPS.")
+                      f"OpenZoom screen firmware: uploads all {s.after_cap} frame(s) over USB, compressed, at the "
+                      f"source speed.\nStock screen firmware: uploads {len(self.frames)} frame(s) over Bluetooth "
+                      f"(it stores at most {P.MAX_FRAMES}); the GIF speed control sets the rate.")
         self._fit_preview()
         self.anim_i = 0
         self._make_photos()
@@ -468,17 +470,53 @@ class App(_Base):
             self.anim_job = self.after(100 * P.speed_to_delay(self.speed.get()), self._animate)
 
     def upload(self):
-        blob = P.build_image_blob([to_rgb565(f) for f in self.frames], P.speed_to_delay(self.speed.get()), self.slot.get())
-        self.uploader = Uploader(self.log, lambda f: self.after(0, lambda: self.bar.configure(value=f)))
+        self.usb_cancel = threading.Event()
         self.bar.configure(value=0)
         self.up_btn.config(state="disabled")
         self.cancel_btn.config(state="normal")
         self.set_status("Connecting", "Starting...")
-        threading.Thread(target=self._run, args=(blob,), daemon=True).start()
+        threading.Thread(target=self._run, args=(self.mode.get(), self.speed.get(), self.slot.get()),
+                         daemon=True).start()
 
-    def _run(self, blob):
+    def _usb_openzoom_upload(self, mode):
+        """Upload over USB if the screen runs the OpenZoom screen firmware. Returns False if it does not."""
+        from . import hid as hidt, via
+        path = hidt.find_raw_path()
+        if not path:
+            return False
         try:
-            asyncio.run(self.uploader.upload(blob))
+            t = hidt.Transport(path)
+        except via.TransportError as e:
+            self.log(f"USB: {e}")
+            return False
+        try:
+            link = oza.UsbLink(t)
+            if not oza.is_openzoom_screen(link):
+                return False
+            self.log("OpenZoom screen firmware found (USB)")
+            self.after(0, lambda: self.set_status("Uploading", "Compressing frames"))
+            img = oza.build(self.src.all_frames_for(mode), self.src.all_delays_ms())
+            raw = len(self.src.keep) * P.WIDTH * P.HEIGHT * 2
+            self.log(f"Writing: {len(self.src.keep)} frame(s), {len(img) // 1024} KB compressed "
+                     f"(raw {raw // 1024} KB)")
+            oza.upload(link, img, lambda f: self.after(0, lambda: self.bar.configure(value=f)),
+                       self.usb_cancel, self.log)
+            return True
+        finally:
+            t.close()
+
+    def _run(self, mode, speed, slot):
+        try:
+            try:
+                done_usb = self._usb_openzoom_upload(mode)
+            except oza.Cancelled as e:
+                raise Cancelled(str(e))
+            except oza.OzaError as e:
+                raise UploadError(str(e))
+            if not done_usb:
+                blob = P.build_image_blob([to_rgb565(f) for f in self.frames], P.speed_to_delay(speed), slot)
+                self.uploader = Uploader(self.log, lambda f: self.after(0, lambda: self.bar.configure(value=f)))
+                asyncio.run(self.uploader.upload(blob))
             msg = "Upload finished"
         except Cancelled as e:
             msg = str(e)
@@ -494,6 +532,8 @@ class App(_Base):
                                self.cancel_btn.config(state="disabled")))
 
     def cancel(self):
+        if getattr(self, "usb_cancel", None):
+            self.usb_cancel.set()
         if self.uploader:
             self.uploader.cancel()
 

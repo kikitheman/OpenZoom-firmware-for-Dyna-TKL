@@ -1,0 +1,91 @@
+# OZA1: animations for the OpenZoom screen firmware
+
+The OpenZoom screen firmware (`firmware/screen/app/`) plays animations in its own compressed format, OZA1.
+The PC app converts any picture or GIF into it and uploads it over USB through the keyboard
+(`pc-app/openzoom_app/oza.py`). The stock screen firmware stores raw frames (110,080 bytes each) and at most 9 of
+them. OZA1 has no frame limit except the storage area of 4,915,192 bytes. Typical clips get 5 to 60 times smaller
+than raw frames.
+
+Status: format, encoder, reference decoder and upload are tested on the PC (`pc-app/tests/test_oza.py`). The test
+also builds the firmware's own decoder (`oza_decode.h`) for the PC and checks every screen it draws, and the
+firmware's own upload commands (`oza_upload.h`) against a simulated flash with write protection (data arrives exactly,
+a bad checksum leaves no animation, nothing outside the area changes). **Not yet tested on the screen module.**
+
+## Storage
+
+| Item | Value | Note |
+|---|---|---|
+| Flash area | 0xB40000 to 0xFF0000 (4.8 MB) | VERIFIED blank on the owner's module; it starts right after the largest animation the stock app writes (9 frames from 0xA4C000) and ends before the stock dial record at 0xFFA000 |
+| Written by | the screen firmware itself, with the boot ROM's `flash_erase` (0x4881) and `flash_write` (0x4D1D) | addresses from the FR800x SDK's ROM symbol list; the firmware refuses any address outside the area |
+| Protection | lifted with the volatile status write (status 0x0200) for the upload, put back afterwards (0x027C) | volatile: a power loss restores it |
+
+## Image layout
+
+All numbers little endian. Offsets are from the start of the image.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `OZA1` (written last by the screen, see upload) |
+| 4 | 2 | header size, 64 |
+| 6 | 2 | width, 320 |
+| 8 | 2 | height, 172 |
+| 10 | 2 | frame count n (1 to 65535) |
+| 12 | 2 | palette entries (1 to 256) |
+| 14 | 2 | reserved, 0 |
+| 16 | 4 | total image size in bytes |
+| 20 | 4 | CRC-32 (zlib) of bytes 64 to the end |
+| 24 | 4 | palette offset: entries of RGB565 |
+| 28 | 4 | frame table offset (8-aligned): n entries of 8 bytes, change-list offset (4), display time in ms (2, at least 10), reserved (2) |
+| 32 | 4 | key frame offset: frame 0 complete, as a change list |
+| 36 | 28 | reserved, 0 |
+
+Playback: draw the key frame, wait its display time (entry 0), then apply table entry 1, 2, ... n-1, 0, 1, ...
+Entry j turns frame j-1 into frame j. Entry 0 turns the last frame back into frame 0, so the loop needs no full
+redraw. The display keeps the previous frame, so only changed pixels are sent.
+
+## Change lists
+
+A cursor walks the 55,040 pixels left to right, top to bottom, starting at the top left.
+
+| Code | Meaning |
+|---|---|
+| 00 to 3F | skip 1 to 64 pixels (unchanged) |
+| 40 to 7F, c | repeat colour index c 1 to 64 times |
+| 80 to BF, c... | 1 to 64 colour indices follow |
+| C0 lo hi | skip 1 to 65535 pixels |
+| C1 lo hi, c | repeat c 1 to 65535 times |
+| C2 lo hi, c... | 1 to 65535 colour indices follow |
+| FF | end of frame; the rest is unchanged |
+
+Any other code ends the frame. The firmware stops at the end of the screen and at the end of the image.
+The encoder sends short unchanged stretches (under 8 pixels) again instead of skipping them, because every skip
+costs a new display window (column and row address commands).
+
+## Upload commands (OpenZoom screen firmware only)
+
+Frames go from the PC to the keyboard as Raw HID 0x1C reports (protocol-specs.md B.6). The keyboard forwards them
+to the screen and passes the screen's answers back for 1 s. First send the info query 0xFB (payload `00`). The stock
+screen answers with its Bluetooth address. The OpenZoom screen answers `FE 07 'O' 'Z' 'S' 'C' 'R' 00 00 <version>`.
+Send the commands below only after that answer. The stock screen ignores them (its frame handler has no case for
+0x60 to 0x63), but there is no reason to send it unknown commands.
+
+| Cmd | Payload | Action |
+|---|---|---|
+| 0x60 begin | `00` total(4) | lifts the protection, erases the header sector (an old animation stops being valid), shows the upload page |
+| 0x61 write | `00` offset(4) data(1 to 448) | in order, offsets multiples of 8; erases each 4 KB sector before its first write, writes, reads back; the same chunk twice is answered OK without writing |
+| 0x62 end | `00` total(4) crc32(4) | compares the CRC-32 of the received bytes 4 to the end, then writes the magic, puts the protection back and shows the animation |
+| 0x63 control | `00` n | n = 0 query (value = area size), 1 cancel the upload, 2 delete the stored animation |
+
+Every command is answered with `A5 cmd 00 06 FE status value(4)`:
+
+| Status | Meaning |
+|---|---|
+| 0 | ok; value = next offset (begin, write), total (end), area size (query) |
+| 1 | bad request (length, alignment or range) |
+| 2 | wrong offset; value = the offset the screen expects |
+| 3 | flash erase, write or read-back failed (the upload is cancelled) |
+| 4 | checksum mismatch (the upload is cancelled) |
+| 5 | no upload in progress |
+
+The screen cancels an upload after 15 s without a command. The first 4 bytes are sent as FF and the magic is
+written only after the checksum matched, so a broken or cancelled upload never plays.

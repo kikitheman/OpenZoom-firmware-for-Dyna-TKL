@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // OpenZoom screen firmware for the Zoom TKL Dyna screen module (FR8008HP, Cortex-M3, JD9853 display).
-// Early development version (v4): a status page driven by the keyboard's frames. No Bluetooth, no pictures,
-// no settings yet; the stock firmware is restored with `winhid.py screen romrestore` from a backup.
+// Early development version (v4): a status page driven by the keyboard's frames and a picture page that plays
+// compressed animations uploaded over USB through the keyboard (OZA1 format, docs/screen-animation-format.md).
+// No Bluetooth, no settings yet; the stock firmware is restored with `winhid.py screen romrestore` from a backup.
 //
 // What it does:
 //   - switches the CPU to 48 MHz (the boot ROM leaves it at 8 MHz),
@@ -13,9 +14,11 @@
 //       0x32 power:  00 n, n = 1 on, 2 off, 4 deep off (display and backlight off)
 //       0x39 navigation: 00 n, n = 1 or 2 switch between the status page and the picture page
 //       status byte [18] (OpenZoom keyboards only): host lock LEDs, bit 1 = Caps Lock
-//   - picture page: plays the animation (or shows the still picture) stored in the module's flash by the
-//     stock app: still frame at 0xA00000, animation from 0xA4C000 (header: data offset at +0x168, frame
-//     count at +0x193; frames of 320 x 172 RGB565, little endian, back to back),
+//   - picture page: plays the OpenZoom animation (OZA1, at 0xB40000) if one is stored, else the still picture or
+//     the animation stored by the stock app: still frame at 0xA00000, animation from 0xA4C000 (header: data
+//     offset at +0x168, frame count at +0x193; frames of 320 x 172 RGB565, little endian, back to back),
+//   - takes animation uploads (commands 0x60 to 0x63, OpenZoom only) and writes them to its own flash with the
+//     boot ROM's flash routines, then shows the new animation; answers the info query 0xFB with "OZSCR",
 //   - keeps the time running between time frames with the Cortex-M3 SysTick (1 ms),
 //   - draws connection, battery, time, layer and OS with its own 5 x 7 font (font_gen.py).
 //   - acknowledges each frame it handles the way the stock module does (seen on the link): A5, the command,
@@ -340,7 +343,7 @@ static struct {
     uint32_t ms_at_sync; // ms_now when sod was set
 } clk = {-1, 0};
 
-static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change;
+static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change, oza_ok;
 
 static void send_ack(uint8_t cmd) {
     const uint8_t f[6] = {0xA5, cmd, 0x00, 0x02, 0xFE, 0x00};
@@ -354,7 +357,76 @@ static void send_ack(uint8_t cmd) {
     uart_putc((char)(uint8_t)~sum);
 }
 
+// ---------------------------------------------------------------- flash (boot ROM routines)
+
+// Mask-ROM entry points, as listed in the FR800x SDK's ROM symbol file (components/ble/library/syscall.txt):
+// flash_erase 0x4881, flash_write 0x4D1D, flash_write_status_volatile 0x4DDD, system_disable_cache 0x1C3D9,
+// system_enable_cache 0x1C3FD, and the variable flash_erase_write_protect at 0x11000204 (an optional hook the
+// ROM calls around each erase and write; the ROM itself never sets it, we set it to none).
+typedef uint8_t (*rom_erase_fn)(uint32_t offset, uint32_t size);
+typedef uint8_t (*rom_write_fn)(uint32_t offset, uint32_t length, const uint8_t *buffer);
+typedef void (*rom_status_fn)(uint32_t status, uint32_t write_high);
+typedef void (*rom_cache_off_fn)(void);
+typedef void (*rom_cache_on_fn)(uint32_t invalidate);
+#define ROM_FLASH_ERASE ((rom_erase_fn)0x00004881UL)
+#define ROM_FLASH_WRITE ((rom_write_fn)0x00004D1DUL)
+#define ROM_FLASH_STATUS_VOLATILE ((rom_status_fn)0x00004DDDUL)
+#define ROM_CACHE_OFF ((rom_cache_off_fn)0x0001C3D9UL)
+#define ROM_CACHE_ON ((rom_cache_on_fn)0x0001C3FDUL)
+#define ROM_FLASH_HOOK 0x11000204UL
+
+#define XIP 0x10000000UL
+
+#define FL_BEGIN() (ROM_CACHE_OFF(), REG(ROM_FLASH_HOOK) = 0)
+#define FL_DONE() ROM_CACHE_ON(1)
+#define FL_ERASE(offset, size) ROM_FLASH_ERASE((offset), (size))
+#define FL_WRITE(offset, n, buf) ROM_FLASH_WRITE((offset), (n), (buf))
+#define FL_STATUS(value) ROM_FLASH_STATUS_VOLATILE((value), 1)
+#define FL_PTR(offset) ((const uint8_t *)(XIP + (offset)))
+
+static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
+    uint8_t f[11] = {0xA5, cmd, 0x00, 0x06, 0xFE, status, (uint8_t)value, (uint8_t)(value >> 8),
+                     (uint8_t)(value >> 16), (uint8_t)(value >> 24), 0};
+    uint8_t sum = 0;
+    for (int i = 1; i < 10; i++) {
+        sum += f[i];
+    }
+    f[10] = (uint8_t)~sum;
+    for (int i = 0; i < 11; i++) {
+        uart_putc((char)f[i]);
+    }
+}
+
+static void send_info(void) { // answer to 0xFB: same length as the stock answer, "OZSCR" instead of an address
+    const uint8_t f[14] = {0xA5, 0xFB, 0x00, 0x0A, 0xFE, 0x07, 'O', 'Z', 'S', 'C', 'R', 0x00, 0x00, 4};
+    uint8_t       sum = 0;
+    for (int i = 1; i < 14; i++) {
+        sum += f[i];
+    }
+    for (int i = 0; i < 14; i++) {
+        uart_putc((char)f[i]);
+    }
+    uart_putc((char)(uint8_t)~sum);
+}
+
+#include "oza_upload.h"
+
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
+    if (cmd >= 0x60 && cmd <= 0x63) {
+        if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
+            uint8_t *b = (uint8_t *)up_buf;
+            for (uint16_t i = 0; i < n; i++) {
+                b[i] = p[i];
+            }
+            up_len = n;
+            up_cmd = cmd;
+        }
+        return;
+    }
+    if (cmd == 0xFB) {
+        send_info();
+        return;
+    }
     if (cmd == 0x31 || cmd == 0x32 || cmd == 0x35 || cmd == 0x38 || cmd == 0x39) {
         send_ack(cmd);
     }
@@ -371,7 +443,7 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         clk.sod = p[6] * 3600 + p[7] * 60 + p[8];
         clk.ms_at_sync = ms_now;
         dirty_time = 1;
-    } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2)) {
+    } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2) && !up.active) {
         page ^= 1;
         page_change = 1;
     } else if (cmd == 0x32 && n >= 2) {
@@ -383,19 +455,26 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     }
 }
 
+#define MAX_PAYLOAD 506
+
 static struct {
-    uint8_t  buf[4 + 80 + 1];
+    uint8_t  buf[4 + MAX_PAYLOAD + 1];
     uint16_t have, want;
+    uint32_t at; // ms_now of the last byte
 } rx;
 
 static void rx_byte(uint8_t b) {
+    if (rx.have && ms_now - rx.at > 50u) {
+        rx.have = 0; // drop a half frame after 50 ms of silence
+    }
+    rx.at = ms_now;
     if (rx.have == 0 && b != 0xA5) {
         return;
     }
     rx.buf[rx.have++] = b;
     if (rx.have == 4) {
         uint16_t len = (uint16_t)(rx.buf[2] << 8 | rx.buf[3]);
-        if (len > 80) {
+        if (len > MAX_PAYLOAD) {
             rx.have = 0;
             return;
         }
@@ -479,7 +558,6 @@ static void draw_status(void) {
 
 // ---------------------------------------------------------------- picture page
 
-#define XIP 0x10000000UL
 #define STILL_ADDR 0xA00000UL
 #define ANIM_ADDR 0xA4C000UL
 #define ANIM_AREA 0x5A4000UL
@@ -524,10 +602,102 @@ static void draw_frame(const uint8_t *f) {
     lcd_end();
 }
 
+// ---------------------------------------------------------------- OZA1 animations (docs/screen-animation-format.md)
+
+struct oza_header {
+    uint32_t magic;
+    uint16_t header_size, width, height, frames, colours, reserved;
+    uint32_t total, crc, palette, table, key;
+};
+
+static uint16_t pal[256];
+static struct {
+    const uint8_t *base, *end;
+    uint32_t       frames, cur, next_at;
+} oza;
+
+static int oza_open(void) {
+    const struct oza_header *h = (const struct oza_header *)(XIP + OZA_ADDR);
+    if (h->magic != OZA_MAGIC || h->header_size != 64 || h->width != W || h->height != H || h->frames == 0 ||
+        h->colours == 0 || h->colours > 256 || h->total < 64 || h->total > OZA_AREA || h->palette > h->total ||
+        2u * h->colours > h->total - h->palette || h->table > h->total || 8u * h->frames > h->total - h->table ||
+        h->key >= h->total) {
+        return 0;
+    }
+    oza.base   = (const uint8_t *)h;
+    oza.end    = oza.base + h->total;
+    oza.frames = h->frames;
+    const uint8_t *q = oza.base + h->palette;
+    for (uint32_t i = 0; i < 256; i++) {
+        pal[i] = i < h->colours ? (uint16_t)(q[2 * i] | q[2 * i + 1] << 8) : 0;
+    }
+    return 1;
+}
+
+static int oza_poll(void) {
+    uart_rx_poll();
+    return page_change || power_change || up_cmd;
+}
+#define OZA_WINDOW(x, y, w, h) (lcd_window((x), (y), (w), (h)), lcd_begin(0x2C))
+#define OZA_PUT(c) (ssi_put((uint8_t)((c) >> 8)), ssi_put((uint8_t)(c)))
+#define OZA_END() lcd_end()
+#define OZA_POLL() oza_poll()
+#include "oza_decode.h"
+
+static int oza_draw(uint32_t offset) { // returns 0 if the frame was cut short
+    return oza_decode(oza.base, oza.end, offset);
+}
+
+static uint32_t oza_delay(uint32_t i) {
+    const struct oza_header *h = (const struct oza_header *)oza.base;
+    const uint8_t           *e = oza.base + h->table + 8u * i;
+    uint32_t                 d = e[4] | (uint32_t)e[5] << 8;
+    return d < 10u ? 10u : d;
+}
+
+static uint32_t oza_frame_offset(uint32_t i) {
+    const struct oza_header *h = (const struct oza_header *)oza.base;
+    return get32(oza.base + h->table + 8u * i);
+}
+
+static void oza_task(int first) {
+    const struct oza_header *h = (const struct oza_header *)oza.base;
+    if (first) {
+        oza.cur = 0;
+        if (!oza_draw(h->key)) {
+            page_change = 1; // cut short: start again
+            return;
+        }
+        oza.next_at = ms_now + oza_delay(0);
+        return;
+    }
+    if (oza.frames < 2 || (int32_t)(ms_now - oza.next_at) < 0) {
+        return;
+    }
+    uint32_t j = oza.cur + 1u >= oza.frames ? 0u : oza.cur + 1u; // entry j changes frame j-1 into frame j
+    if (!oza_draw(oza_frame_offset(j))) {
+        page_change = 1; // the display no longer holds frame j-1: redraw from the key frame
+        return;
+    }
+    oza.cur = j;
+    uint32_t d = oza_delay(j);
+    oza.next_at += d;
+    if ((int32_t)(ms_now - oza.next_at) > (int32_t)d) {
+        oza.next_at = ms_now + d; // fell behind (slow frame): do not race to catch up
+    }
+}
+
 static uint32_t anim_n, anim_at;
 
 static void picture_task(int first) {
     uint32_t count = 0;
+    if (first) {
+        oza_ok = oza_open();
+    }
+    if (oza_ok) {
+        oza_task(first);
+        return;
+    }
     if (still_present()) {
         if (first) {
             draw_frame((const uint8_t *)(XIP + STILL_ADDR));
@@ -548,6 +718,27 @@ static void picture_task(int first) {
     anim_at = ms_now;
     draw_frame(f);
     anim_n = (anim_n + 1) % count;
+}
+
+// ---------------------------------------------------------------- upload page
+
+static uint16_t up_bar; // pixels of the progress bar drawn
+
+static void draw_upload(int first) {
+    if (first) {
+        lcd_fill(0, 0, W, H, BLACK);
+        draw_text(52, 40, "UPLOADING", 4, CYAN, BLACK);
+        lcd_fill(18, 100, 284, 2, GREY);
+        lcd_fill(18, 122, 284, 2, GREY);
+        lcd_fill(18, 100, 2, 24, GREY);
+        lcd_fill(300, 100, 2, 24, GREY);
+        up_bar = 0;
+    }
+    uint16_t w = up.total ? (uint16_t)(276u * up.next / up.total) : 0; // next <= 0x4B0000: no overflow
+    if (w > up_bar) {
+        lcd_fill((uint16_t)(22 + up_bar), 104, (uint16_t)(w - up_bar), 16, GREEN);
+        up_bar = w;
+    }
 }
 
 static void draw_time(void) {
@@ -583,6 +774,13 @@ static void app(void) {
     uint32_t last_sec = 0xFFFFFFFFu;
     for (;;) {
         uart_rx_poll();
+        if (up_cmd) {
+            upload_command();
+            continue;
+        }
+        if (up.active && ms_now - up.at > 15000u) {
+            upload_stop(0); // the PC went quiet: give up, keep the flash protected
+        }
         if (power_change) {
             power_change = 0;
             lcd_power(power_on);
@@ -599,8 +797,17 @@ static void app(void) {
             if (page == 0) {
                 lcd_fill(0, 0, W, H, BLACK);
                 dirty_status = dirty_time = 1;
+            } else if (page == 2) {
+                draw_upload(1);
             } else {
                 picture_task(1);
+            }
+            continue;
+        }
+        if (page == 2) {
+            if (up_progress_dirty) {
+                up_progress_dirty = 0;
+                draw_upload(0);
             }
             continue;
         }

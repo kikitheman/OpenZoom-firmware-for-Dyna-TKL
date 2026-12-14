@@ -1,0 +1,225 @@
+import os, struct, sys, zlib
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import pytest
+from openzoom_app import oza
+from openzoom_app.protocol import WIDTH, HEIGHT
+from openzoom_app.weather import crc16
+
+
+def synthetic_frames(n=12):
+    """Own test pictures: a colour gradient with a square moving across it and a bar that grows."""
+    from PIL import Image, ImageDraw
+    frames = []
+    for i in range(n):
+        im = Image.new("RGB", (WIDTH, HEIGHT))
+        px = im.load()
+        for y in range(HEIGHT):
+            for x in range(0, WIDTH, 4):
+                c = (x * 255 // WIDTH, y * 255 // HEIGHT, 128)
+                for k in range(4):
+                    px[x + k, y] = c
+        d = ImageDraw.Draw(im)
+        d.rectangle([10 + i * 20, 40, 50 + i * 20, 80], fill=(255, 255, 0))
+        d.rectangle([0, 150, 10 + i * 25, 160], fill=(255, 0, 0))
+        frames.append(im)
+    return frames
+
+
+def test_short_and_long_codes_round_trip():
+    prev = bytes(oza.PIXELS)
+    cur = bytearray(prev)
+    cur[5:9] = b"\x01\x02\x03\x04"            # literal
+    cur[100:300] = b"\x07" * 200              # long repeat
+    cur[40000:40070] = bytes(range(70))       # literal over 64
+    cur[-1] = 9                               # last pixel
+    code = oza.encode_frame(bytes(cur), prev)
+    screen = bytearray(prev)
+    oza.decode_frame(code, screen)
+    assert screen == cur
+    key = oza.encode_frame(bytes(cur))
+    screen = bytearray(b"\x55" * oza.PIXELS)
+    oza.decode_frame(key, screen)
+    assert screen == cur
+
+
+def test_unchanged_frame_is_one_byte():
+    f = bytes(range(256)) * (oza.PIXELS // 256) + bytes(oza.PIXELS % 256)
+    assert oza.encode_frame(f, f) == b"\xff"
+
+
+def test_build_play_matches_every_frame_and_loops():
+    frames = synthetic_frames()
+    delays = [40 + i for i in range(len(frames))]
+    img = oza.build(frames, delays)
+    info = oza.parse(img)
+    assert info["frames"] == len(frames)
+    assert [d for _, d in info["table"]] == delays
+    _, indexed = oza.index_frames(frames)
+    shown = list(oza.play(img, loops=2))
+    expect = [indexed[i % len(frames)] for i in range(len(shown))]
+    assert shown == expect
+    raw = len(frames) * WIDTH * HEIGHT * 2
+    assert len(img) < raw / 4                 # far smaller than raw RGB565
+
+
+def test_image_layout_is_what_the_firmware_checks():
+    img = oza.build(synthetic_frames(3), [100, 100, 100])
+    assert img[:4] == b"OZA1"
+    hs, w, h, n, colours, _, total, crc, pal, table, key = struct.unpack_from("<HHHHHHIIIII", img, 4)
+    assert (hs, w, h, n) == (64, 320, 172, 3) and total == len(img) and 1 <= colours <= 256
+    assert pal == 64 and table % 8 == 0 and table >= pal + 2 * colours and key == table + 8 * n
+    assert crc == zlib.crc32(img[64:])
+
+
+def test_one_delay_per_frame():
+    with pytest.raises(oza.OzaError):
+        oza.build(synthetic_frames(2), [100])
+
+
+def test_fragments():
+    frame = bytes([0xA5, 0x61]) + bytes(range(60))
+    reps = oza.fragments(frame)
+    assert len(reps) == 3 and all(len(r) == 32 for r in reps)
+    assert [r[1] for r in reps] == [0x82, 0x82, 0x02]
+    assert b"".join(r[8:8 + r[5]] for r in reps) == frame
+    for r in reps:
+        z = bytearray(r)
+        z[6] = z[7] = 0
+        assert crc16(bytes(z)) == r[6] | r[7] << 8
+
+
+class FakeKeyboardScreen:
+    """Keyboard (fragment reassembly, ACKs, passing answers back) plus a model of the screen firmware's upload
+    commands, with the same rules as firmware/screen/app/screen.c."""
+
+    def __init__(self, drop_answer_at=None):
+        self.out, self.frame, self.flash = [], bytearray(), bytearray(b"\xff" * oza.AREA)
+        self.up = None
+        self.drop_answer_at = drop_answer_at
+        self.answers = 0
+
+    def write(self, r):
+        self.out.append(bytes([0x1C, (r[1] & 0xC0) | 1]) + bytes(30))
+        off = r[2] | r[3] << 8
+        if off == 0:
+            self.frame = bytearray()
+        self.frame += r[8:8 + r[5]]
+        if not r[1] & 0x80:
+            self.screen(bytes(self.frame))
+        return True
+
+    def read(self, timeout):
+        return self.out.pop(0) if self.out else None
+
+    def answer(self, cmd, payload):
+        self.answers += 1
+        if self.answers == self.drop_answer_at:
+            return
+        f = bytes([0xA5, cmd, 0, len(payload)]) + payload
+        f += bytes([(~sum(f[1:])) & 0xFF])
+        for i in range(0, len(f), 24):
+            part = f[i:i + 24]
+            self.out.append(bytes([0x1C, 2 | (0x80 if i + 24 < len(f) else 0), i, 0, 0, len(part), 0, 0]) +
+                            part.ljust(24, b"\0"))
+
+    def reply(self, cmd, status, value):
+        self.answer(cmd, bytes([0xFE, status]) + struct.pack("<I", value))
+
+    def screen(self, f):
+        cmd, n = f[1], f[2] << 8 | f[3]
+        p = f[4:4 + n]
+        assert (~sum(f[1:4 + n])) & 0xFF == f[4 + n]
+        if cmd == 0xFB:
+            return self.answer(0xFB, b"\xfe\x07OZSCR\x00\x00\x04")
+        if cmd == 0x60:
+            total = struct.unpack_from("<I", p, 1)[0]
+            self.flash[0:4096] = b"\xff" * 4096
+            self.up = {"total": total, "next": 0, "crc": 0, "last": None}
+            return self.reply(cmd, 0, 0)
+        if cmd == 0x61:
+            off = struct.unpack_from("<I", p, 1)[0]
+            data = p[5:]
+            if self.up["last"] == (off, len(data)):
+                return self.reply(cmd, 0, self.up["next"])
+            if off != self.up["next"]:
+                return self.reply(cmd, 2, self.up["next"])
+            data = bytes(data)
+            if off < 4:
+                data = b"\xff" * (4 - off) + data[4 - off:]
+            self.flash[off:off + len(data)] = data
+            self.up.update(next=off + len(data), last=(off, len(data)))
+            return self.reply(cmd, 0, self.up["next"])
+        if cmd == 0x62:
+            total, crc = struct.unpack_from("<II", p, 1)
+            if total != self.up["next"] or zlib.crc32(bytes(self.flash[4:total])) != crc:
+                return self.reply(cmd, 4, 0)
+            self.flash[0:4] = b"OZA1"
+            return self.reply(cmd, 0, total)
+
+
+def test_upload_end_to_end():
+    img = oza.build(synthetic_frames(4), [80] * 4)
+    dev = FakeKeyboardScreen()
+    link = oza.UsbLink(dev)
+    assert oza.is_openzoom_screen(link)
+    seen = []
+    oza.upload(link, img, progress=seen.append, log=lambda m: None)
+    assert bytes(dev.flash[:len(img)]) == img
+    assert seen[-1] == 1.0
+
+
+def test_upload_survives_a_lost_answer():
+    img = oza.build(synthetic_frames(4), [80] * 4)
+    dev = FakeKeyboardScreen(drop_answer_at=5)
+    oza.upload(oza.UsbLink(dev), img, log=lambda m: None)
+    assert bytes(dev.flash[:len(img)]) == img
+
+
+def _host_gcc():
+    import shutil
+    for c in (shutil.which("gcc"), "C:/QMK_MSYS/mingw64/bin/gcc.exe"):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+def test_firmware_decoder_in_c_matches(tmp_path):
+    """Build the screen firmware's own decoder (oza_decode.h) for the PC and compare every screen it draws."""
+    import subprocess
+    gcc = _host_gcc()
+    if not gcc:
+        pytest.skip("no host C compiler")
+    src = os.path.join(os.path.dirname(__file__), "..", "..", "firmware", "screen", "app", "test", "oza_host.c")
+    exe = str(tmp_path / "oza_host.exe")
+    env = dict(os.environ, PATH=os.path.dirname(gcc) + os.pathsep + os.environ.get("PATH", ""))
+    subprocess.run([gcc, "-O2", "-Wall", "-Wextra", "-Werror", "-o", exe, src], check=True, env=env)
+    frames = synthetic_frames(6)
+    img = oza.build(frames, [50] * len(frames))
+    (tmp_path / "a.oza").write_bytes(img)
+    steps = 2 * len(frames)
+    r = subprocess.run([exe, str(tmp_path / "a.oza"), str(steps), str(tmp_path / "out.bin")], env=env)
+    assert r.returncode == 0
+    out = (tmp_path / "out.bin").read_bytes()
+    pal = oza.parse(img)["palette"]
+    size = oza.PIXELS * 2
+    for k, screen in enumerate(oza.play(img, loops=2)):
+        expect = struct.pack("<%dH" % oza.PIXELS, *(pal[i] for i in screen))
+        assert out[k * size:(k + 1) * size] == expect, "screen %d differs" % k
+
+
+def test_firmware_upload_code_in_c(tmp_path):
+    """Build the screen firmware's own upload commands (oza_upload.h) for the PC and run an upload against a
+    simulated flash: data arrives exactly, a bad checksum leaves no animation, nothing outside the area changes."""
+    import subprocess
+    gcc = _host_gcc()
+    if not gcc:
+        pytest.skip("no host C compiler")
+    src = os.path.join(os.path.dirname(__file__), "..", "..", "firmware", "screen", "app", "test", "upload_host.c")
+    exe = str(tmp_path / "upload_host.exe")
+    env = dict(os.environ, PATH=os.path.dirname(gcc) + os.pathsep + os.environ.get("PATH", ""))
+    subprocess.run([gcc, "-O2", "-Wall", "-Wextra", "-Werror", "-o", exe, src], check=True, env=env)
+    img = oza.build(synthetic_frames(5), [60] * 5)
+    (tmp_path / "a.oza").write_bytes(img)
+    r = subprocess.run([exe, str(tmp_path / "a.oza"), "%08x" % zlib.crc32(img[4:])], env=env,
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout

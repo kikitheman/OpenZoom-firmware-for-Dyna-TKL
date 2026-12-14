@@ -74,6 +74,33 @@ class Transport:
             except OSError:
                 return
 
+    def write(self, data: bytes) -> bool:
+        """Send one report without waiting for an answer (oza.UsbLink reads the answers itself)."""
+        if self.fd is None:
+            return False
+        try:
+            os.write(self.fd, bytes(data[:REPORT]).ljust(REPORT, b"\0"))
+            return True
+        except OSError:
+            return False
+
+    def read(self, timeout_s: float):
+        """Next report from the keyboard, None after timeout_s, b"" if the read failed (unplugged)."""
+        if self.fd is None:
+            return b""
+        end = time.monotonic() + timeout_s
+        while True:
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                return None
+            try:
+                d = os.read(self.fd, REPORT + 1)
+            except BlockingIOError:
+                continue
+            except OSError:
+                return b""
+            return d[1:] if len(d) == REPORT + 1 else d
+
     def exchange(self, data: bytes) -> bytes:
         if self.fd is None:
             raise TransportError("The keyboard is not open.")
