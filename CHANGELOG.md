@@ -11,6 +11,14 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Screen themes with different fonts, backgrounds and animations** **[built]**: seven new presets (Ocean, Neon, Sunset,
+  Arcade, Terminal, Blueprint, Pop) with gradient, grid, scan-line, checker, dot and stripe backgrounds, transparent text,
+  blink / pulse / rainbow / typewriter animations and fonts from the PC's installed fonts. Pixel-for-pixel against the
+  screen's own drawing code; not yet on the screen. See [docs/screen-themes.md](docs/screen-themes.md).
+- **Theme pages and live PC values** **[built]**: themes can have several pages; the PC sends CPU/GPU temperature and
+  load, RAM, VRAM, fans, network, ping and disk to the screen (frames 0x70/0x71); value, bar, string, week-number and
+  world-clock widgets; a system monitor page. Roadmap of the whole wish list: [docs/screen-features.md](docs/screen-features.md).
+- Screen firmware: a status query during animation playback no longer restarts the animation. **[built]**
 - **[built]** Screen themes (screen firmware v5, PC app Theme page): the status page is drawn from a theme with colours, layout, 12/24-hour clock, date, own text and fonts made from any font installed on the PC; presets; live preview; upload over USB ([docs/screen-themes.md](docs/screen-themes.md)). The PC preview matches the firmware's drawing code pixel for pixel in tests; not yet run on the screen.
 - **[built]** Playback timing: `python -m openzoom_app.oza --stats` shows how long the screen takes per animation frame. First reading on the owner's screen: a 175-frame camera clip took 57 ms on average (worst 103 ms) against 40-50 ms asked for, which is why it lagged; v5 sends fewer display commands per frame.
 - **[built]** Faster animation uploads (screen firmware v5, keyboard, PC app): the app sends USB reports back to back and passes the next piece to the keyboard while the screen still writes the last one; keyboard and screen switch their link to 921600 baud during an upload (command 0x64, back to 115200 after 3 s without upload traffic; an older keyboard or screen stays at 115200); the screen erases 64 KB blocks instead of 4 KB sectors. The animation area ends at 0xFB0000 now (4.44 MB) to leave room for themes. Tested on the PC (including the firmware's upload code); not yet on the keyboard.

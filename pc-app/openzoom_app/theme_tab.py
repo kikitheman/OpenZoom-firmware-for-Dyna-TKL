@@ -16,6 +16,8 @@ CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 
 DATE_FORMATS = ("2026-12-14", "14.12.2026", "12/14/2026", "14 DEC")
 COLOURS = (("bg", "Background"), ("clock", "Clock"), ("accent", "Connection"), ("text", "Battery and text"),
            ("dim", "Layer, system, date"), ("caps", "Caps Lock badge"), ("charging", "Charging"), ("low", "Low battery"))
+EXTRA_COLOURS = (("back_c1", "Background colour 1"), ("back_c2", "Background colour 2"), ("clock_alt", "Clock pulse colour"),
+                 ("bars_c1", "Edge bars colour 1"), ("bars_c2", "Edge bars colour 2"))
 TOGGLES = (("show_conn", "Connection"), ("show_battery_text", "Battery %"), ("show_battery_icon", "Battery icon"),
            ("show_layer", "Layer"), ("show_os", "System (WIN / MAC)"), ("show_caps", "Caps Lock badge"),
            ("show_date", "Date"), ("show_weekday", "Weekday"))
@@ -45,6 +47,8 @@ class ThemeTab(ttk.Frame):
         right = ttk.Frame(self)
         right.pack(side="left", fill="both", expand=True)
         self.page_v = tk.StringVar(value="Status page")
+        self.play_v = tk.BooleanVar(value=False)       # play the animations in the preview
+        self.preview_ms = 0
         self.feeder = None
         self._build_options(left)
         self._build_preview(right)
@@ -84,6 +88,34 @@ class ThemeTab(ttk.Frame):
             b.grid(row=i // 2, column=i % 2, padx=2, pady=2, sticky="ew")
             self.swatch[key] = b
             self._paint(key)
+
+        c = self._card(parent, "Background and animation")
+        for label, key, names in (("Background", "back_kind", T.B_NAMES), ("Clock animation", "clock_anim", T.A_NAMES),
+                                  ("Text animation", "text_anim", T.A_NAMES), ("Edge bars", "bars_anim", T.A_NAMES)):
+            row = ttk.Frame(c)
+            row.pack(fill="x", pady=2)
+            ttk.Label(row, text=label, width=15).pack(side="left")
+            var = tk.StringVar(value=names[int(self.o[key]) % len(names)])
+            cbx = ttk.Combobox(row, textvariable=var, state="readonly", width=28, values=names)
+            cbx.pack(side="left", padx=4)
+            cbx.bind("<<ComboboxSelected>>", lambda e, k=key, v=var, n=names: self._set(k, n.index(v.get())))
+            self.v[key + "_label"] = var
+        ttk.Checkbutton(c, text="Coloured bars along the top and bottom edge", variable=self._var("bars", "bool")).pack(anchor="w", pady=(4, 0))
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(4, 0))
+        for label, key in (("Pattern size (px)", "back_period"), ("Clock cycle (0.1 s)", "clock_anim_t"), ("Bars cycle (0.1 s)", "bars_anim_t")):
+            ttk.Label(row, text=label).pack(side="left")
+            ttk.Spinbox(row, from_=2, to=200, width=4, textvariable=self._var(key, "int")).pack(side="left", padx=(4, 10))
+        grid = ttk.Frame(c)
+        grid.pack(fill="x", pady=(8, 0))
+        for i, (key, label) in enumerate(EXTRA_COLOURS):
+            self._var(key, "str")
+            b = tk.Button(grid, text=label, relief="flat", borderwidth=0, padx=6, pady=3, width=18, command=lambda k=key: self._pick(k))
+            b.grid(row=i // 2, column=i % 2, padx=2, pady=2, sticky="ew")
+            self.swatch[key] = b
+            self._paint(key)
+        ttk.Label(c, text="Animations run on the screen itself. Presets with their own fonts use them when they are installed on this PC "
+                          "(otherwise the built-in font).", foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(6, 0))
 
         c = self._card(parent, "Clock")
         row = ttk.Frame(c)
@@ -158,6 +190,12 @@ class ThemeTab(ttk.Frame):
         self.feed_msg = tk.StringVar(value="Off.")
         ttk.Label(c, textvariable=self.feed_msg, foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(6, 0))
 
+    def _play_tick(self):
+        if self.play_v.get():
+            self.preview_ms += 500
+            self._refresh_now()
+            self.after(500, self._play_tick)
+
     def _feed_toggled(self):
         if self.o.get("feed"):
             if self.feeder is None:
@@ -190,6 +228,7 @@ class ThemeTab(ttk.Frame):
         self.page_cb = ttk.Combobox(prow, textvariable=self.page_v, state="readonly", width=18, values=["Status page"])
         self.page_cb.pack(side="left", padx=8)
         self.page_cb.bind("<<ComboboxSelected>>", lambda e: self._schedule())
+        ttk.Checkbutton(prow, text="Play animations", variable=self.play_v, command=self._play_tick).pack(side="left", padx=12)
         self.canvas = tk.Label(c, borderwidth=0)
         self.canvas.pack(anchor="w")
         ttk.Label(c, textvariable=self.size_text, foreground="gray").pack(anchor="w", pady=(6, 0))
@@ -232,6 +271,7 @@ class ThemeTab(ttk.Frame):
     def _font_chosen(self, which):
         label = self.v[which + "_font_label"].get()
         self._load_fonts()
+        self.o[which + "_font_try"] = ""                # choosing a font here replaces the preset's own choice
         if label == BUILTIN:
             self._set(which + "_font", "")
         elif label.startswith("Browse"):
@@ -278,15 +318,19 @@ class ThemeTab(ttk.Frame):
         name = self.preset.get()
         if name not in T.PRESETS:
             return
-        keep = {k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp", "start_page", "label", "page_system", "feed", "feed_host")}
+        keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "page_system", "feed", "feed_host")}
+        if not any(T.PRESETS[name].get(k) for k in ("clock_font_try", "text_font_try")):     # a preset with its own fonts brings them
+            keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
         self._applying = True
         try:
             self.o = T.options(name, **keep)
             for key, var in self.v.items():
                 if key in self.o:
                     var.set(self.o[key])
-            for key, _ in COLOURS:
+            for key, _ in COLOURS + EXTRA_COLOURS:
                 self._paint(key)
+            for key, names in (("back_kind", T.B_NAMES), ("clock_anim", T.A_NAMES), ("text_anim", T.A_NAMES), ("bars_anim", T.A_NAMES)):
+                self.v[key + "_label"].set(names[int(self.o[key]) % len(names)])
             self.date_var.set(DATE_FORMATS[int(self.o["date_format"]) & 3])
         finally:
             self._applying = False
@@ -323,7 +367,7 @@ class ThemeTab(ttk.Frame):
                   "cpu_fan": 1180, "gpu_fan": 1650, "net_down": 124, "net_up": 18, "ping": 23, "disk_pct": 72}
         return T.State(charge=2 if self.state_v["charging"].get() else 0, battery=int(self.state_v["battery"].get()),
                        conn=CONN.get(self.state_v["conn"].get(), 5), leds=2 if self.state_v["caps"].get() else 0,
-                       values={T.SLOTS[k]: v for k, v in sample.items()})
+                       values={T.SLOTS[k]: v for k, v in sample.items()}, ms=self.preview_ms)
 
     def _refresh_now(self):
         self._job = None
@@ -371,8 +415,10 @@ class ThemeTab(ttk.Frame):
                     var.set(o[key])
             for key in ("clock", "text"):
                 self.v[key + "_font_label"].set(self._font_label(o[key + "_font"]))
-            for key, _ in COLOURS:
+            for key, _ in COLOURS + EXTRA_COLOURS:
                 self._paint(key)
+            for key, names in (("back_kind", T.B_NAMES), ("clock_anim", T.A_NAMES), ("text_anim", T.A_NAMES), ("bars_anim", T.A_NAMES)):
+                self.v[key + "_label"].set(names[int(self.o[key]) % len(names)])
             self.date_var.set(DATE_FORMATS[int(o["date_format"]) & 3])
             self.start_var.set("Picture" if o["start_page"] else "Status")
             self.q_var.set(next((k for k, v in QUALITY.items() if v == int(o["font_bpp"])), "Smooth (4 bits, larger)"))

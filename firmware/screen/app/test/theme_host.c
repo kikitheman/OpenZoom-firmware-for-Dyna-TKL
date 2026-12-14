@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
             v = semi ? semi + 1 : t + n;
         }
     }
-    host_fill(0, 0, 320, 172, th_page_bg(page));
+    th_page_paint(page);
     (void)th_start_page;
     if (getenv("TH_BEFORE")) { // draw another state first, then only the changes: must equal a fresh drawing
         struct th_state o;

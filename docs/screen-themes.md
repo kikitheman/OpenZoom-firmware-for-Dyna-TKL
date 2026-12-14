@@ -65,6 +65,44 @@ then `count` entries of `width` (1 byte), 3 reserved bytes and the bitmap offset
 bitmap is `height` rows of `ceil(width * bpp / 8)` bytes, most significant bits first, levels from 0 (background) to
 `2^bpp - 1` (foreground); the firmware blends between the two colours. Height is 4 to 64, width up to 64.
 
+## Version 2: pages, live values, backgrounds, animations
+
+Screen firmware v5 with the theme renderer of this repository reads both versions. Version 2 (header byte 8 = 2) has
+**32-byte widgets**: the 24 bytes above, then `slot` (u8), `dec` (u8), `warn` (i16), `crit` (i16), `anim` (u8),
+`aperiod` (u8). A version 1 image keeps working unchanged.
+
+New widget types:
+
+| Type | Widget | Notes |
+|---|---|---|
+| 12 | value | value `slot` as a number, `dec` decimals, text = unit; colour fg, then `alt` from `warn`, `alt2` from `crit` |
+| 13 | bar | value `slot` 0-100 as a bar `w` x `h`, fill in fg/alt/alt2 (same thresholds), track in bg |
+| 14 | string | string slot `slot` (0-3); longer than `dec` characters scrolls one character at a time |
+| 15 | page | starts the next page (up to 8); fg = its background. Widgets before the first marker are page 0 |
+| 16 | week | ISO week number, text = prefix |
+| 17 | background | first one on a page: flags = kind, fg and bg = its two colours, `w` = pattern size |
+
+A clock widget's `warn` is its time zone offset in minutes (a world clock is a second clock widget).
+
+**Pages.** Ctrl+knob (or Fn+PgUp/PgDn) cycles status page, picture page, then the theme's extra pages.
+
+**Live values.** The PC fills 32 value slots with frame `0x70` (`00 first count`, then `count` x i16 little endian,
+`0x8000` = no value) and 4 string slots with `0x71` (`00 slot length text`). A value the PC does not send, or stops
+sending for 10 seconds, shows `--`. The slot map is `screentheme.SLOTS`; `screenfeed.py` fills it.
+
+**Backgrounds** (flags of a background widget): 0 plain, 1 gradient down, 2 gradient across, 3 scan lines, 4 checkerboard,
+5 grid, 6 dots, 7 diagonal stripes. Widgets with flag `0x100` have no box: the background shows through the text and
+is restored when the text changes. Flag `0x200`: the widget keeps its own box but leaves the background behind.
+
+**Animations** (`anim`, with `aperiod` = cycle length in tenths of a second, 0 = 1 s), computed on the screen from its
+own clock, in whole steps so only what changed is redrawn: 1 blink, 2 pulse towards `alt`, 3 rainbow, 4 typewriter
+(text only). Rectangles take blink, pulse and rainbow too (the edge bars of the Neon and Arcade presets).
+
+Verified: the PC preview and the screen's own drawing code (compiled for the PC) give the same pixels for every preset at
+several moments of its animations, drawn fresh and drawn over another state. **Not yet verified on the screen itself**:
+the new widget types, pages, backgrounds and animations (the screen firmware has not been written with this version).
+Presets with their own fonts use fonts installed on the PC (none are shipped); without them they use the built-in font.
+
 ## The PC app
 
 The **Theme** page offers presets (Classic, Minimal, Big clock, Day planner, Night, Ocean, Terminal), eight colours,

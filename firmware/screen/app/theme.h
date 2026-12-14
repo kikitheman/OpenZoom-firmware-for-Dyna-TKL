@@ -30,6 +30,12 @@
 #define TH_STRINGS 4u  // string slots fed by the PC (command 0x71)
 #define THEME_FONTS 4u
 #define TH_TEXT_MAX 31u
+#define TF_TRANS 0x100u     // widget flag: the text has no background box, the page's backdrop shows through
+#define TF_BACKERASE 0x200u // widget flag: the widget keeps its box, but what it leaves behind is the backdrop
+
+enum { TB_SOLID, TB_VGRADIENT, TB_HGRADIENT, TB_SCANLINES, TB_CHECKER, TB_GRID, TB_DOTS, TB_DIAGONAL, TB_KINDS };
+// Animations (widget byte 30; byte 31 = period in tenths of a second, 0 = 1 s):
+enum { TA_NONE, TA_BLINK, TA_PULSE, TA_RAINBOW, TA_TYPE, TA_KINDS };
 
 enum {
     TW_TEXT = 1,     // the text
@@ -49,6 +55,7 @@ enum {
     TW_STRING,       // string slot; longer than dec characters (0 = all) scrolls one character at a time
     TW_PAGE,         // starts the next page; fg = its background colour (widgets before the first one are page 0)
     TW_WEEK,         // ISO week number (text: prefix, e.g. "W")
+    TW_BACKDROP,     // the page's background (first one on a page): flags = kind (TB_*), fg and bg = its two colours, w = period
     TW_TYPES
 };
 
@@ -214,6 +221,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
         if (markers >= THEME_PAGES_MAX || (w[0] >= TW_VALUE && wsize < 32u) ||
             ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING) && w[24] >= TH_VALUES) ||
             w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
+            (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) || (wsize == 32u && w[30] >= TA_KINDS) ||
             w[2] == 0 || w[2] > 8 || w[3] > 2 || th_u16(w + 22) >= size) {
             return 0;
         }
@@ -258,9 +266,95 @@ TH_CODE static uint16_t th_blend(uint16_t bg, uint16_t fg, uint32_t level, uint3
     return (uint16_t)(r << 11 | g << 5 | b);
 }
 
+// The backdrop of the page being drawn (set by th_set_page).
+static struct {
+    uint8_t  kind;
+    uint16_t c1, c2, p;
+} th_back;
+
+// The backdrop's colour at a pixel.
+TH_CODE static uint16_t th_back_at(uint32_t x, uint32_t y) {
+    uint32_t p = th_back.p;
+    switch (th_back.kind) {
+        case TB_VGRADIENT:
+            return th_blend(th_back.c1, th_back.c2, y, TH_H - 1u);
+        case TB_HGRADIENT:
+            return th_blend(th_back.c1, th_back.c2, x, TH_W - 1u);
+        case TB_SCANLINES:
+            return (y / p) & 1u ? th_back.c2 : th_back.c1;
+        case TB_CHECKER:
+            return (x / p + y / p) & 1u ? th_back.c2 : th_back.c1;
+        case TB_GRID:
+            return (x % p == 0 || y % p == 0) ? th_back.c2 : th_back.c1;
+        case TB_DOTS:
+            return (x % p < 2u && y % p < 2u) ? th_back.c2 : th_back.c1;
+        case TB_DIAGONAL:
+            return ((x + y) / p) & 1u ? th_back.c2 : th_back.c1;
+        default:
+            return th_back.c1;
+    }
+}
+
+// Paints the backdrop in a rectangle (clipped to the screen).
+TH_CODE static void th_back_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if (x >= TH_W || y >= TH_H || !w || !h) {
+        return;
+    }
+    w = x + w > TH_W ? TH_W - x : w;
+    h = y + h > TH_H ? TH_H - y : h;
+    if (th_back.kind == TB_SOLID) {
+        TH_FILL(x, y, w, h, th_back.c1);
+        return;
+    }
+    if (th_back.kind == TB_VGRADIENT || th_back.kind == TB_SCANLINES) { // one colour a row
+        for (uint32_t r = 0; r < h; r++) {
+            TH_FILL(x, y + r, w, 1, th_back_at(x, y + r));
+        }
+        return;
+    }
+    TH_WINDOW(x, y, w, h);
+    for (uint32_t r = 0; r < h; r++) {
+        for (uint32_t c = 0; c < w; c++) {
+            TH_PUT(th_back_at(x + c, y + r));
+        }
+        TH_POLL();
+    }
+    TH_END();
+}
+
+// The page's own background colour (no backdrop widget on it).
+TH_CODE static uint16_t th_page_bg(uint8_t page);
+
+// Chooses the page whose backdrop th_back_at/th_back_rect paint.
+TH_CODE static void th_set_page(uint8_t page) {
+    th_back.kind = TB_SOLID;
+    th_back.c1   = th_page_bg(page);
+    th_back.p    = 2;
+    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
+        const uint8_t *w = th_widget_at(i);
+        if (w[0] == TW_BACKDROP) {
+            th_back.kind = (uint8_t)th_u16(w + 20);
+            th_back.c1   = th_u16(w + 12);
+            th_back.c2   = th_u16(w + 14);
+            th_back.p    = th_u16(w + 8) < 2u ? 2u : th_u16(w + 8);
+            return;
+        }
+    }
+}
+
+// Paints the whole page background (backdrop included).
+TH_CODE static void th_page_paint(uint8_t page) {
+    if (page >= th_pages) {
+        page = 0;
+    }
+    th_set_page(page);
+    th_back_rect(0, 0, TH_W, TH_H);
+}
+
 typedef struct {
     const uint8_t *font; // NULL = built-in
     uint8_t        scale;
+    uint8_t        trans; // 1: pixels without ink show the backdrop instead of the widget's background
 } th_face;
 
 TH_CODE static const uint8_t *th_builtin_glyph(char c) {
@@ -307,6 +401,7 @@ TH_CODE static uint32_t th_text_height(th_face *face) {
 }
 
 TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint16_t fg, uint16_t bg, const uint16_t *shade) {
+    uint32_t trans = face->trans;
     uint32_t cw = th_char_width(face, c), ch = th_text_height(face), sc = face->scale;
     if (!cw || x >= TH_W || y >= TH_H || x + cw > TH_W || y + ch > TH_H) {
         return; // never outside the screen: a theme cannot make the display wrap around
@@ -317,7 +412,7 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
         for (uint32_t row = 0; row < 8u * sc; row++) {
             uint8_t bits = row / sc < 7u ? g[row / sc] : 0;
             for (uint32_t col = 0; col < 6u * sc; col++) {
-                TH_PUT((col / sc < 5u && (bits & (0x10u >> (col / sc)))) ? fg : bg);
+                TH_PUT((col / sc < 5u && (bits & (0x10u >> (col / sc)))) ? fg : trans ? th_back_at(x + col, y + row) : bg);
             }
         }
     } else {
@@ -332,7 +427,11 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
                     uint32_t bit = px * bpp;
                     v            = (r[bit >> 3] >> (8u - bpp - (bit & 7u))) & mask;
                 }
-                TH_PUT(shade[v]);
+                if (trans && v != mask) {
+                    TH_PUT(v ? th_blend(th_back_at(x + col, y + row), fg, v, mask) : th_back_at(x + col, y + row));
+                } else {
+                    TH_PUT(shade[v]);
+                }
             }
         }
     }
@@ -395,6 +494,48 @@ TH_CODE static uint32_t th_iso_week(uint32_t y, uint32_t m, uint32_t d, uint32_t
         return th_iso_weeks(y - 1u);
     }
     return (uint32_t)w > th_iso_weeks(y) ? 1u : (uint32_t)w;
+}
+
+// ---- animations: everything derives from s->ms, in whole steps, so a still moment hashes the same
+TH_CODE static uint32_t th_aperiod(const uint8_t *w) { // milliseconds
+    return th_wsize >= 32 && w[31] ? w[31] * 100u : 1000u;
+}
+TH_CODE static uint32_t th_anim(const uint8_t *w) {
+    return th_wsize >= 32 ? w[30] : 0;
+}
+// Triangle wave 0..8..0 over one period (16 steps).
+TH_CODE static uint32_t th_tri(uint32_t ms, uint32_t period) {
+    uint32_t k = ms % period * 16u / period;
+    return k < 8u ? k : 16u - k;
+}
+// A colour of the rainbow, 768 positions.
+TH_CODE static uint16_t th_rainbow(uint32_t pos) {
+    uint32_t seg = pos >> 7, f = (pos & 127u) * 2u, r, g, b;
+    switch (seg) {
+        case 0: r = 255; g = f; b = 0; break;
+        case 1: r = 255 - f; g = 255; b = 0; break;
+        case 2: r = 0; g = 255; b = f; break;
+        case 3: r = 0; g = 255 - f; b = 255; break;
+        case 4: r = f; g = 0; b = 255; break;
+        default: r = 255; g = 0; b = 255 - f; break;
+    }
+    return (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
+}
+// Applies a widget's animation to its colour; returns 0 when the widget is hidden in this step (blink).
+TH_CODE static int th_animate(const uint8_t *w, uint32_t ms, uint16_t *fg) {
+    uint32_t period = th_aperiod(w);
+    switch (th_anim(w)) {
+        case TA_BLINK:
+            return (ms % period) < period / 2u;
+        case TA_PULSE:
+            *fg = th_blend(*fg, th_u16(w + 16), th_tri(ms, period), 8u);
+            return 1;
+        case TA_RAINBOW:
+            *fg = th_rainbow(ms % period * 768u / period);
+            return 1;
+        default:
+            return 1;
+    }
 }
 
 // The widget's text (at most TH_TEXT_MAX characters) and colours. Returns 0 if it shows nothing now.
@@ -554,6 +695,17 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
         default:
             break;
     }
+    if (!th_animate(w, s->ms, fg)) {
+        return 0;
+    }
+    if (th_anim(w) == TA_TYPE) { // the text appears one character at a time, then waits, then starts over
+        uint32_t len = 0, period = th_aperiod(w);
+        while (out[len]) {
+            len++;
+        }
+        uint32_t shown = (s->ms % period) * (len + 4u) / period;
+        out[shown < len ? shown : len] = 0;
+    }
     return 1;
 }
 
@@ -624,6 +776,7 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
     if (page >= th_pages) {
         page = 0;
     }
+    th_set_page(page);
     for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
         const uint8_t *w = th_widget_at(i);
         uint32_t       hash;
@@ -631,13 +784,23 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             th_drawn[i].hash = 0;
             th_drawn[i].w    = 0;
         }
+        if (w[0] == TW_BACKDROP) {
+            continue;
+        }
         if (w[0] == TW_RECT) {
-            if (!th_drawn[i].hash) {
+            uint16_t col = th_u16(w + 12);
+            int      vis = th_animate(w, s->ms, &col);
+            hash         = (uint32_t)col << 1 | (uint32_t)vis | 0x10000u;
+            if (hash != th_drawn[i].hash) {
                 uint32_t x = th_u16(w + 4), y = th_u16(w + 6), rw = th_u16(w + 8), rh = th_u16(w + 10);
                 if (x < TH_W && y < TH_H) {
-                    TH_FILL(x, y, x + rw > TH_W ? TH_W - x : rw, y + rh > TH_H ? TH_H - y : rh, th_u16(w + 12));
+                    if (vis) {
+                        TH_FILL(x, y, x + rw > TH_W ? TH_W - x : rw, y + rh > TH_H ? TH_H - y : rh, col);
+                    } else {
+                        th_back_rect(x, y, rw, rh);
+                    }
                 }
-                th_drawn[i].hash = 1;
+                th_drawn[i].hash = hash;
             }
             continue;
         }
@@ -667,7 +830,8 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
         if (hash == th_drawn[i].hash) {
             continue;
         }
-        th_face face = {w[1] ? th_img + th_u32(th_img + 16 + 4u * w[1]) : 0, w[2]};
+        uint32_t trans = (th_u16(w + 20) & TF_TRANS) != 0;
+        th_face face = {w[1] ? th_img + th_u32(th_img + 16 + 4u * w[1]) : 0, w[2], (uint8_t)trans};
         uint32_t tw = th_text_width(&face, text), th = th_text_height(&face), x = th_u16(w + 4), y = th_u16(w + 6);
         if (w[3] == 1) {
             x = x > tw / 2u ? x - tw / 2u : 0u;
@@ -690,16 +854,18 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
         uint32_t ox = th_drawn[i].x, ow = th_drawn[i].w, oh = th_drawn[i].h;
         uint16_t clear = th_u16(w + 14);
         if (ow) {
+        uint32_t back_erase = (th_u16(w + 20) & (TF_TRANS | TF_BACKERASE)) != 0;
+#define TH_CLEAR(cx, cy, cw, ch) (back_erase ? th_back_rect((cx), (cy), (cw), (ch)) : TH_FILL((cx), (cy), (cw), (ch), clear))
             if (ox < x) {
                 uint32_t e = ox + ow < x ? ox + ow : x;
-                TH_FILL(ox, y, e - ox, oh, clear);
+                TH_CLEAR(ox, y, e - ox, oh);
             }
             if (ox + ow > x + tw) {
                 uint32_t b = ox > x + tw ? ox : x + tw;
-                TH_FILL(b, y, ox + ow - b, oh, clear);
+                TH_CLEAR(b, y, ox + ow - b, oh);
             }
             if (oh > th && tw) {
-                TH_FILL(x, y + th, tw, oh - th, clear);
+                TH_CLEAR(x, y + th, tw, oh - th);
             }
         }
         if (x + tw > TH_W) {

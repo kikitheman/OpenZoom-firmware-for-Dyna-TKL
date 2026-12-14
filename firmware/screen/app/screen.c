@@ -649,7 +649,7 @@ TH_CODE static void draw_status(int all) {
         }
     }
     if (all) {
-        lcd_fill(0, 0, W, H, th_page_bg(tp));
+        th_page_paint(tp);
     }
     th_draw(t, tp, all);
 }
@@ -883,7 +883,11 @@ static void app(void) {
     load_theme();
     uart_putc('d');
     page = th_start_page();
-    lcd_fill(0, 0, W, H, page ? BLACK : th_page_bg(0));
+    if (page) {
+        lcd_fill(0, 0, W, H, BLACK);
+    } else {
+        th_page_paint(0);
+    }
     uart_putc('e');
     pa_write(PA4, 1);
     uart_puts("C\r\n");
@@ -951,7 +955,7 @@ static void app(void) {
             ths.valid    = 0; // the PC stopped sending: show "--" instead of stale numbers
             dirty_status = 1;
         }
-        uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u, tick = ms_now / 250u;
+        uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u, tick = ms_now / 100u;
         if (dirty_status || dirty_time || (clk.sod >= 0 && sec != last_sec) || tick != last_tick) {
             dirty_status = dirty_time = 0;
             last_sec                  = sec;

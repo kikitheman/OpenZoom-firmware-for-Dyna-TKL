@@ -42,9 +42,11 @@ def own_font(height=14, bpp=4, first=32, last=126, seed=3):
     return T.Font(height, bpp, first, glyphs, spacing=2, name="own")
 
 
-def c_picture(c_renderer, tmp_path, img, st, page=0):
+def c_picture(c_renderer, tmp_path, img, st, page=0, before=False):
     exe, env = c_renderer
     env = dict(env, TH_PAGE=str(page), TH_MS=str(st.ms))
+    if before:
+        env["TH_BEFORE"] = "1"       # draw another state first, then only what changed
     if st.values:
         env["TH_VALUES"] = ",".join("%d=%d" % kv for kv in sorted(st.values.items()))
     strs = [(i, t) for i, t in enumerate(st.strings[:T.STRINGS]) if t]
@@ -256,3 +258,40 @@ def test_system_page_theme_has_two_pages_and_fits():
     pic = T.render(img, T.State(values={T.SLOTS["cpu_temp"]: 70}), 1)
     assert pic != T.render(img, T.State(), 1)           # the value reaches the picture
     assert T.page_count(T.theme_from_options(T.options()).build()) == 1
+
+
+ANIM_MS = (0, 400, 1300, 2750, 6100, 9999)
+
+
+def test_backgrounds_and_animations_match_the_firmware(c_renderer, tmp_path):
+    """Every preset, at several moments of its animations, drawn fresh and drawn over another state (the way the
+    screen redraws only what changed): the same pixels as the PC preview."""
+    for name in ("Ocean", "Neon", "Sunset", "Arcade", "Terminal", "Blueprint", "Pop"):
+        img = T.theme_from_options(T.options(name, page_system=True)).build()
+        for page in (0, 1):
+            for ms in ANIM_MS:
+                st = T.State(charge=2, battery=64, leds=2, ms=ms, values={0: 70, 3: 50, 14: 12})
+                want = T.render(img, st, page)
+                assert want == c_picture(c_renderer, tmp_path, img, st, page), (name, page, ms)
+                assert want == c_picture(c_renderer, tmp_path, img, st, page, before=True), (name, page, ms, "incremental")
+
+
+def test_every_background_kind_and_animation_is_drawn():
+    for kind in range(8):
+        img = T.theme_from_options(T.options(back_kind=kind)).build()
+        px = T.render(img, T.State(sod=-1))
+        assert len(set(px)) > (1 if kind else 0), kind
+    for anim in range(5):
+        o = T.options(clock_anim=anim, clock_anim_t=10, clock_alt="#ff0000", bars=True, bars_anim=anim)
+        img = T.theme_from_options(o).build()
+        seen = {tuple(T.render(img, T.State(ms=ms))) is not None and hash(tuple(T.render(img, T.State(ms=ms)))) for ms in range(0, 1000, 130)}
+        assert (len(seen) > 1) == (anim != T.A_NONE), anim
+
+
+def test_a_theme_with_a_bad_background_or_animation_is_refused():
+    th = T.Theme(widgets=[T.Widget(T.T_BACKDROP, flags=9)])
+    with pytest.raises(T.ThemeError):
+        T.parse(th.build())
+    th = T.Theme(widgets=[T.Widget(T.T_TIME, anim=7)])
+    with pytest.raises(T.ThemeError):
+        T.parse(th.build())

@@ -23,10 +23,19 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK) = range(1, 17)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP) = range(1, 18)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
-           T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number"}
+           T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
+           T_BACKDROP: "background"}
+# Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
+(B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL) = range(8)
+B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerboard", "Grid", "Dots", "Diagonal stripes")
+# Animations of a widget (its anim field; aperiod = tenths of a second for the whole cycle, 0 = 1 s)
+(A_NONE, A_BLINK, A_PULSE, A_RAINBOW, A_TYPE) = range(5)
+A_NAMES = ("None", "Blink", "Pulse (towards the second colour)", "Rainbow", "Typewriter")
+F_BACKERASE = 0x200               # widget flag: keeps its own box, but what it leaves behind is the page background
+F_TRANS = 0x100                   # widget flag: no background box, the page's background shows through
 LEFT, CENTRE, RIGHT = 0, 1, 2
 TIME_SECONDS, TIME_12H, TIME_AMPM = 1, 2, 4
 
@@ -111,17 +120,18 @@ _GLYPHS = {
 
 class Widget:
     def __init__(self, type, x=0, y=0, font=0, scale=1, align=LEFT, w=0, h=0, fg=WHITE, bg=BLACK, alt=0, alt2=0,
-                 flags=0, text="", slot=0, dec=0, warn=0, crit=0):
+                 flags=0, text="", slot=0, dec=0, warn=0, crit=0, anim=0, aperiod=0):
         self.type, self.x, self.y, self.font, self.scale, self.align = type, x, y, font, scale, align
         self.w, self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, self.text = w, h, fg, bg, alt, alt2, flags, text
         # version 2: value/bar/string slot; dec = decimals (value) or visible characters (string); warn and crit are
         # thresholds (0 = none) that switch the colour to alt and alt2; for a clock, warn is its time zone offset in minutes
         self.slot, self.dec, self.warn, self.crit = slot, dec, warn, crit
+        self.anim, self.aperiod = anim, aperiod         # animation kind and cycle length
 
     def pack(self, text_off: int) -> bytes:
         return struct.pack("<BBBBHHHHHHHHHH", self.type, self.font, self.scale, self.align, self.x, self.y, self.w,
                            self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, text_off) + \
-            struct.pack("<BBhhxx", self.slot, self.dec, self.warn, self.crit)
+            struct.pack("<BBhhBB", self.slot, self.dec, self.warn, self.crit, self.anim, self.aperiod)
 
 
 class Font:
@@ -266,11 +276,11 @@ def parse(img: bytes):
     markers = 0
     for i in range(count):
         t, font, scale, align, x, y, w, h, fg, wbg, alt, alt2, flags, toff = struct.unpack_from("<BBBBHHHHHHHHHH", img, woff + wsize * i)
-        slot = dec = warn = crit = 0
+        slot = dec = warn = crit = anim = aperiod = 0
         if wsize == 32:
-            slot, dec, warn, crit = struct.unpack_from("<BBhh", img, woff + wsize * i + 24)
+            slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t >= T_WEEK + 1 or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+        if (t == 0 or t > T_BACKDROP or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
                 or (t in (T_VALUE, T_BAR, T_STRING) and slot >= VALUES)):
             bad()
@@ -278,7 +288,7 @@ def parse(img: bytes):
         if toff:
             e = img.index(b"\0", toff) if b"\0" in img[toff:] else size
             text = img[toff:min(e, toff + TEXT_MAX)].decode("latin-1")
-        widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit))
+        widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit, anim, aperiod))
     return bg, start, widgets, fonts
 
 
@@ -334,8 +344,68 @@ def _value_text(w, s, label):
     return (text + label)[:TEXT_MAX], v
 
 
+def _period_ms(w):
+    return w.aperiod * 100 if w.aperiod else 1000
+
+
+def _tri(ms, period):
+    k = ms % period * 16 // period
+    return k if k < 8 else 16 - k
+
+
+def _rainbow(pos):
+    seg, f = pos >> 7, (pos & 127) * 2
+    r, g, b = ((255, f, 0), (255 - f, 255, 0), (0, 255, f), (0, 255 - f, 255), (f, 0, 255), (255, 0, 255 - f))[seg]
+    return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+
+
+def _animate(w, ms, fg):
+    """-> (visible, colour) for the widget's animation at time ms (what the screen firmware does)."""
+    period = _period_ms(w)
+    if w.anim == A_BLINK:
+        return (ms % period) < period // 2, fg
+    if w.anim == A_PULSE:
+        return True, _blend(fg, w.alt, _tri(ms, period), 8)
+    if w.anim == A_RAINBOW:
+        return True, _rainbow(ms % period * 768 // period)
+    return True, fg
+
+
 def _content(w, s, label):
-    """-> (text, fg, bg) or None when the widget shows nothing."""
+    """-> (text, fg, bg) or None when the widget shows nothing (animation included)."""
+    c = _content_raw(w, s, label)
+    if c is None:
+        return None
+    text, fg, bg = c
+    vis, fg = _animate(w, s.ms, fg)
+    if not vis:
+        return None
+    if w.anim == A_TYPE:
+        text = text[:min(len(text), s.ms % _period_ms(w) * (len(text) + 4) // _period_ms(w))]
+    return text, fg, bg
+
+
+def back_at(kind, c1, c2, p, x, y):
+    """The colour of a page background at a pixel (the screen firmware's th_back_at)."""
+    p = max(2, p)
+    if kind == B_VGRADIENT:
+        return _blend(c1, c2, y, HEIGHT - 1)
+    if kind == B_HGRADIENT:
+        return _blend(c1, c2, x, WIDTH - 1)
+    if kind == B_SCANLINES:
+        return c2 if (y // p) & 1 else c1
+    if kind == B_CHECKER:
+        return c2 if (x // p + y // p) & 1 else c1
+    if kind == B_GRID:
+        return c2 if (x % p == 0 or y % p == 0) else c1
+    if kind == B_DOTS:
+        return c2 if (x % p < 2 and y % p < 2) else c1
+    if kind == B_DIAGONAL:
+        return c2 if ((x + y) // p) & 1 else c1
+    return c1
+
+
+def _content_raw(w, s, label):
     fg, bg, flags = w.fg, w.bg, w.flags
     if w.type == T_TEXT:
         return label, fg, bg
@@ -407,8 +477,19 @@ def _content(w, s, label):
 
 
 class _Canvas:
-    def __init__(self, bg):
-        self.px = [bg] * (WIDTH * HEIGHT)
+    def __init__(self, bg, back=None):
+        """back = (kind, c1, c2, period) paints the page background instead of the plain colour bg."""
+        self.back = back
+        if back and back[0] != B_SOLID:
+            self.px = [back_at(*back, x, y) for y in range(HEIGHT) for x in range(WIDTH)]
+        else:
+            self.px = [back[1] if back else bg] * (WIDTH * HEIGHT)
+
+    def back_fill(self, x, y, w, h):
+        """Repaint a rectangle with the page background."""
+        for j in range(max(0, y), min(HEIGHT, y + h)):
+            for i in range(max(0, x), min(WIDTH, x + w)):
+                self.px[j * WIDTH + i] = back_at(*self.back, i, j) if self.back else 0
 
     def fill(self, x, y, w, h, c):
         for j in range(y, y + h):
@@ -436,7 +517,7 @@ def _entry(font, ch):
     return None
 
 
-def _draw_char(cv, font, scale, x, y, ch, fg, bg):
+def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False):
     cw = _glyph_width(font, scale, ch)
     chh = (8 if font is None else font.height) * scale
     if not cw or x >= WIDTH or y >= HEIGHT or x + cw > WIDTH or y + chh > HEIGHT:
@@ -447,7 +528,8 @@ def _draw_char(cv, font, scale, x, y, ch, fg, bg):
         for row in range(8 * scale):
             bits = g[row // scale] if row // scale < 7 else 0
             for col in range(6 * scale):
-                cv.px[(y + row) * WIDTH + x + col] = fg if (col // scale < 5 and bits & (0x10 >> (col // scale))) else bg
+                ink = col // scale < 5 and bits & (0x10 >> (col // scale))
+                cv.px[(y + row) * WIDTH + x + col] = fg if ink else (back_at(*cv.back, x + col, y + row) if trans else bg)
         return
     gw, data = _entry(font, ch)
     bpp = font.bpp
@@ -462,7 +544,11 @@ def _draw_char(cv, font, scale, x, y, ch, fg, bg):
             if px < gw:
                 bit = px * bpp
                 v = (r[bit >> 3] >> (8 - bpp - (bit & 7))) & top
-            cv.px[(y + row) * WIDTH + x + col] = shade[v]
+            if trans and v != top:
+                bk = back_at(*cv.back, x + col, y + row)
+                cv.px[(y + row) * WIDTH + x + col] = _blend(bk, fg, v, top) if v else bk
+            else:
+                cv.px[(y + row) * WIDTH + x + col] = shade[v]
 
 
 def _battery_icon(cv, w, s):
@@ -527,14 +613,21 @@ def render(theme, state=None, page=0):
     s = state or State()
     pages = split_pages(all_widgets, bg)
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
-    cv = _Canvas(bg)
+    back = next(((w.flags, w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
+    cv = _Canvas(bg, back)
     for w in widgets:
+        if w.type == T_BACKDROP:
+            continue
         if w.type == T_BAR:
             _bar(cv, w, s)
             continue
         if w.type == T_RECT:
+            vis, col = _animate(w, s.ms, w.fg)
             if w.x < WIDTH and w.y < HEIGHT:
-                cv.fill(w.x, w.y, min(w.w, WIDTH - w.x), min(w.h, HEIGHT - w.y), w.fg)
+                if vis:
+                    cv.fill(w.x, w.y, min(w.w, WIDTH - w.x), min(w.h, HEIGHT - w.y), col)
+                else:
+                    cv.back_fill(w.x, w.y, w.w, w.h)
             continue
         if w.type == T_BATTERY_ICON:
             _battery_icon(cv, w, s)
@@ -551,7 +644,7 @@ def render(theme, state=None, page=0):
         elif w.align == RIGHT:
             x = x - tw if x > tw else 0
         for ch in text:
-            _draw_char(cv, font, w.scale, x, w.y, ch, fg, tbg)
+            _draw_char(cv, font, w.scale, x, w.y, ch, fg, tbg, bool(w.flags & F_TRANS))
             x += _glyph_width(font, w.scale, ch)
     return cv.px
 
@@ -573,6 +666,14 @@ DEFAULT_OPTIONS = {
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "feed": False, "feed_host": "1.1.1.1",
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
+    # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour
+    "back_kind": 0, "back_c1": "#000000", "back_c2": "#101828", "back_period": 8,
+    # animations: kind (A_*) and cycle length in tenths of a second; the clock pulses towards "clock_alt"
+    "clock_anim": 0, "clock_anim_t": 20, "clock_alt": "#ffffff",
+    "text_anim": 0, "text_anim_t": 10,
+    "bars": False, "bars_anim": 0, "bars_anim_t": 30, "bars_c1": "#00ffff", "bars_c2": "#ff00ff",
+    # fonts a preset likes, tried in order (file names in the usual font folders); none found = built-in font
+    "clock_font_try": "", "text_font_try": "",
 }
 
 PRESETS = {
@@ -584,10 +685,44 @@ PRESETS = {
                     "clock": "#ffffff", "accent": "#ffa500", "dim": "#9a9a9a"},
     "Night": {"clock": "#c06000", "accent": "#803000", "text": "#a05000", "dim": "#502800", "caps": "#c06000",
               "charging": "#408000", "low": "#a00000"},
-    "Ocean": {"bg": "#001428", "clock": "#40d0ff", "accent": "#ffffff", "text": "#a0e0ff", "dim": "#4080a0",
-              "caps": "#ffd040"},
-    "Terminal": {"bg": "#000000", "clock": "#20ff20", "accent": "#20ff20", "text": "#20ff20", "dim": "#108010",
-                 "caps": "#20ff20", "charging": "#a0ff20", "seconds": True},
+    "Ocean": {"bg": "#001428", "clock": "#40d0ff", "accent": "#ffffff", "text": "#a0e0ff", "dim": "#80c0e0",
+              "caps": "#ffd040", "back_kind": B_VGRADIENT, "back_c1": "#001428", "back_c2": "#0a5a78",
+              "clock_font_try": "segoeuisl.ttf,segoeuil.ttf,segoeui.ttf,arial.ttf", "clock_font_px": 60,
+              "text_font_try": "segoeui.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
+              "clock_anim": A_PULSE, "clock_anim_t": 60, "clock_alt": "#ffffff"},
+    "Neon": {"bg": "#05000f", "clock": "#ff40ff", "accent": "#40ffff", "text": "#d0b0ff", "dim": "#9060d0",
+             "caps": "#ffff40", "charging": "#40ff90", "back_kind": B_GRID, "back_c1": "#07001a", "back_c2": "#26085a",
+             "back_period": 16, "clock_font_try": "bahnschrift.ttf,segoeuib.ttf,arialbd.ttf", "clock_font_px": 58,
+             "text_font_try": "bahnschrift.ttf,segoeui.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
+             "clock_anim": A_PULSE, "clock_anim_t": 20, "clock_alt": "#40ffff",
+             "bars": True, "bars_c1": "#ff00ff", "bars_c2": "#00ffff", "bars_anim": A_PULSE, "bars_anim_t": 20},
+    "Sunset": {"bg": "#5b1e8c", "clock": "#ffffff", "accent": "#ffe0a0", "text": "#fff0d8", "dim": "#ffd0a0",
+               "caps": "#ffffff", "back_kind": B_HGRADIENT, "back_c1": "#ff5e3a", "back_c2": "#5b1e8c",
+               "clock_font_try": "georgiab.ttf,timesbd.ttf,arialbd.ttf", "clock_font_px": 58,
+               "text_font_try": "georgia.ttf,times.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
+               "hour12": True, "ampm": True, "show_date": True, "show_weekday": True, "date_format": 3},
+    "Arcade": {"bg": "#100020", "clock": "#ffe000", "accent": "#ff4080", "text": "#ffffff", "dim": "#c080ff",
+               "caps": "#ff4080", "back_kind": B_CHECKER, "back_c1": "#12002a", "back_c2": "#1c0040", "back_period": 12,
+               "clock_font_try": "impact.ttf,ariblk.ttf,arialbd.ttf", "clock_font_px": 60,
+               "text_font_try": "impact.ttf,ariblk.ttf,arialbd.ttf", "text_font_px": 20, "seconds": False,
+               "clock_anim": A_RAINBOW, "clock_anim_t": 40,
+               "bars": True, "bars_c1": "#ff4080", "bars_c2": "#ffe000", "bars_anim": A_RAINBOW, "bars_anim_t": 30},
+    "Terminal": {"bg": "#000000", "clock": "#20ff20", "accent": "#20ff20", "text": "#20ff20", "dim": "#109010",
+                 "caps": "#20ff20", "charging": "#a0ff20", "seconds": True, "back_kind": B_SCANLINES, "back_c1": "#000000",
+                 "back_c2": "#001a00", "back_period": 2,
+                 "clock_font_try": "consolab.ttf,lucon.ttf,cour.ttf", "clock_font_px": 54,
+                 "text_font_try": "consola.ttf,lucon.ttf,cour.ttf", "text_font_px": 22,
+                 "text_anim": A_TYPE, "text_anim_t": 40},
+    "Blueprint": {"bg": "#0a2a5e", "clock": "#ffffff", "accent": "#a0d0ff", "text": "#d8ecff", "dim": "#80b0e8",
+                  "caps": "#ffff80", "back_kind": B_GRID, "back_c1": "#0a2a5e", "back_c2": "#164a96", "back_period": 20,
+                  "clock_font_try": "consolab.ttf,lucon.ttf,cour.ttf", "clock_font_px": 56,
+                  "text_font_try": "consola.ttf,lucon.ttf,cour.ttf", "text_font_px": 22, "seconds": False,
+                  "show_date": True, "date_format": 1},
+    "Pop": {"bg": "#200040", "clock": "#ffffff", "accent": "#ffd000", "text": "#ffffff", "dim": "#e0b0ff",
+            "caps": "#ffd000", "back_kind": B_DOTS, "back_c1": "#2a0058", "back_c2": "#6a22c0", "back_period": 10,
+            "clock_font_try": "comicbd.ttf,comic.ttf,arialbd.ttf", "clock_font_px": 58,
+            "text_font_try": "comicbd.ttf,comic.ttf,arialbd.ttf", "text_font_px": 22, "seconds": False,
+            "clock_anim": A_BLINK, "clock_anim_t": 20, "show_date": True, "date_format": 3},
 }
 
 
@@ -598,9 +733,27 @@ def options(preset="Classic", **over):
     return o
 
 
+_FONT_INDEX = {}
+
+
+def find_font(names) -> str:
+    """The first of the comma separated file names (e.g. "bahnschrift.ttf,segoeuib.ttf") found among the installed fonts,
+    or "". Fonts are not shipped with OpenZoom: a preset that wants one only uses it if it is on this PC."""
+    if not _FONT_INDEX:
+        for name, path in installed_fonts().items():
+            _FONT_INDEX.setdefault(os.path.basename(path).lower(), path)
+        _FONT_INDEX["."] = ""
+    for n in [x.strip().lower() for x in str(names).split(",") if x.strip()]:
+        if n in _FONT_INDEX:
+            return _FONT_INDEX[n]
+    return ""
+
+
 def _face(o, which):
     """-> (Font or None, font id or 0) for 'clock' or 'text' from the options."""
     path, px = o[which + "_font"], int(o[which + "_font_px"])
+    if not path and o.get(which + "_font_try"):
+        path = find_font(o[which + "_font_try"])
     if not path:
         return None
     return font_from_file(path, px, int(o["font_bpp"]))
@@ -677,6 +830,13 @@ def theme_from_options(o: dict) -> Theme:
     cns = 1 if tfont else conn_scale
     ws = []
     top = 8
+    back_kind = int(o["back_kind"])
+    if back_kind:
+        ws.append(Widget(T_BACKDROP, w=int(o["back_period"]), fg=hex565(o["back_c1"]), bg=hex565(o["back_c2"]), flags=back_kind))
+    if o["bars"]:
+        bc1, bc2 = hex565(o["bars_c1"]), hex565(o["bars_c2"])
+        for by_ in (0, HEIGHT - 4):
+            ws.append(Widget(T_RECT, 0, by_, w=WIDTH, h=4, fg=bc1, alt=bc2, anim=int(o["bars_anim"]), aperiod=int(o["bars_anim_t"])))
     if o["show_conn"]:
         ws.append(Widget(T_CONN, 8, top, tf, cns, LEFT, fg=accent, bg=bg))
     if o["show_battery_text"]:
@@ -694,7 +854,8 @@ def theme_from_options(o: dict) -> Theme:
             ws.append(Widget(T_DATE, 312, dy, tf, ss, RIGHT, fg=dim, bg=bg, flags=int(o["date_format"]) & 3))
     flags = (TIME_SECONDS if o["seconds"] else 0) | (TIME_12H if o["hour12"] else 0) | (TIME_AMPM if o["hour12"] and o["ampm"] else 0)
     cy = band_top + max(0, (band_bottom - band_top - clock_h) // 2)
-    ws.append(Widget(T_TIME, 160, cy, cf, cs, CENTRE, fg=clock, bg=bg, flags=flags))
+    ws.append(Widget(T_TIME, 160, cy, cf, cs, CENTRE, fg=clock, bg=bg, flags=flags, alt=hex565(o["clock_alt"]),
+                     anim=int(o["clock_anim"]), aperiod=int(o["clock_anim_t"])))
     by = HEIGHT - 8 - small_h
     if o["label"]:
         ws.append(Widget(T_TEXT, 160, by, tf, ss, CENTRE, fg=dim, bg=bg, text=o["label"][:TEXT_MAX]))
@@ -704,8 +865,26 @@ def theme_from_options(o: dict) -> Theme:
         ws.append(Widget(T_CAPS, 136 if not tfont else 150, by, tf, ss, LEFT, fg=BLACK, bg=bg, alt=caps))
     if o["show_os"]:
         ws.append(Widget(T_OS, 312, by, tf, ss, RIGHT, fg=dim, bg=bg))
+    if int(o["text_anim"]):                     # the text widgets that carry a name (connection, layer, label)
+        for w in ws:
+            if w.type in (T_CONN, T_LAYER, T_TEXT, T_OS):
+                w.anim, w.aperiod = int(o["text_anim"]), int(o["text_anim_t"])
+                w.alt = w.alt or accent
     if o.get("page_system"):
         ws += system_page(o, bg)
+    if back_kind:                                # text shows the background through instead of a box of its own
+        for w in ws[1:] if ws and ws[0].type == T_BACKDROP else ws:
+            if w.type in (T_TEXT, T_CONN, T_BATTERY, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_VALUE, T_STRING, T_WEEK):
+                w.flags |= F_TRANS
+            elif w.type == T_CAPS:
+                w.flags |= F_BACKERASE
+        # the system page repeats the background (a page of its own has none unless it says so)
+        extra = []
+        for i, w in enumerate(ws):
+            if w.type == T_PAGE:
+                extra.append((i + 1, Widget(T_BACKDROP, w=int(o["back_period"]), fg=hex565(o["back_c1"]), bg=hex565(o["back_c2"]), flags=back_kind)))
+        for i, w in reversed(extra):
+            ws.insert(i, w)
     return Theme(bg, int(o["start_page"]), ws, fonts)
 
 
