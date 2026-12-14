@@ -122,6 +122,8 @@ The boot-loader test code is now a build option (`ZD_SCREEN_ROM=yes`), off in no
 
 **Next (built 2026-12-14, not yet run): `winhid.py screen romwrite --unprotect`.** Inside one boot-loader session: read the status register, lift the protection with the volatile write (SR1 0x00, SR2 0x02), read it again and stop if the flash did not take it, run the write test on block 0x70000 as before, then put the protection back (volatile SR1 0x7C, SR2 0x02) and read it again. The ROM's flash command table confirms the volatile path (opcode 0x50, volatile write enable, then 0x01 write status with both registers). The keyboard sends only these two status values and never the permanent form (address bit 17); the erase/write window is unchanged. Unplugging the screen cable afterwards restores the protection in any case.
 
+**Result (2026-12-14, owner's keyboard): WRITE TEST PASSED. VERIFIED once.** Status before SR1 0x7C / SR2 0x02; after the volatile write SR1 0x00 / SR2 0x02; block 0x70000 blank; erased; 512 bytes written; read back matches the pattern with the rest of the block blank; erased again and blank; protection back on (SR1 0x7C / SR2 0x02); leave answered; the module started normally. So the keyboard can erase and write the screen module's flash through the ROM boot loader, once the volatile write protection is lifted, and put everything back as it was. With the full backup and the proven read path, this makes a replacement of the screen firmware recoverable without any adapter.
+
 ### Screen board photos (owner, 2026-12-14)
 
 Component side of the screen board, photographed in the case. V = read from the photo, I = inference.
