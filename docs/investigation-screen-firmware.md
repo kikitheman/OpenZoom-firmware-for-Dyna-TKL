@@ -140,6 +140,8 @@ The boot-loader test code is now a build option (`ZD_SCREEN_ROM=yes`), off in no
 
 **First own image on the module (2026-12-14, owner's keyboard): runs, partly.** `romrestore --image firmware/screen/hello/hello.bin --force`: all 38 blocks written and read back identical in 40 s, protection back on, leave answered. Right after the leave the keyboard received exactly `OpenZoom v0\r\n` from the module (boot capture, 13 bytes). **So our own code ran on the screen module. VERIFIED.** But no second line came in over two minutes (the image should print about once a second), and no ROM greeting either (so no reset seen). Not yet known why: the delay loop may be far slower than estimated (the code runs from flash without cache), or the CPU stopped after the first line. The screen stays dark, as expected for this image (no display code).
 
+**Back to stock (2026-12-14): restored from the backup.** `romrestore --image <backup> --force`: all 38 blocks written and read back identical to the backup in 77 s, protection back on, the stock firmware started and answers the keyboard's frames again. So the full cycle (stock, own image, stock) works through the keyboard alone. VERIFIED once.
+
 ### Screen board photos (owner, 2026-12-14)
 
 Component side of the screen board, photographed in the case. V = read from the photo, I = inference.
