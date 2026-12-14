@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Read-only test of the screen module's ROM boot loader over the keyboard's screen UART.
-// Protocol notes: docs/investigation-screen-firmware.md. Not tested on hardware.
+// Test of the screen module's ROM boot loader over the keyboard's screen UART (research only, built with
+// ZD_SCREEN_ROM=yes). Protocol notes: docs/investigation-screen-firmware.md.
 //
 // Note on the ROM's framing: after the 7-byte header it reads as many data bytes as the length field says,
 // for every command except read flash (8) and read RAM (10). So a command without data must carry length 0;
 // the block erase therefore sends length 0, which the ROM treats as one 4 KB block.
 //
-// Boot-loader commands sent, all fixed in this file: read enable (6), read flash (8), leave the boot
-// loader (0x10), and for the write test only block erase (12) and write flash (2). Erase and write are
-// refused by this code outside ZD_SCREEN_ROM_TEST_START..END, a range that is blank in the stock module
-// (docs/investigation-screen-firmware.md). There is no run command and no chip erase here.
+// Boot-loader commands sent, all fixed in this file: read enable (6), read flash (8), leave (0x10), read
+// flash ID (0x23) and status register (0x1B); for the write test only: block erase (12) and write flash (2),
+// refused by this code outside ZD_SCREEN_ROM_TEST_START..END (a range that is blank on the stock module),
+// and a status-register write (0x1D) in its volatile form only (lost at power-off), with exactly two
+// values: protection off (SR1 0x00) or back on (SR1 0x7C as found), SR2 always 0x02 (quad mode kept on).
+// There is no run command, no chip erase and no permanent status-register write here.
 #pragma once
 
 #include <stdbool.h>
@@ -38,6 +40,7 @@ enum {
                         // keyboard stays silent until the host clears this (sub 3) or re-arms, after the
                         // module was power-cycled (screen cable out and in).
     ZD_ROM_WAIT_INFO,   // sent a read-only query (flash status register 0x1B or flash ID 0x23)
+    ZD_ROM_WAIT_SR,     // sent a volatile status-register write (protection off or back on)
 };
 
 enum {

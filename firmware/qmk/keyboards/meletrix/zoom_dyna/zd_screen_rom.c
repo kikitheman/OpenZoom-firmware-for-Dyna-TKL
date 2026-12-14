@@ -30,6 +30,11 @@
 #define CMD_ERASE_BLOCK 0x0C
 #define CMD_READ_STATUS 0x1B // reply 0x1C, status register(s) at bytes 5..6
 #define CMD_READ_ID 0x23     // reply 0x24, flash ID at bytes 1..4
+#define CMD_WRITE_SR 0x1D    // address bit 17 = permanent (never used here), bit 16 = write SR1 and SR2
+#define RSP_WRITE_SR 0x1E
+// Volatile writes only (bit 17 clear): SR1 in bits 0..7, SR2 in bits 8..15, bit 16 = both registers.
+#define SR_VOLATILE_UNPROTECT 0x00010200UL // SR1 0x00 (no block protection), SR2 0x02 (QE on)
+#define SR_VOLATILE_PROTECT 0x0001027CUL   // SR1 0x7C (as found on the stock module), SR2 0x02
 #define CMD_WRITE_FLASH 0x02
 #define RSP_ERASE 0x0D
 #define RSP_WRITE 0x03
@@ -68,7 +73,7 @@ static struct {
 
 bool zd_screen_rom_busy(void) {
     return (rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE) || rom.step == ZD_ROM_WAIT_ERASE || rom.step == ZD_ROM_WAIT_WRITE ||
-           rom.step == ZD_ROM_STUCK || rom.step == ZD_ROM_WAIT_INFO;
+           rom.step == ZD_ROM_STUCK || rom.step == ZD_ROM_WAIT_INFO || rom.step == ZD_ROM_WAIT_SR;
 }
 
 static bool in_test_window(uint32_t addr, uint32_t len) {
@@ -105,6 +110,10 @@ static bool send_cmd(uint8_t cmd, uint32_t addr, uint16_t len, const uint8_t *da
     }
     // Last guard for the two commands that change the module: only inside the test window.
     if ((cmd == CMD_ERASE_BLOCK || cmd == CMD_WRITE_FLASH) && !in_test_window(addr, cmd == CMD_ERASE_BLOCK ? 0x1000 : len)) {
+        return false;
+    }
+    // Status register: only the two volatile values (never bit 17, the permanent form).
+    if (cmd == CMD_WRITE_SR && addr != SR_VOLATILE_UNPROTECT && addr != SR_VOLATILE_PROTECT) {
         return false;
     }
     p[0] = cmd;
@@ -169,6 +178,7 @@ void zd_screen_rom_feed(uint8_t b) {
         case ZD_ROM_WAIT_ERASE:
         case ZD_ROM_WAIT_WRITE:
         case ZD_ROM_WAIT_INFO:
+        case ZD_ROM_WAIT_SR:
             break;
         default: // includes ZD_ROM_OPEN: the ROM sends nothing unasked
             return;
@@ -228,6 +238,14 @@ void zd_screen_rom_feed(uint8_t b) {
             memcpy(rom.info, rom.reply, sizeof(rom.info));
             set_step(ZD_ROM_OPEN, 0);
             rom.open_at = timer_read32();
+            break;
+        case ZD_ROM_WAIT_SR:
+            if (rom.reply[0] == RSP_WRITE_SR) {
+                set_step(ZD_ROM_OPEN, 0);
+                rom.open_at = timer_read32();
+            } else {
+                leave(ZD_ROM_ERR_WRITE);
+            }
             break;
         case ZD_ROM_WAIT_LEAVE:
             if (rom.reply[0] != RSP_LEAVE) {
@@ -290,6 +308,9 @@ void zd_screen_rom_task(void) {
         case ZD_ROM_WAIT_INFO:
             leave(ZD_ROM_ERR_READ);
             break;
+        case ZD_ROM_WAIT_SR:
+            leave(ZD_ROM_ERR_WRITE);
+            break;
         case ZD_ROM_WAIT_LEAVE:
             finish_stuck(rom.err);
             break;
@@ -311,6 +332,8 @@ void zd_screen_rom_task(void) {
 //   sub 9 write:  only while open: write [6..7] staged bytes (1..256) at [2..5] (inside the test window); reply [2] = 1 if sent
 //   sub 10 query: only while open: [2] = 0x1B (flash status) or 0x23 (flash ID); reply [2] = 1 if sent.
 //                 The raw 7-byte answer is in the status report [25..31].
+//   sub 11 sr:    only while open: volatile status-register write, [2] = 0: protection off, 1: back on
+//                 (fixed values, see SR_VOLATILE_*); reply [2] = 1 if sent
 //   sub 6 pulse:  only while armed: drive control pins [2] (bit 0 PA4, bit 1 PA11, bit 2 PC15) low for
 //                 [3..4] ms (1..2000), then back to their normal level; reply [2] = 1 if started.
 //                 Status [23..24] = ms from the start of the pulse to the greeting (0xFFFF = none).
@@ -473,6 +496,20 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             set_step(ZD_ROM_WAIT_INFO, 7);
             r[2] = 1;
             break;
+        case 11: {
+            r[2] = 0;
+            if (rom.step != ZD_ROM_OPEN || data[2] > 1) {
+                break;
+            }
+            uint32_t v = data[2] ? SR_VOLATILE_PROTECT : SR_VOLATILE_UNPROTECT;
+            if (!send_cmd(CMD_WRITE_SR, v, 0, NULL, 0)) {
+                leave(ZD_ROM_ERR_SEND);
+                break;
+            }
+            set_step(ZD_ROM_WAIT_SR, 7);
+            r[2] = 1;
+            break;
+        }
         case 6: {
             uint8_t  mask = data[2] & 0x7;
             uint16_t ms   = data[3] | ((uint16_t)data[4] << 8);

@@ -16,9 +16,11 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen rombackup <start> <end> --out F [--compare F]
                                                      OpenZoom test: read flash start..end through the ROM
                                                      boot loader in one session (read only)
-  winhid.py screen romwrite                          OpenZoom test: through the boot loader, check that block
+  winhid.py screen romwrite [--unprotect]            OpenZoom test: through the boot loader, check that block
                                                      0x70000 (4 KB) is blank, erase it, write 512 bytes, read
-                                                     back, erase again (firmware ZD_SCREEN_ROM=yes only)
+                                                     back, erase again (firmware ZD_SCREEN_ROM=yes only);
+                                                     --unprotect: lift the flash write protection for the
+                                                     test (volatile) and put it back afterwards
   winhid.py screen romstatus                         OpenZoom test: read the screen flash's ID and status
                                                      register through the boot loader (read only)
   winhid.py screen romclear                          OpenZoom test: after a STUCK result, with the screen
@@ -134,6 +136,8 @@ if __name__ == '__main__':
         for name in ('--compare', '--out'):
             if name in args:
                 i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
+        unprotect = '--unprotect' in args
+        if unprotect: args.remove('--unprotect')
         backup = sys.argv[2] == 'rombackup'
         writetest = sys.argv[2] == 'romwrite'
         statusq = sys.argv[2] == 'romstatus'
@@ -175,7 +179,7 @@ if __name__ == '__main__':
                  'read sent', 'session open', 'leaving the boot loader', 'done', 'failed',
                  'erase sent', 'write sent',
                  'STUCK: the module may still be in its boot loader; the keyboard stays silent. Disconnect the screen cable, '
-                 'then run "winhid.py screen romclear" and reconnect it', 'query sent']
+                 'then run "winhid.py screen romclear" and reconnect it', 'query sent', 'status write sent']
         ERRS = ['none', 'no greeting within 2 minutes', 'no "ok" after our answer (too late?)',
                 'read enable refused or no reply', 'read refused, wrong echo or no reply',
                 'no reply to leave', 'cancelled', 'could not send on the UART',
@@ -265,7 +269,27 @@ if __name__ == '__main__':
                     if ask(8, o.to_bytes(2, 'little') + bytes([len(c)]) + c)[3] != 1: ask(5); sys.exit('staging refused')
                 if ask(9, a.to_bytes(4, 'little') + len(data).to_bytes(2, 'little'))[3] != 1: ask(5); sys.exit('keyboard refused the write')
                 wait_open(10, 'write 0x%X' % a)
+            def query_sr():
+                if ask(10, bytes([0x1B]))[3] != 1: ask(5); sys.exit('keyboard refused the status query')
+                end = time.time() + 3
+                while time.time() < end:
+                    r = ask(1)
+                    if r[3] != 12: break
+                    time.sleep(0.01)
+                if r[3] != 5 or r[26] != 0x1C: sys.exit('status query failed: step %d error %d' % (r[3], r[4] & 0x7F))
+                return r[31], r[32]
+            def set_sr(on):
+                if ask(11, bytes([1 if on else 0]))[3] != 1: ask(5); sys.exit('keyboard refused the status write')
+                wait_open(13, 'status write')
+            unprotected = False
             try:
+                if unprotect:
+                    sr1, sr2 = query_sr(); print('0. status before: SR1 0x%02X SR2 0x%02X' % (sr1, sr2), flush=True)
+                    if sr2 != 0x02: ask(5); sys.exit('SR2 is not 0x02 as expected; nothing changed, left the boot loader')
+                    set_sr(False); unprotected = True
+                    sr1, sr2 = query_sr(); print('0. protection off (volatile): SR1 0x%02X SR2 0x%02X' % (sr1, sr2), flush=True)
+                    if sr1 & 0x7C or sr2 != 0x02:
+                        set_sr(True); ask(5); sys.exit('the flash did not take the volatile status write; protection put back, nothing written')
                 before = read_block()
                 if before != b'\xff' * 0x1000:
                     ask(5); sys.exit('block 0x%X is not blank (%d bytes not FF): nothing written, left the boot loader' % (BLOCK, sum(x != 0xFF for x in before)))
@@ -280,6 +304,9 @@ if __name__ == '__main__':
                 after = read_block()
                 ok2 = after == b'\xff' * 0x1000
                 print('5. erased again:', 'block blank again' if ok2 else 'NOT blank (%d bytes not FF)' % sum(x != 0xFF for x in after), flush=True)
+                if unprotected:
+                    set_sr(True); unprotected = False
+                    sr1, sr2 = query_sr(); print('6. protection back on: SR1 0x%02X SR2 0x%02X' % (sr1, sr2), flush=True)
             except KeyboardInterrupt:
                 ask(3); sys.exit('cancelled')
             ask(5); time.sleep(0.5); r = ask(1)
