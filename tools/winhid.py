@@ -26,9 +26,9 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen romrestore --image BACKUP.bin     OpenZoom test (restore build only): rewrite the screen
                                                      module's firmware area 0x0-0x26000 from a backup image,
                                                      block 0 last, each block read back and compared
-  winhid.py screen romverify --compare BACKUP.bin [start end]
+  winhid.py screen romverify --compare BACKUP.bin [start end] [--chunk N]
                                                      OpenZoom test: the module hashes its flash (MD5, 1 MB
-                                                     pieces) and the PC compares with the backup (read only)
+                                                     pieces, default 64 KB) and the PC compares with the backup (read only)
   winhid.py screen romclear                          OpenZoom test: after a STUCK result, with the screen
                                                      cable out: let the keyboard talk to the screen again
   winhid.py screen rompin <PA4|PA11|PC15> [ms]       OpenZoom test: arm the read test, pull one screen
@@ -139,7 +139,7 @@ if __name__ == '__main__':
         import queue
         args = sys.argv[3:]
         opt = {}
-        for name in ('--compare', '--out', '--image'):
+        for name in ('--compare', '--out', '--image', '--chunk'):
             if name in args:
                 i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
         unprotect = '--unprotect' in args
@@ -240,7 +240,8 @@ if __name__ == '__main__':
             vstart = int(args[0], 0) if args else 0
             vend = int(args[1], 0) if len(args) > 1 else len(ref)
             if not 0 <= vstart < vend <= min(len(ref), 0x1000000): ask(5); sys.exit('range outside the backup file or the 16 MB flash')
-            CH = 0x100000
+            CH = int(opt.get('--chunk', '0x10000'), 0)
+            if not 1 <= CH <= 0x100000: ask(5); sys.exit('--chunk must be 1..0x100000')
             bad = []; t0 = time.time()
             try:
                 for a in range(vstart, vend, CH):
@@ -255,12 +256,12 @@ if __name__ == '__main__':
                     got = fetch(16); want = hashlib.md5(ref[a:a + n]).digest()
                     same = got == want
                     if not same: bad.append(a)
-                    print('0x%06X-0x%06X: %s (%.0f s)' % (a, a + n, 'same' if same else 'DIFFERS (module %s, backup %s)' % (got.hex(), want.hex()), time.time() - t0), flush=True)
+                    print('0x%06X-0x%06X: %s (%.1f s)' % (a, a + n, 'same' if same else 'DIFFERS (module %s, backup %s)' % (got.hex(), want.hex()), time.time() - t0), flush=True)
             except KeyboardInterrupt:
                 ask(5); sys.exit('cancelled, left the boot loader')
             ask(5); time.sleep(0.5); r = ask(1)
             print('left the boot loader:', STEPS[r[3]] if r[3] < len(STEPS) else r[3])
-            print('VERIFY: 0x%X-0x%X %s' % (vstart, vend, 'IDENTICAL to the backup' if not bad else 'DIFFERS in %d MB piece(s) starting at %s' % (len(bad), ', '.join('0x%X' % b for b in bad))))
+            print('VERIFY: 0x%X-0x%X %s' % (vstart, vend, 'IDENTICAL to the backup' if not bad else 'DIFFERS in %d piece(s) starting at %s' % (len(bad), ', '.join('0x%X' % b for b in bad))))
             stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
             sys.exit(0)
         if statusq and step == 5:
