@@ -162,15 +162,19 @@ def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int 
     except OSError as e:
         raise ThemeError(f"Cannot open the font: {e}")
     height = asc + desc
+    SS = 4
+    fbig = ImageFont.truetype(path, size * SS)
     top = (1 << bpp) - 1
     glyphs = []
     for code in range(first, last + 1):
         ch = chr(code)
-        w = max(1, math.ceil(max(f.getlength(ch), f.getbbox(ch, anchor="la")[2])))
+        w = max(1, math.ceil(max(fbig.getlength(ch), fbig.getbbox(ch, anchor="la")[2]) / SS - 0.15))
         if w > 64:
             raise ThemeError("A glyph is wider than 64 px: use a smaller size.")
-        im = Image.new("L", (w, height), 0)
-        ImageDraw.Draw(im).text((0, 0), ch, font=f, fill=255, anchor="la")
+        # drawn 4 times larger and shrunk by averaging: smoother than the hinted outline at this size
+        big = Image.new("L", (w * SS, height * SS), 0)
+        ImageDraw.Draw(big).text((0, 0), ch, font=fbig, fill=255, anchor="la")
+        im = big.resize((w, height), Image.BOX)
         pix = im.tobytes()
         rowbytes = (w * bpp + 7) // 8
         out = bytearray()
@@ -385,13 +389,25 @@ def _content(w, s, label):
     return text, fg, bg
 
 
+_BAYER = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+
+def _grad(c1, c2, pos, top, x, y):
+    """Gradient colour at pos of 0..top, with the 4 x 4 ordered dither the screen firmware applies (th_grad)."""
+    d = _BAYER[(y & 3) * 4 + (x & 3)] * top
+    r = ((c1 >> 11) * (top - pos) + (c2 >> 11) * pos) * 16 + d
+    g = (((c1 >> 5) & 63) * (top - pos) + ((c2 >> 5) & 63) * pos) * 16 + d
+    b = ((c1 & 31) * (top - pos) + (c2 & 31) * pos) * 16 + d
+    return (r // (16 * top)) << 11 | (g // (16 * top)) << 5 | b // (16 * top)
+
+
 def back_at(kind, c1, c2, p, x, y):
     """The colour of a page background at a pixel (the screen firmware's th_back_at)."""
     p = max(2, p)
     if kind == B_VGRADIENT:
-        return _blend(c1, c2, y, HEIGHT - 1)
+        return _grad(c1, c2, y, HEIGHT - 1, x, y)
     if kind == B_HGRADIENT:
-        return _blend(c1, c2, x, WIDTH - 1)
+        return _grad(c1, c2, x, WIDTH - 1, x, y)
     if kind == B_SCANLINES:
         return c2 if (y // p) & 1 else c1
     if kind == B_CHECKER:
@@ -698,8 +714,8 @@ PRESETS = {
              "bars": True, "bars_c1": "#ff00ff", "bars_c2": "#00ffff", "bars_anim": A_PULSE, "bars_anim_t": 20},
     "Sunset": {"bg": "#5b1e8c", "clock": "#ffffff", "accent": "#ffe0a0", "text": "#fff0d8", "dim": "#ffd0a0",
                "caps": "#ffffff", "back_kind": B_HGRADIENT, "back_c1": "#ff5e3a", "back_c2": "#5b1e8c",
-               "clock_font_try": "georgiab.ttf,timesbd.ttf,arialbd.ttf", "clock_font_px": 58,
-               "text_font_try": "georgia.ttf,times.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
+               "clock_font_try": "trebucbd.ttf,seguisb.ttf,arialbd.ttf", "clock_font_px": 58,
+               "text_font_try": "trebuc.ttf,segoeui.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
                "hour12": True, "ampm": True, "show_date": True, "show_weekday": True, "date_format": 3},
     "Arcade": {"bg": "#100020", "clock": "#ffe000", "accent": "#ff4080", "text": "#ffffff", "dim": "#c080ff",
                "caps": "#ff4080", "back_kind": B_CHECKER, "back_c1": "#12002a", "back_c2": "#1c0040", "back_period": 12,

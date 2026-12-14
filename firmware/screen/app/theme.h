@@ -272,14 +272,25 @@ static struct {
     uint16_t c1, c2, p;
 } th_back;
 
+// A gradient colour at position pos of 0..max, dithered with a 4 x 4 ordered pattern: the screen has 32 red and blue
+// and 64 green levels, so without it a long gradient shows bands.
+TH_CODE static uint16_t th_grad(uint16_t c1, uint16_t c2, uint32_t pos, uint32_t max, uint32_t x, uint32_t y) {
+    static const uint8_t bayer[16] TH_DATA = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    uint32_t             d = bayer[(y & 3u) * 4u + (x & 3u)] * max;
+    uint32_t r = ((c1 >> 11) * (max - pos) + (c2 >> 11) * pos) * 16u + d;
+    uint32_t g = (((c1 >> 5) & 63u) * (max - pos) + ((c2 >> 5) & 63u) * pos) * 16u + d;
+    uint32_t b = ((c1 & 31u) * (max - pos) + (c2 & 31u) * pos) * 16u + d;
+    return (uint16_t)((r / (16u * max)) << 11 | (g / (16u * max)) << 5 | b / (16u * max));
+}
+
 // The backdrop's colour at a pixel.
 TH_CODE static uint16_t th_back_at(uint32_t x, uint32_t y) {
     uint32_t p = th_back.p;
     switch (th_back.kind) {
         case TB_VGRADIENT:
-            return th_blend(th_back.c1, th_back.c2, y, TH_H - 1u);
+            return th_grad(th_back.c1, th_back.c2, y, TH_H - 1u, x, y);
         case TB_HGRADIENT:
-            return th_blend(th_back.c1, th_back.c2, x, TH_W - 1u);
+            return th_grad(th_back.c1, th_back.c2, x, TH_W - 1u, x, y);
         case TB_SCANLINES:
             return (y / p) & 1u ? th_back.c2 : th_back.c1;
         case TB_CHECKER:
@@ -306,7 +317,7 @@ TH_CODE static void th_back_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
         TH_FILL(x, y, w, h, th_back.c1);
         return;
     }
-    if (th_back.kind == TB_VGRADIENT || th_back.kind == TB_SCANLINES) { // one colour a row
+    if (th_back.kind == TB_SCANLINES) { // one colour a row
         for (uint32_t r = 0; r < h; r++) {
             TH_FILL(x, y + r, w, 1, th_back_at(x, y + r));
         }
