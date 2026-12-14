@@ -2,6 +2,10 @@
 // Read-only test of the screen module's ROM boot loader over the keyboard's screen UART.
 // Protocol notes: docs/investigation-screen-firmware.md. Not tested on hardware.
 //
+// Note on the ROM's framing: after the 7-byte header it reads as many data bytes as the length field says,
+// for every command except read flash (8) and read RAM (10). So a command without data must carry length 0;
+// the block erase therefore sends length 0, which the ROM treats as one 4 KB block.
+//
 // Boot-loader commands sent, all fixed in this file: read enable (6), read flash (8), leave the boot
 // loader (0x10), and for the write test only block erase (12) and write flash (2). Erase and write are
 // refused by this code outside ZD_SCREEN_ROM_TEST_START..END, a range that is blank in the stock module
@@ -29,6 +33,10 @@ enum {
     ZD_ROM_FAILED,      // see the error code
     ZD_ROM_WAIT_ERASE,  // sent a 4 KB block erase (test window only)
     ZD_ROM_WAIT_WRITE,  // sent a flash write (test window only)
+    ZD_ROM_STUCK,       // the session ended without a confirmed leave: the module may still be in its boot
+                        // loader and would read normal screen traffic as boot-loader data or commands, so the
+                        // keyboard stays silent until the host clears this (sub 3) or re-arms, after the
+                        // module was power-cycled (screen cable out and in).
 };
 
 enum {

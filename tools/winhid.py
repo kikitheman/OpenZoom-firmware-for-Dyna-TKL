@@ -19,6 +19,8 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen romwrite                          OpenZoom test: through the boot loader, check that block
                                                      0x70000 (4 KB) is blank, erase it, write 512 bytes, read
                                                      back, erase again (firmware ZD_SCREEN_ROM=yes only)
+  winhid.py screen romclear                          OpenZoom test: after a STUCK result, with the screen
+                                                     cable out: let the keyboard talk to the screen again
   winhid.py screen rompin <PA4|PA11|PC15> [ms]       OpenZoom test: arm the read test, pull one screen
                                                      control pin low for ms (default 200), and see whether
                                                      the module restarts into its boot loader
@@ -123,7 +125,7 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
-    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite'):  # OpenZoom: ROM boot-loader read test
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite', 'romclear'):  # OpenZoom: ROM boot-loader read test
         import queue
         args = sys.argv[3:]
         opt = {}
@@ -166,7 +168,9 @@ if __name__ == '__main__':
             sys.exit('no reply from the keyboard (firmware without the boot-loader test?)')
         STEPS = ['idle', 'armed: reconnect the screen cable now', 'waiting for ok', 'read enable sent',
                  'read sent', 'session open', 'leaving the boot loader', 'done', 'failed',
-                 'erase sent', 'write sent']
+                 'erase sent', 'write sent',
+                 'STUCK: the module may still be in its boot loader; the keyboard stays silent. Disconnect the screen cable, '
+                 'then run "winhid.py screen romclear" and reconnect it']
         ERRS = ['none', 'no greeting within 2 minutes', 'no "ok" after our answer (too late?)',
                 'read enable refused or no reply', 'read refused, wrong echo or no reply',
                 'no reply to leave', 'cancelled', 'could not send on the UART',
@@ -178,6 +182,11 @@ if __name__ == '__main__':
                 if c[5] == 0: break
                 data += bytes(c[6:6 + c[5]])
             return data
+        if sys.argv[2] == 'romclear':  # after a STUCK end, once the screen cable was out
+            r = ask(1)
+            if r[3] != 11: sys.exit('nothing to clear (step: %s)' % (STEPS[r[3]] if r[3] < len(STEPS) else r[3]))
+            ask(3); r = ask(1)
+            sys.exit('cleared; the keyboard talks to the screen again (step: %s). Reconnect the screen cable.' % STEPS[r[3]])
         r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest else 0]))
         if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
         if pin:
@@ -210,7 +219,7 @@ if __name__ == '__main__':
                     if r[3] != busy_step: break
                     time.sleep(0.01)
                 if r[3] != 5:
-                    sys.exit('%s: session ended (step %d, error %d); the module starts its firmware' % (what, r[3], r[4] & 0x7F))
+                    sys.exit('%s: session ended: %s (error %d, last reply byte 0x%02X)' % (what, STEPS[r[3]] if r[3] < len(STEPS) else r[3], r[4] & 0x7F, r[11]))
                 return r
             def read(a):
                 if ask(4, a.to_bytes(4, 'little') + (256).to_bytes(2, 'little'))[3] != 1: ask(5); sys.exit('read refused at 0x%X' % a)

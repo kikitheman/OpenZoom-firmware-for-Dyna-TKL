@@ -64,7 +64,8 @@ static struct {
 } rom;
 
 bool zd_screen_rom_busy(void) {
-    return (rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE) || rom.step == ZD_ROM_WAIT_ERASE || rom.step == ZD_ROM_WAIT_WRITE;
+    return (rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE) || rom.step == ZD_ROM_WAIT_ERASE || rom.step == ZD_ROM_WAIT_WRITE ||
+           rom.step == ZD_ROM_STUCK;
 }
 
 static bool in_test_window(uint32_t addr, uint32_t len) {
@@ -79,6 +80,13 @@ static void set_step(uint8_t step, uint16_t want) {
 }
 
 static void pulse_end(void);
+
+// The module may still be in its boot loader: stay silent (no restart of the normal traffic).
+static void finish_stuck(uint8_t err) {
+    pulse_end();
+    rom.err  = err ? err : ZD_ROM_ERR_LEAVE;
+    rom.step = ZD_ROM_STUCK;
+}
 
 static void finish(uint8_t err) {
     pulse_end();
@@ -113,7 +121,7 @@ static void leave(uint8_t err_if_no_reply) {
     rom.err = err_if_no_reply; // kept if the leave reply also fails
     // addr 1: the ROM returns from its command loop and starts the module's firmware (as after the window).
     if (!send_cmd(CMD_LEAVE, 1, 0, NULL, 0)) {
-        finish(err_if_no_reply ? err_if_no_reply : ZD_ROM_ERR_SEND);
+        finish_stuck(err_if_no_reply ? err_if_no_reply : ZD_ROM_ERR_SEND);
         return;
     }
     set_step(ZD_ROM_WAIT_LEAVE, 7);
@@ -213,10 +221,11 @@ void zd_screen_rom_feed(uint8_t b) {
             break;
         }
         case ZD_ROM_WAIT_LEAVE:
-            if (rom.reply[0] != RSP_LEAVE && !rom.err) {
-                rom.err = ZD_ROM_ERR_LEAVE;
+            if (rom.reply[0] != RSP_LEAVE) {
+                finish_stuck(rom.err); // not a leave reply: the ROM's state is unknown
+            } else {
+                finish(rom.err);
             }
-            finish(rom.err);
             break;
     }
 }
@@ -257,7 +266,7 @@ void zd_screen_rom_task(void) {
     switch (rom.step) {
         case ZD_ROM_WAIT_OK:
             // The ROM did not take our answer; it has already started the module's firmware.
-            finish(ZD_ROM_ERR_NO_OK);
+            finish_stuck(ZD_ROM_ERR_NO_OK); // it may have taken our answer after all
             break;
         case ZD_ROM_WAIT_ENABLE:
             leave(ZD_ROM_ERR_ENABLE);
@@ -270,7 +279,7 @@ void zd_screen_rom_task(void) {
             leave(ZD_ROM_ERR_WRITE);
             break;
         case ZD_ROM_WAIT_LEAVE:
-            finish(rom.err ? rom.err : ZD_ROM_ERR_LEAVE);
+            finish_stuck(rom.err);
             break;
     }
 }
@@ -282,7 +291,7 @@ void zd_screen_rom_task(void) {
 //                       [11..12]=bytes received since the greeting [13..14]=seconds from arming to the greeting
 //                       [15..22]=last 8 bytes seen while waiting for text
 //   sub 2 data:   [2..3] offset LE; reply [2..3]=offset [4]=count [5..31]=data
-//   sub 3 cancel
+//   sub 3 cancel; when stuck: clear (only after the module was power-cycled)
 //   sub 4 read:   only while open: [2..5] address, [6..7] length (as for arm); reply [2] = 1 if sent
 //   sub 5 leave:  only while open: leave the boot loader, the module starts its firmware
 //   sub 7 erase:  only while open: 4 KB block at [2..5] (4 KB aligned, inside the test window); reply [2] = 1 if sent
@@ -298,7 +307,7 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
     uint8_t r[32] = {ZD_SCREEN_ROM_HID_ID, data[1]};
     switch (data[1]) {
         case 0: {
-            if (zd_screen_rom_busy()) {
+            if (zd_screen_rom_busy() && rom.step != ZD_ROM_STUCK) {
                 r[2] = 0; // already armed or running
                 break;
             }
@@ -355,7 +364,10 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             break;
         }
         case 3:
-            if (rom.step == ZD_ROM_ARMED) {
+            if (rom.step == ZD_ROM_STUCK) { // host confirms the module was power-cycled
+                rom.step        = ZD_ROM_IDLE;
+                rom.restart_due = true;
+            } else if (rom.step == ZD_ROM_ARMED) {
                 finish(ZD_ROM_ERR_CANCELLED);
             } else if (rom.step == ZD_ROM_WAIT_ENABLE || rom.step == ZD_ROM_WAIT_DATA || rom.step == ZD_ROM_OPEN) {
                 leave(ZD_ROM_ERR_CANCELLED);
@@ -391,9 +403,9 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
                 break;
             }
             rom.addr    = a;
-            rom.len     = 0x1000;
+            rom.len     = 0; // length 0 = one 4 KB block, and no data bytes follow (see zd_screen_rom.h)
             rom.data_ok = false;
-            if (!send_cmd(CMD_ERASE_BLOCK, a, 0x1000, NULL, 0)) {
+            if (!send_cmd(CMD_ERASE_BLOCK, a, 0, NULL, 0)) {
                 leave(ZD_ROM_ERR_SEND);
                 break;
             }
