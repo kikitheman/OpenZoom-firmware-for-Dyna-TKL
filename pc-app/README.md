@@ -79,6 +79,13 @@ if the keyboard is not running the per-key effect, writing colours switches it t
 Owner write tests still open: change brightness and Save, unplug/replug; set debounce mode/ms and Apply;
 set USB rate 2000 Hz, replug, check the rate; Reset keymap.
 
+## Theme tab (status page look)
+
+Colours, 12/24-hour clock, seconds, which items show (connection, battery, layer, system, Caps Lock, date, weekday), an own
+text, the page after power-up, presets, and fonts: any font installed on the PC (or a font file you pick) becomes a bitmap
+font on the screen. The preview shows what the screen will draw; "Send theme to screen" uploads it over the USB cable
+(screen firmware v5 or later), "Back to default" removes it. Details: [../docs/screen-themes.md](../docs/screen-themes.md).
+
 ## Screen tab (weather, time, system monitor)
 Looks up a city (Open-Meteo geocoding + forecast, no key; only the city name goes to the geocoder, the forecast
 request carries the resulting coordinates) and sends the screen's weather frame over USB:

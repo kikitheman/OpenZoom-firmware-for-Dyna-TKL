@@ -160,6 +160,10 @@ static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     }
     p[1] = 4;
     EXPECT(command(0x63, p, 2) == UP_OK && last_value == THEME_AREA);
+    p[1] = 5; // playback timing queries
+    EXPECT(command(0x63, p, 2) == UP_OK && last_value == 0x01F40190u);
+    p[1] = 6;
+    EXPECT(command(0x63, p, 2) == UP_OK && last_value == 0x00030064u);
     p[1] = 3; // delete the theme: its header goes, the animation stays
     theme_changed = 0;
     EXPECT(command(0x63, p, 2) == UP_OK && flash[0xFB0000u] == 0xFF && theme_changed);

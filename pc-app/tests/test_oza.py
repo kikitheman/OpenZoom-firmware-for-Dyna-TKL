@@ -97,6 +97,8 @@ class FakeKeyboardScreen:
         self.speed = 0
         self.out, self.frame, self.flash = [], bytearray(), bytearray(b"\xff" * oza.AREA)
         self.up = None
+        self.themes = True                     # False: a v4 screen without the theme commands
+        self.theme_flash = bytearray(b"\xff" * 0x40000)
         self.drop_answer_at = drop_answer_at
         self.answers = 0
 
@@ -141,12 +143,20 @@ class FakeKeyboardScreen:
             self.speed = p[1]
             return self.reply(cmd, 0, 0)
         if cmd == 0x63:
+            if p[1] == 4:
+                return self.reply(cmd, 0, 0x40000) if self.themes else self.reply(cmd, 1, 0)
+            if p[1] == 3:
+                self.theme_flash[0:4096] = b"\xff" * 4096
+                return self.reply(cmd, 0, 0)
             return self.reply(cmd, 0, oza.AREA)
         if cmd == 0xFB:
             return self.answer(0xFB, b"\xfe\x07OZSCR\x00\x00\x04")
         if cmd == 0x60:
             total = struct.unpack_from("<I", p, 1)[0]
-            self.flash[0:4096] = b"\xff" * 4096
+            target = p[5] if len(p) > 5 else 0
+            self.target = target
+            mem = self.theme_flash if target == 1 else self.flash
+            mem[0:4096] = b"\xff" * 4096
             self.up = {"total": total, "next": 0, "crc": 0, "last": None}
             return self.reply(cmd, 0, 0)
         if cmd == 0x61:
@@ -159,14 +169,15 @@ class FakeKeyboardScreen:
             data = bytes(data)
             if off < 4:
                 data = b"\xff" * (4 - off) + data[4 - off:]
-            self.flash[off:off + len(data)] = data
+            (self.theme_flash if self.target == 1 else self.flash)[off:off + len(data)] = data
             self.up.update(next=off + len(data), last=(off, len(data)))
             return self.reply(cmd, 0, self.up["next"])
         if cmd == 0x62:
             total, crc = struct.unpack_from("<II", p, 1)
-            if total != self.up["next"] or zlib.crc32(bytes(self.flash[4:total])) != crc:
+            mem = self.theme_flash if self.target == 1 else self.flash
+            if total != self.up["next"] or zlib.crc32(bytes(mem[4:total])) != crc:
                 return self.reply(cmd, 4, 0)
-            self.flash[0:4] = b"OZA1"
+            mem[0:4] = b"OZT1" if self.target == 1 else b"OZA1"
             return self.reply(cmd, 0, total)
 
 

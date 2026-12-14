@@ -1,0 +1,577 @@
+"""Screen themes (format OZT1, docs/screen-themes.md): build, preview and upload.
+
+A theme describes the keyboard screen's status page: a list of widgets (connection, battery, clock, date, layer, Caps
+Lock, free text, rectangles) with place, colours and font, plus up to four bitmap fonts made from any font installed on
+this PC. The screen firmware (v5) draws it; `render` here draws the same picture for the preview, and the tests compare
+it pixel for pixel with the firmware's own drawing code.
+"""
+import json
+import math
+import os
+import struct
+
+WIDTH, HEIGHT = 320, 172
+MAGIC = b"OZT1"
+HEADER = 64
+MAX_WIDGETS = 24
+MAX_FONTS = 4
+AREA = 0x40000                    # bytes the screen keeps for the theme (0xFB0000..0xFF0000)
+MAX_IMAGE = AREA - 8
+TEXT_MAX = 31
+
+(T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT) = range(1, 12)
+T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
+           T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle"}
+LEFT, CENTRE, RIGHT = 0, 1, 2
+TIME_SECONDS, TIME_12H, TIME_AMPM = 1, 2, 4
+
+
+class ThemeError(Exception):
+    pass
+
+
+def rgb565(r, g, b):
+    return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+
+
+def hex565(s: str) -> int:
+    """'#RRGGBB' -> RGB565."""
+    s = s.lstrip("#")
+    if len(s) != 6:
+        raise ThemeError("Colours look like #RRGGBB.")
+    return rgb565(int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+
+
+def to_hex(c565: int) -> str:
+    r, g, b = (c565 >> 11) << 3, ((c565 >> 5) & 63) << 2, (c565 & 31) << 3
+    return "#%02x%02x%02x" % (r | r >> 5, g | g >> 6, b | b >> 5)
+
+
+BLACK, WHITE, GREY, GREEN, YELLOW, CYAN, RED = 0x0000, 0xFFFF, 0x8410, 0x07E0, 0xFFE0, 0x07FF, 0xF800
+
+# The screen's built-in 5 x 7 font (drawn for this project): 7 rows of 5 bits, bit 4 = leftmost column.
+_GLYPHS = {
+    ' ': (0, 0, 0, 0, 0, 0, 0),
+    '0': (14, 17, 19, 21, 25, 17, 14),
+    '1': (4, 12, 4, 4, 4, 4, 14),
+    '2': (14, 17, 1, 2, 4, 8, 31),
+    '3': (31, 2, 4, 2, 1, 17, 14),
+    '4': (2, 6, 10, 18, 31, 2, 2),
+    '5': (31, 16, 30, 1, 1, 17, 14),
+    '6': (6, 8, 16, 30, 17, 17, 14),
+    '7': (31, 1, 2, 4, 8, 8, 8),
+    '8': (14, 17, 17, 14, 17, 17, 14),
+    '9': (14, 17, 17, 15, 1, 2, 12),
+    ':': (0, 4, 4, 0, 4, 4, 0),
+    '.': (0, 0, 0, 0, 0, 12, 12),
+    '%': (24, 25, 2, 4, 8, 19, 3),
+    '+': (0, 4, 4, 31, 4, 4, 0),
+    '-': (0, 0, 0, 31, 0, 0, 0),
+    '/': (0, 1, 2, 4, 8, 16, 0),
+    'A': (14, 17, 17, 31, 17, 17, 17),
+    'B': (30, 17, 17, 30, 17, 17, 30),
+    'C': (14, 17, 16, 16, 16, 17, 14),
+    'D': (28, 18, 17, 17, 17, 18, 28),
+    'E': (31, 16, 16, 30, 16, 16, 31),
+    'F': (31, 16, 16, 30, 16, 16, 16),
+    'G': (14, 17, 16, 23, 17, 17, 15),
+    'H': (17, 17, 17, 31, 17, 17, 17),
+    'I': (14, 4, 4, 4, 4, 4, 14),
+    'J': (7, 2, 2, 2, 2, 18, 12),
+    'K': (17, 18, 20, 24, 20, 18, 17),
+    'L': (16, 16, 16, 16, 16, 16, 31),
+    'M': (17, 27, 21, 21, 17, 17, 17),
+    'N': (17, 17, 25, 21, 19, 17, 17),
+    'O': (14, 17, 17, 17, 17, 17, 14),
+    'P': (30, 17, 17, 30, 16, 16, 16),
+    'Q': (14, 17, 17, 17, 21, 18, 13),
+    'R': (30, 17, 17, 30, 20, 18, 17),
+    'S': (15, 16, 16, 14, 1, 1, 30),
+    'T': (31, 4, 4, 4, 4, 4, 4),
+    'U': (17, 17, 17, 17, 17, 17, 14),
+    'V': (17, 17, 17, 17, 17, 10, 4),
+    'W': (17, 17, 17, 21, 21, 21, 10),
+    'X': (17, 17, 10, 4, 10, 17, 17),
+    'Y': (17, 17, 10, 4, 4, 4, 4),
+    'Z': (31, 1, 2, 4, 8, 16, 31),
+}
+
+
+class Widget:
+    def __init__(self, type, x=0, y=0, font=0, scale=1, align=LEFT, w=0, h=0, fg=WHITE, bg=BLACK, alt=0, alt2=0,
+                 flags=0, text=""):
+        self.type, self.x, self.y, self.font, self.scale, self.align = type, x, y, font, scale, align
+        self.w, self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, self.text = w, h, fg, bg, alt, alt2, flags, text
+
+    def pack(self, text_off: int) -> bytes:
+        return struct.pack("<BBBBHHHHHHHHHH", self.type, self.font, self.scale, self.align, self.x, self.y, self.w,
+                           self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, text_off)
+
+
+class Font:
+    """A bitmap font: glyphs for first..first+len-1, each a width and rows of bpp-bit levels."""
+
+    def __init__(self, height, bpp, first, glyphs, spacing=1, name=""):
+        self.height, self.bpp, self.first, self.glyphs, self.spacing, self.name = height, bpp, first, glyphs, spacing, name
+
+    def size(self) -> int:
+        return 8 + 8 * len(self.glyphs) + sum(len(b) for _, b in self.glyphs)
+
+
+def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int = 126, spacing: int = 1) -> Font:
+    """Render a TrueType/OpenType font into a bitmap font (anti-aliased with 2^bpp levels); px is the line height."""
+    from PIL import Image, ImageDraw, ImageFont
+    if bpp not in (1, 2, 4):
+        raise ThemeError("Fonts have 1, 2 or 4 bits per pixel.")
+    if not 4 <= px <= 64:
+        raise ThemeError("The text height is 4 to 64 pixels.")
+    try:
+        size = px
+        while True:                  # the largest size whose line (ascent + descent) fits px pixels
+            f = ImageFont.truetype(path, size)
+            asc, desc = f.getmetrics()
+            if asc + desc <= px or size <= 3:
+                break
+            size -= 1
+    except OSError as e:
+        raise ThemeError(f"Cannot open the font: {e}")
+    height = asc + desc
+    top = (1 << bpp) - 1
+    glyphs = []
+    for code in range(first, last + 1):
+        ch = chr(code)
+        w = max(1, math.ceil(max(f.getlength(ch), f.getbbox(ch, anchor="la")[2])))
+        if w > 64:
+            raise ThemeError("A glyph is wider than 64 px: use a smaller size.")
+        im = Image.new("L", (w, height), 0)
+        ImageDraw.Draw(im).text((0, 0), ch, font=f, fill=255, anchor="la")
+        pix = im.tobytes()
+        rowbytes = (w * bpp + 7) // 8
+        out = bytearray()
+        for y in range(height):
+            acc, nbits, row = 0, 0, bytearray()
+            for x in range(w):
+                acc = acc << bpp | (pix[y * w + x] * top + 127) // 255
+                nbits += bpp
+                if nbits == 8:
+                    row.append(acc)
+                    acc, nbits = 0, 0
+            if nbits:
+                row.append(acc << (8 - nbits))
+            out += row[:rowbytes]
+        glyphs.append((w, bytes(out)))
+    return Font(height, bpp, first, glyphs, spacing, os.path.basename(path))
+
+
+class Theme:
+    def __init__(self, bg=BLACK, start_page=0, widgets=None, fonts=None):
+        self.bg, self.start_page = bg, start_page
+        self.widgets = widgets or []
+        self.fonts = fonts or []
+
+    def build(self) -> bytes:
+        if len(self.widgets) > MAX_WIDGETS:
+            raise ThemeError(f"At most {MAX_WIDGETS} items.")
+        if len(self.fonts) > MAX_FONTS:
+            raise ThemeError(f"At most {MAX_FONTS} fonts.")
+        for w in self.widgets:
+            if w.font > len(self.fonts) or not 1 <= w.scale <= 8 or w.align > 2 or len(w.text.encode("latin-1", "replace")) > TEXT_MAX:
+                raise ThemeError("An item has a font, scale, alignment or text the screen cannot use.")
+        out = bytearray(HEADER)
+        woff = len(out)
+        out += bytes(24 * len(self.widgets))
+        text_offs = []
+        for w in self.widgets:
+            if w.text:
+                text_offs.append(len(out))
+                out += w.text.encode("latin-1", "replace") + b"\0"
+            else:
+                text_offs.append(0)
+        for i, w in enumerate(self.widgets):
+            out[woff + 24 * i:woff + 24 * i + 24] = w.pack(text_offs[i])
+        font_offs = []
+        for f in self.fonts:
+            while len(out) % 4:
+                out.append(0)
+            base = len(out)
+            font_offs.append(base)
+            out += struct.pack("<BBBBBBBB", f.height, f.bpp, f.first, len(f.glyphs), f.spacing, 0, 0, 0)
+            ent = len(out)
+            out += bytes(8 * len(f.glyphs))
+            for i, (gw, bits) in enumerate(f.glyphs):
+                struct.pack_into("<BBBBI", out, ent + 8 * i, gw, 0, 0, 0, len(out))
+                out += bits
+        if len(out) > MAX_IMAGE:
+            raise ThemeError(f"The theme is {len(out) // 1024} KB; the screen keeps {MAX_IMAGE // 1024} KB. "
+                             "Use a smaller font size or fewer bits per pixel.")
+        struct.pack_into("<4sIBBBBHHI", out, 0, MAGIC, len(out), 1, len(self.widgets), self.start_page, 0, self.bg, 0, woff)
+        for i, off in enumerate(font_offs):
+            struct.pack_into("<I", out, 20 + 4 * i, off)
+        return bytes(out)
+
+
+# ---------------------------------------------------------------- reading an image back (the firmware's checks)
+
+def parse(img: bytes):
+    """-> (bg, start_page, widgets, fonts) for a valid OZT1 image; ThemeError otherwise (the checks th_valid makes)."""
+    def bad():
+        raise ThemeError("not a valid theme")
+    if len(img) < HEADER or img[:4] != MAGIC:
+        bad()
+    size, version, count, start, _, bg, _, woff = struct.unpack_from("<IBBBBHHI", img, 4)
+    if size != len(img) or version != 1 or count > MAX_WIDGETS or woff < HEADER or woff > size or (size - woff) // 24 < count:
+        bad()
+    fonts = []
+    for i in range(MAX_FONTS):
+        off = struct.unpack_from("<I", img, 20 + 4 * i)[0]
+        if off == 0:
+            fonts.append(None)
+            continue
+        if off > size or size - off < 8:
+            bad()
+        height, bpp, first, n, spacing = struct.unpack_from("<BBBBB", img, off)
+        if not 1 <= height <= 64 or bpp not in (1, 2, 4) or n == 0 or first + n > 256 or spacing > 16 or size - off - 8 < 8 * n:
+            bad()
+        glyphs = []
+        for g in range(n):
+            gw, goff = img[off + 8 + 8 * g], struct.unpack_from("<I", img, off + 12 + 8 * g)[0]
+            row = (gw * bpp + 7) // 8
+            if gw > 64 or goff > size or size - goff < row * height:
+                bad()
+            glyphs.append((gw, img[goff:goff + row * height]))
+        fonts.append(Font(height, bpp, first, glyphs, spacing))
+    widgets = []
+    for i in range(count):
+        t, font, scale, align, x, y, w, h, fg, wbg, alt, alt2, flags, toff = struct.unpack_from("<BBBBHHHHHHHHHH", img, woff + 24 * i)
+        if t == 0 or t > T_RECT or font > MAX_FONTS or (font and fonts[font - 1] is None) or not 1 <= scale <= 8 or align > 2 or toff >= size:
+            bad()
+        text = ""
+        if toff:
+            e = img.index(b"\0", toff) if b"\0" in img[toff:] else size
+            text = img[toff:min(e, toff + TEXT_MAX)].decode("latin-1")
+        widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text))
+    return bg, start, widgets, fonts
+
+
+# ---------------------------------------------------------------- preview (mirrors firmware/screen/app/theme.h)
+
+class State:
+    """What the status page shows: the keyboard's status frame, the clock and the date."""
+
+    def __init__(self, charge=0, battery=87, os=1, conn=5, layer=1, leds=0, sod=13 * 3600 + 7 * 60 + 9, year=2026,
+                 month=12, day=14, weekday=1):
+        self.charge, self.battery, self.os, self.conn, self.layer, self.leds = charge, battery, os, conn, layer, leds
+        self.sod, self.year, self.month, self.day, self.weekday = sod, year, month, day, weekday
+
+
+_MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
+_DAYS = "SUNMONTUEWEDTHUFRISAT"
+
+
+def _blend(bg, fg, level, top):
+    r = ((bg >> 11) * (top - level) + (fg >> 11) * level + top // 2) // top
+    g = (((bg >> 5) & 63) * (top - level) + ((fg >> 5) & 63) * level + top // 2) // top
+    b = ((bg & 31) * (top - level) + (fg & 31) * level + top // 2) // top
+    return r << 11 | g << 5 | b
+
+
+def _content(w, s, label):
+    """-> (text, fg, bg) or None when the widget shows nothing."""
+    fg, bg, flags = w.fg, w.bg, w.flags
+    if w.type == T_TEXT:
+        return label, fg, bg
+    if w.type == T_CONN:
+        names = {5: "USB", 4: "2.4G", 1: "BT1", 2: "BT2", 3: "BT3"}
+        return (label + names.get(s.conn, "--"))[:TEXT_MAX], fg, bg
+    if w.type == T_BATTERY:
+        text = "%d%%" % min(s.battery, 100) if s.battery else "--"
+        if s.charge == 2:
+            fg = w.alt
+        elif s.battery and s.battery <= 15:
+            fg = w.alt2
+        return text, fg, bg
+    if w.type == T_TIME:
+        if s.sod < 0:
+            return ("--:--:--" if flags & 1 else "--:--"), fg, bg
+        t = s.sod % 86400
+        hour = t // 3600
+        shown = (hour % 12 or 12) if flags & 2 else hour
+        text = ("%d" if flags & 2 else "%02d") % shown + ":%02d" % (t // 60 % 60)
+        if flags & 1:
+            text += ":%02d" % (t % 60)
+        if flags & 6 == 6:
+            text += " AM" if hour < 12 else " PM"
+        return text, fg, bg
+    if w.type == T_DATE:
+        if not s.year or not 1 <= s.month <= 12:
+            return "--", fg, bg
+        m = flags & 3
+        if m == 0:
+            return "%04d-%02d-%02d" % (s.year, s.month, s.day), fg, bg
+        if m == 1:
+            return "%02d.%02d.%04d" % (s.day, s.month, s.year), fg, bg
+        if m == 2:
+            return "%02d/%02d/%04d" % (s.month, s.day, s.year), fg, bg
+        return "%d %s" % (s.day, _MONTHS[3 * (s.month - 1):3 * s.month]), fg, bg
+    if w.type == T_WEEKDAY:
+        return (_DAYS[3 * s.weekday:3 * s.weekday + 3] if s.year and s.weekday < 7 else "---"), fg, bg
+    if w.type == T_LAYER:
+        return label[:TEXT_MAX - 3] + "%d" % (s.layer - 1 if s.layer else 0), fg, bg
+    if w.type == T_OS:
+        return ("MAC" if s.os == 2 else "WIN"), fg, bg
+    if w.type == T_CAPS:
+        if not s.leds & 2:
+            return None
+        return (label if label else "CAPS"), fg, w.alt
+    return "", fg, bg
+
+
+class _Canvas:
+    def __init__(self, bg):
+        self.px = [bg] * (WIDTH * HEIGHT)
+
+    def fill(self, x, y, w, h, c):
+        for j in range(y, y + h):
+            row = j * WIDTH
+            self.px[row + x:row + x + w] = [c] * w
+
+
+def _glyph_width(font, scale, ch):
+    if font is None:
+        return 6 * scale
+    code = ord(ch)
+    if font.first <= code < font.first + len(font.glyphs):
+        return (font.glyphs[code - font.first][0] + font.spacing) * scale
+    if font.first <= 32 < font.first + len(font.glyphs):
+        return (font.glyphs[32 - font.first][0] + font.spacing) * scale
+    return 0
+
+
+def _entry(font, ch):
+    code = ord(ch)
+    if font.first <= code < font.first + len(font.glyphs):
+        return font.glyphs[code - font.first]
+    if font.first <= 32 < font.first + len(font.glyphs):
+        return font.glyphs[32 - font.first]
+    return None
+
+
+def _draw_char(cv, font, scale, x, y, ch, fg, bg):
+    cw = _glyph_width(font, scale, ch)
+    chh = (8 if font is None else font.height) * scale
+    if not cw or x >= WIDTH or y >= HEIGHT or x + cw > WIDTH or y + chh > HEIGHT:
+        return
+    if font is None:
+        up = ch.upper() if "a" <= ch <= "z" else ch
+        g = _GLYPHS.get(up, _GLYPHS[" "])
+        for row in range(8 * scale):
+            bits = g[row // scale] if row // scale < 7 else 0
+            for col in range(6 * scale):
+                cv.px[(y + row) * WIDTH + x + col] = fg if (col // scale < 5 and bits & (0x10 >> (col // scale))) else bg
+        return
+    gw, data = _entry(font, ch)
+    bpp = font.bpp
+    top = (1 << bpp) - 1
+    shade = [_blend(bg, fg, v, top) for v in range(top + 1)]
+    rowbytes = (gw * bpp + 7) // 8
+    for row in range(chh):
+        r = data[(row // scale) * rowbytes:(row // scale + 1) * rowbytes]
+        for col in range(cw):
+            px = col // scale
+            v = 0
+            if px < gw:
+                bit = px * bpp
+                v = (r[bit >> 3] >> (8 - bpp - (bit & 7))) & top
+            cv.px[(y + row) * WIDTH + x + col] = shade[v]
+
+
+def _battery_icon(cv, w, s):
+    level = min(s.battery, 100)
+    col = w.alt if s.charge == 2 else (w.alt2 if s.battery and level <= 15 else w.fg)
+    bg = w.bg
+    k, x, y = w.scale, w.x, w.y
+    fill = 31 * level // 100
+    if x + 44 * k > WIDTH or y + 24 * k > HEIGHT:
+        return
+    cv.fill(x, y, 40 * k, 3 * k, col)
+    cv.fill(x, y + 21 * k, 40 * k, 3 * k, col)
+    cv.fill(x, y + 3 * k, 3 * k, 18 * k, col)
+    cv.fill(x + 37 * k, y + 3 * k, 3 * k, 18 * k, col)
+    cv.fill(x + 40 * k, y + 7 * k, 4 * k, 10 * k, col)
+    cv.fill(x + 3 * k, y + 3 * k, 34 * k, 2 * k, bg)
+    cv.fill(x + 3 * k, y + 19 * k, 34 * k, 2 * k, bg)
+    cv.fill(x + 3 * k, y + 5 * k, 2 * k, 14 * k, bg)
+    cv.fill(x + 36 * k, y + 5 * k, 1 * k, 14 * k, bg)
+    if fill:
+        cv.fill(x + 5 * k, y + 5 * k, fill * k, 14 * k, col)
+    if fill < 31:
+        cv.fill(x + (5 + fill) * k, y + 5 * k, (31 - fill) * k, 14 * k, bg)
+
+
+def render(theme, state=None):
+    """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page."""
+    bg, _, widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
+    s = state or State()
+    cv = _Canvas(bg)
+    for w in widgets:
+        if w.type == T_RECT:
+            if w.x < WIDTH and w.y < HEIGHT:
+                cv.fill(w.x, w.y, min(w.w, WIDTH - w.x), min(w.h, HEIGHT - w.y), w.fg)
+            continue
+        if w.type == T_BATTERY_ICON:
+            _battery_icon(cv, w, s)
+            continue
+        c = _content(w, s, w.text)
+        if c is None:
+            continue
+        text, fg, tbg = c
+        font = fonts[w.font - 1] if w.font else None
+        tw = sum(_glyph_width(font, w.scale, ch) for ch in text)
+        x = w.x
+        if w.align == CENTRE:
+            x = x - tw // 2 if x > tw // 2 else 0
+        elif w.align == RIGHT:
+            x = x - tw if x > tw else 0
+        for ch in text:
+            _draw_char(cv, font, w.scale, x, w.y, ch, fg, tbg)
+            x += _glyph_width(font, w.scale, ch)
+    return cv.px
+
+
+def to_image(px):
+    from PIL import Image
+    im = Image.new("RGB", (WIDTH, HEIGHT))
+    im.putdata([((v >> 11) << 3 | (v >> 14), ((v >> 5) & 63) << 2 | ((v >> 5) & 63) >> 4, (v & 31) << 3 | (v & 31) >> 2) for v in px])
+    return im
+
+
+# ---------------------------------------------------------------- options, presets and layout
+
+DEFAULT_OPTIONS = {
+    "bg": "#000000", "clock": "#ffff00", "accent": "#00ffff", "text": "#ffffff", "dim": "#808080",
+    "caps": "#ffff00", "charging": "#00ff00", "low": "#ff0000",
+    "hour12": False, "seconds": True, "ampm": False,
+    "clock_scale": 6, "show_conn": True, "show_battery_text": True, "show_battery_icon": True,
+    "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
+    "date_format": 0, "start_page": 0, "label": "",
+    "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
+}
+
+PRESETS = {
+    "Classic": {},
+    "Minimal": {"clock": "#ffffff", "seconds": False, "clock_scale": 8, "show_conn": False, "show_battery_icon": False,
+                "show_layer": False, "show_os": False, "dim": "#606060"},
+    "Big clock": {"clock_scale": 8, "seconds": False, "clock": "#ffffff", "show_os": False},
+    "Day planner": {"show_date": True, "show_weekday": True, "seconds": False, "clock_scale": 7, "date_format": 1,
+                    "clock": "#ffffff", "accent": "#ffa500", "dim": "#9a9a9a"},
+    "Night": {"clock": "#c06000", "accent": "#803000", "text": "#a05000", "dim": "#502800", "caps": "#c06000",
+              "charging": "#408000", "low": "#a00000"},
+    "Ocean": {"bg": "#001428", "clock": "#40d0ff", "accent": "#ffffff", "text": "#a0e0ff", "dim": "#4080a0",
+              "caps": "#ffd040"},
+    "Terminal": {"bg": "#000000", "clock": "#20ff20", "accent": "#20ff20", "text": "#20ff20", "dim": "#108010",
+                 "caps": "#20ff20", "charging": "#a0ff20", "seconds": True},
+}
+
+
+def options(preset="Classic", **over):
+    o = dict(DEFAULT_OPTIONS)
+    o.update(PRESETS.get(preset, {}))
+    o.update(over)
+    return o
+
+
+def _face(o, which):
+    """-> (Font or None, font id or 0) for 'clock' or 'text' from the options."""
+    path, px = o[which + "_font"], int(o[which + "_font_px"])
+    if not path:
+        return None
+    return font_from_file(path, px, int(o["font_bpp"]))
+
+
+def theme_from_options(o: dict) -> Theme:
+    """The options (see DEFAULT_OPTIONS) -> a Theme. With no custom font and the Classic options the result draws
+    exactly what the screen shows without a theme."""
+    fonts, ids = [], {}
+    for which in ("clock", "text"):
+        f = _face(o, which)
+        if f:
+            fonts.append(f)
+            ids[which] = len(fonts)
+        else:
+            ids[which] = 0
+    bg, clock, accent, text, dim = (hex565(o[k]) for k in ("bg", "clock", "accent", "text", "dim"))
+    caps, charging, low = hex565(o["caps"]), hex565(o["charging"]), hex565(o["low"])
+    tf, cf = ids["text"], ids["clock"]
+    tfont = fonts[tf - 1] if tf else None
+    cfont = fonts[cf - 1] if cf else None
+    # heights of what is drawn: built-in text is 8 px a row times its scale
+    small_scale, conn_scale = 3, 4
+    small_h = tfont.height if tfont else 8 * small_scale
+    conn_h = tfont.height if tfont else 8 * conn_scale
+    # the clock must fit the screen's width: characters in "13:07:09", "13:07", "1:07 PM" ...
+    chars = 5 + (3 if o["seconds"] else 0) + (3 if o["hour12"] and o["ampm"] else 0)
+    cs = 1 if cfont else max(1, min(int(o["clock_scale"]), 8, WIDTH // (6 * chars)))
+    clock_h = (cfont.height if cfont else 8) * cs
+    ss = 1 if tfont else small_scale
+    cns = 1 if tfont else conn_scale
+    ws = []
+    top = 8
+    if o["show_conn"]:
+        ws.append(Widget(T_CONN, 8, top, tf, cns, LEFT, fg=accent, bg=bg))
+    if o["show_battery_text"]:
+        ws.append(Widget(T_BATTERY, 260 if o["show_battery_icon"] else 312, 12 if not tfont else top + max(0, (24 - small_h) // 2),
+                         tf, ss, RIGHT, fg=text, bg=bg, alt=charging, alt2=low))
+    if o["show_battery_icon"]:
+        ws.append(Widget(T_BATTERY_ICON, 268, 12, 0, 1, LEFT, fg=text, bg=bg, alt=charging, alt2=low))
+    band_top, band_bottom = 44, 132
+    if o["show_date"] or o["show_weekday"]:
+        band_bottom = 110
+        dy = 112
+        if o["show_weekday"]:
+            ws.append(Widget(T_WEEKDAY, 8, dy, tf, ss, LEFT, fg=dim, bg=bg))
+        if o["show_date"]:
+            ws.append(Widget(T_DATE, 312, dy, tf, ss, RIGHT, fg=dim, bg=bg, flags=int(o["date_format"]) & 3))
+    flags = (TIME_SECONDS if o["seconds"] else 0) | (TIME_12H if o["hour12"] else 0) | (TIME_AMPM if o["hour12"] and o["ampm"] else 0)
+    cy = band_top + max(0, (band_bottom - band_top - clock_h) // 2)
+    ws.append(Widget(T_TIME, 160, cy, cf, cs, CENTRE, fg=clock, bg=bg, flags=flags))
+    by = HEIGHT - 8 - small_h
+    if o["label"]:
+        ws.append(Widget(T_TEXT, 160, by, tf, ss, CENTRE, fg=dim, bg=bg, text=o["label"][:TEXT_MAX]))
+    elif o["show_layer"]:
+        ws.append(Widget(T_LAYER, 8, by, tf, ss, LEFT, fg=dim, bg=bg, text="LAYER "))
+    if o["show_caps"]:
+        ws.append(Widget(T_CAPS, 136 if not tfont else 150, by, tf, ss, LEFT, fg=BLACK, bg=bg, alt=caps))
+    if o["show_os"]:
+        ws.append(Widget(T_OS, 312, by, tf, ss, RIGHT, fg=dim, bg=bg))
+    return Theme(bg, int(o["start_page"]), ws, fonts)
+
+
+# ---------------------------------------------------------------- fonts installed on this PC
+
+def installed_fonts() -> dict:
+    """{display name: path} of the TrueType/OpenType fonts found in the usual folders."""
+    dirs = []
+    if os.name == "nt":
+        dirs += [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+                 os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")]
+    else:
+        dirs += ["/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts"),
+                 os.path.expanduser("~/.local/share/fonts"), "/Library/Fonts", os.path.expanduser("~/Library/Fonts")]
+    found = {}
+    for d in dirs:
+        for root, _, files in os.walk(d) if d and os.path.isdir(d) else ():
+            for fn in files:
+                if fn.lower().endswith((".ttf", ".otf")):
+                    found.setdefault(os.path.splitext(fn)[0], os.path.join(root, fn))
+    return dict(sorted(found.items(), key=lambda kv: kv[0].lower()))
+
+
+def save_options(o: dict, path: str):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(o, f, indent=1)
+
+
+def load_options(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    return options(**{k: v for k, v in d.items() if k in DEFAULT_OPTIONS})

@@ -1,0 +1,389 @@
+"""Theme tab: colours, clock format, layout toggles and fonts for the keyboard screen's status page, a live preview that
+draws what the screen will draw, and one click to send it (screen firmware v5, USB cable).
+
+The picture comes from screentheme.render, which is tested pixel for pixel against the screen firmware's own drawing code.
+"""
+import json
+import threading
+import tkinter as tk
+from tkinter import colorchooser, filedialog, messagebox, ttk
+
+from . import oza, screentheme as T, settings, theme
+
+BUILTIN = "Built-in pixel font"
+QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
+CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
+DATE_FORMATS = ("2026-12-14", "14.12.2026", "12/14/2026", "14 DEC")
+COLOURS = (("bg", "Background"), ("clock", "Clock"), ("accent", "Connection"), ("text", "Battery and text"),
+           ("dim", "Layer, system, date"), ("caps", "Caps Lock badge"), ("charging", "Charging"), ("low", "Low battery"))
+TOGGLES = (("show_conn", "Connection"), ("show_battery_text", "Battery %"), ("show_battery_icon", "Battery icon"),
+           ("show_layer", "Layer"), ("show_os", "System (WIN / MAC)"), ("show_caps", "Caps Lock badge"),
+           ("show_date", "Date"), ("show_weekday", "Weekday"))
+
+
+class ThemeTab(ttk.Frame):
+    def __init__(self, master, set_status, find_path=None, make_transport=None):
+        super().__init__(master, padding=16)
+        self.set_status = set_status
+        self._find_path = find_path
+        self._make_transport = make_transport
+        self._job = None
+        self._photo = None
+        self._cache = {}
+        self._busy = False
+        self._fonts = None
+        saved = settings.load().get("screen_theme")
+        self.o = T.options(**{k: v for k, v in (saved or {}).items() if k in T.DEFAULT_OPTIONS})
+        self.v = {}            # option name -> tk variable
+        self.state_v = {"battery": tk.IntVar(value=87), "charging": tk.BooleanVar(value=False),
+                        "caps": tk.BooleanVar(value=False), "conn": tk.StringVar(value="USB")}
+        self.size_text = tk.StringVar(value="")
+        self.preset = tk.StringVar(value="Classic" if not saved else "Custom")
+
+        left = ttk.Frame(self)
+        left.pack(side="left", fill="y", padx=(0, 14))
+        right = ttk.Frame(self)
+        right.pack(side="left", fill="both", expand=True)
+        self._build_options(left)
+        self._build_preview(right)
+        self._refresh_now()
+
+    # ------------------------------------------------------------ layout of the controls
+    def _card(self, parent, title):
+        c = ttk.Frame(parent, style="Card.TFrame", padding=12)
+        c.pack(fill="x", pady=(0, 10))
+        ttk.Label(c, text=title, font=theme.font(15, True)).pack(anchor="w", pady=(0, 6))
+        return c
+
+    def _var(self, key, kind):
+        var = {"bool": tk.BooleanVar, "int": tk.IntVar, "str": tk.StringVar}[kind](value=self.o[key])
+        var.trace_add("write", lambda *a, k=key, vv=var: self._changed(k, vv))
+        self.v[key] = var
+        return var
+
+    def _build_options(self, parent):
+        c = self._card(parent, "Look")
+        row = ttk.Frame(c)
+        row.pack(fill="x")
+        ttk.Label(row, text="Preset").pack(side="left")
+        cb = ttk.Combobox(row, textvariable=self.preset, state="readonly", width=16,
+                          values=list(T.PRESETS) + ["Custom"])
+        cb.pack(side="left", padx=8)
+        cb.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
+        grid = ttk.Frame(c)
+        grid.pack(fill="x", pady=(8, 0))
+        self.swatch = {}
+        for i, (key, label) in enumerate(COLOURS):
+            self._var(key, "str")
+            b = tk.Button(grid, text=label, relief="flat", borderwidth=0, padx=6, pady=3, width=18,
+                          command=lambda k=key: self._pick(k))
+            b.grid(row=i // 2, column=i % 2, padx=2, pady=2, sticky="ew")
+            self.swatch[key] = b
+            self._paint(key)
+
+        c = self._card(parent, "Clock")
+        row = ttk.Frame(c)
+        row.pack(fill="x")
+        for key, text in (("hour12", "12-hour"), ("ampm", "AM / PM"), ("seconds", "Seconds")):
+            ttk.Checkbutton(row, text=text, variable=self._var(key, "bool")).pack(side="left", padx=(0, 12))
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Size (built-in font)").pack(side="left")
+        ttk.Spinbox(row, from_=1, to=8, width=4, textvariable=self._var("clock_scale", "int")).pack(side="left", padx=8)
+
+        c = self._card(parent, "Show")
+        grid = ttk.Frame(c)
+        grid.pack(fill="x")
+        for i, (key, label) in enumerate(TOGGLES):
+            ttk.Checkbutton(grid, text=label, variable=self._var(key, "bool")).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 14))
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Date format").pack(side="left")
+        self.date_var = tk.StringVar(value=DATE_FORMATS[int(self.o["date_format"]) & 3])
+        dcb = ttk.Combobox(row, textvariable=self.date_var, state="readonly", width=12, values=DATE_FORMATS)
+        dcb.pack(side="left", padx=8)
+        dcb.bind("<<ComboboxSelected>>", lambda e: self._set("date_format", DATE_FORMATS.index(self.date_var.get())))
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Own text instead of Layer").pack(side="left")
+        ttk.Entry(row, textvariable=self._var("label", "str"), width=18).pack(side="left", padx=8)
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Page after power-up").pack(side="left")
+        self.start_var = tk.StringVar(value="Picture" if self.o["start_page"] else "Status")
+        scb = ttk.Combobox(row, textvariable=self.start_var, state="readonly", width=9, values=("Status", "Picture"))
+        scb.pack(side="left", padx=8)
+        scb.bind("<<ComboboxSelected>>", lambda e: self._set("start_page", 1 if self.start_var.get() == "Picture" else 0))
+
+        c = self._card(parent, "Fonts")
+        ttk.Label(c, text="Any font installed on this PC becomes a bitmap font on the screen.", foreground="gray",
+                  wraplength=330).pack(anchor="w", pady=(0, 6))
+        self.font_cb = {}
+        for which, label in (("clock", "Clock font"), ("text", "Text font")):
+            row = ttk.Frame(c)
+            row.pack(fill="x", pady=2)
+            ttk.Label(row, text=label, width=10).pack(side="left")
+            var = tk.StringVar(value=self._font_label(self.o[which + "_font"]))
+            self.v[which + "_font_label"] = var
+            cb = ttk.Combobox(row, textvariable=var, width=24, values=[BUILTIN, "Browse for a font file..."])
+            cb.pack(side="left", padx=4)
+            cb.bind("<<ComboboxSelected>>", lambda e, w=which: self._font_chosen(w))
+            cb.bind("<Button-1>", lambda e: self._load_fonts(), add="+")
+            self.font_cb[which] = cb
+            ttk.Label(row, text="height").pack(side="left", padx=(6, 2))
+            ttk.Spinbox(row, from_=8, to=64, width=4, textvariable=self._var(which + "_font_px", "int")).pack(side="left")
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Quality", width=10).pack(side="left")
+        self.q_var = tk.StringVar(value=next((k for k, v in QUALITY.items() if v == int(self.o["font_bpp"])), "Smooth (4 bits, larger)"))
+        qcb = ttk.Combobox(row, textvariable=self.q_var, state="readonly", width=24, values=list(QUALITY))
+        qcb.pack(side="left", padx=4)
+        qcb.bind("<<ComboboxSelected>>", lambda e: self._set("font_bpp", QUALITY[self.q_var.get()]))
+
+    def _build_preview(self, parent):
+        c = self._card(parent, "Preview")
+        self.canvas = tk.Label(c, borderwidth=0)
+        self.canvas.pack(anchor="w")
+        ttk.Label(c, textvariable=self.size_text, foreground="gray").pack(anchor="w", pady=(6, 0))
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Battery").pack(side="left")
+        ttk.Scale(row, from_=0, to=100, variable=self.state_v["battery"], command=lambda v: self._schedule(), length=140).pack(side="left", padx=8)
+        ttk.Checkbutton(row, text="Charging", variable=self.state_v["charging"], command=self._schedule).pack(side="left", padx=6)
+        ttk.Checkbutton(row, text="Caps Lock on", variable=self.state_v["caps"], command=self._schedule).pack(side="left", padx=6)
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Connection").pack(side="left")
+        cb = ttk.Combobox(row, textvariable=self.state_v["conn"], state="readonly", width=12, values=list(CONN))
+        cb.pack(side="left", padx=8)
+        cb.bind("<<ComboboxSelected>>", lambda e: self._schedule())
+
+        c = self._card(parent, "Keyboard screen")
+        row = ttk.Frame(c)
+        row.pack(fill="x")
+        self.send_btn = ttk.Button(row, text="Send theme to screen", style="Accent.TButton", command=self.send)
+        self.send_btn.pack(side="left")
+        ttk.Button(row, text="Back to default", command=self.reset_default).pack(side="left", padx=8)
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Button(row, text="Save settings file...", command=self.save_file).pack(side="left")
+        ttk.Button(row, text="Load settings file...", command=self.load_file).pack(side="left", padx=8)
+        self.msg = tk.StringVar(value="Needs the USB cable and the OpenZoom screen firmware (v5).")
+        ttk.Label(c, textvariable=self.msg, foreground="gray", wraplength=520, justify="left").pack(anchor="w", pady=(8, 0))
+
+    # ------------------------------------------------------------ options
+    def _font_label(self, path):
+        return BUILTIN if not path else next((n for n, p in (self._fonts or {}).items() if p == path), path.replace("\\", "/").rsplit("/", 1)[-1])
+
+    def _load_fonts(self):
+        if self._fonts is None:
+            self._fonts = T.installed_fonts()
+            for cb in self.font_cb.values():
+                cb.config(values=[BUILTIN] + list(self._fonts) + ["Browse for a font file..."])
+
+    def _font_chosen(self, which):
+        label = self.v[which + "_font_label"].get()
+        self._load_fonts()
+        if label == BUILTIN:
+            self._set(which + "_font", "")
+        elif label.startswith("Browse"):
+            path = filedialog.askopenfilename(title="Choose a font", filetypes=[("Fonts", "*.ttf *.otf"), ("All files", "*.*")])
+            if not path:
+                self.v[which + "_font_label"].set(self._font_label(self.o[which + "_font"]))
+                return
+            self.v[which + "_font_label"].set(path.replace("\\", "/").rsplit("/", 1)[-1])
+            self._set(which + "_font", path)
+        else:
+            self._set(which + "_font", (self._fonts or {}).get(label, ""))
+
+    def _set(self, key, value):
+        self.o[key] = value
+        self.preset.set("Custom" if self.preset.get() != "Custom" and not getattr(self, "_applying", False) else self.preset.get())
+        self._schedule()
+
+    def _changed(self, key, var):
+        try:
+            value = var.get()
+        except tk.TclError:
+            return                                     # half-typed number
+        if key == "clock_scale":
+            value = max(1, min(8, int(value)))
+        elif key.endswith("_font_px"):
+            value = max(8, min(64, int(value)))
+        self._set(key, value)
+
+    def _paint(self, key):
+        try:
+            c = self.o[key]
+            r, g, b = int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
+            self.swatch[key].config(bg=c, activebackground=c, fg="black" if r * 0.3 + g * 0.6 + b * 0.1 > 120 else "white")
+        except (ValueError, tk.TclError):
+            pass
+
+    def _pick(self, key):
+        got = colorchooser.askcolor(color=self.o[key], title="Choose a colour")
+        if got and got[1]:
+            self.v[key].set(got[1])
+            self._paint(key)
+
+    def _apply_preset(self):
+        name = self.preset.get()
+        if name not in T.PRESETS:
+            return
+        keep = {k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp", "start_page", "label")}
+        self._applying = True
+        try:
+            self.o = T.options(name, **keep)
+            for key, var in self.v.items():
+                if key in self.o:
+                    var.set(self.o[key])
+            for key, _ in COLOURS:
+                self._paint(key)
+            self.date_var.set(DATE_FORMATS[int(self.o["date_format"]) & 3])
+        finally:
+            self._applying = False
+        self.preset.set(name)
+        self._schedule()
+
+    # ------------------------------------------------------------ preview
+    def _schedule(self):
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(150, self._refresh_now)
+
+    def _theme(self):
+        """The Theme for the current options; fonts are rendered once per (file, height, quality)."""
+        o = dict(self.o)
+        key = tuple(o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp"))
+        if self._cache.get("key") != key:
+            self._cache = {"key": key}
+        orig = T.font_from_file
+
+        def cached(path, px, bpp=4, *a, **kw):
+            k = (path, px, bpp)
+            if k not in self._cache:
+                self._cache[k] = orig(path, px, bpp, *a, **kw)
+            return self._cache[k]
+        T.font_from_file = cached
+        try:
+            return T.theme_from_options(o)
+        finally:
+            T.font_from_file = orig
+
+    def _state(self):
+        return T.State(charge=2 if self.state_v["charging"].get() else 0, battery=int(self.state_v["battery"].get()),
+                       conn=CONN.get(self.state_v["conn"].get(), 5), leds=2 if self.state_v["caps"].get() else 0)
+
+    def _refresh_now(self):
+        self._job = None
+        try:
+            th = self._theme()
+            img = th.build()
+            from PIL import ImageTk
+            pic = T.to_image(T.render(img, self._state())).resize((640, 344))
+            self._photo = ImageTk.PhotoImage(pic)
+            self.canvas.config(image=self._photo)
+            self.size_text.set("Theme size %d KB of %d KB" % (max(1, len(img) // 1024), T.MAX_IMAGE // 1024))
+            self.send_btn.config(state="disabled" if self._busy else "normal")
+            self._img = img
+        except T.ThemeError as e:
+            self._img = None
+            self.size_text.set(str(e))
+            self.send_btn.config(state="disabled")
+        settings.update(screen_theme=self.o)
+
+    # ------------------------------------------------------------ files
+    def save_file(self):
+        path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("Theme settings", "*.json")], title="Save theme settings")
+        if path:
+            T.save_options(self.o, path)
+            self.msg.set("Saved " + path)
+
+    def load_file(self):
+        path = filedialog.askopenfilename(filetypes=[("Theme settings", "*.json")], title="Load theme settings")
+        if not path:
+            return
+        try:
+            o = T.load_options(path)
+        except (OSError, ValueError, T.ThemeError) as e:
+            messagebox.showerror("Theme", "Cannot read that file: %s" % e)
+            return
+        self.o = o
+        self._applying = True
+        try:
+            for key, var in self.v.items():
+                if key in o:
+                    var.set(o[key])
+            for key in ("clock", "text"):
+                self.v[key + "_font_label"].set(self._font_label(o[key + "_font"]))
+            for key, _ in COLOURS:
+                self._paint(key)
+            self.date_var.set(DATE_FORMATS[int(o["date_format"]) & 3])
+            self.start_var.set("Picture" if o["start_page"] else "Status")
+            self.q_var.set(next((k for k, v in QUALITY.items() if v == int(o["font_bpp"])), "Smooth (4 bits, larger)"))
+        finally:
+            self._applying = False
+        self.preset.set("Custom")
+        self._schedule()
+
+    # ------------------------------------------------------------ the screen
+    def _open(self):
+        from . import hid as hidt
+        path = (self._find_path or hidt.find_raw_path)()
+        if not path:
+            raise oza.OzaError("Keyboard not found (USB cable).")
+        t = (self._make_transport or hidt.Transport)(path)
+        link = oza.UsbLink(t)
+        if not oza.is_openzoom_screen(link):
+            t.close()
+            raise oza.OzaError("The screen does not run the OpenZoom screen firmware.")
+        return t, link
+
+    def _work(self, job, start_text, done_text):
+        if self._busy:
+            return
+        self._busy = True
+        self.send_btn.config(state="disabled")
+        self.set_status("Uploading", start_text)
+        box = {}
+
+        def run():
+            try:
+                t, link = self._open()
+                try:
+                    box["r"] = job(link)
+                finally:
+                    t.close()
+            except Exception as e:                      # shown to the user
+                box["e"] = e
+            box["done"] = True
+        threading.Thread(target=run, daemon=True, name="openzoom-theme").start()
+
+        def poll():
+            if not box.get("done"):
+                self.after(100, poll)
+                return
+            self._busy = False
+            self.send_btn.config(state="normal" if self._img else "disabled")
+            if "e" in box:
+                self.msg.set(str(box["e"]))
+                self.set_status("Error", str(box["e"]))
+            else:
+                self.msg.set(done_text)
+                self.set_status("Done", done_text)
+        self.after(100, poll)
+
+    def send(self):
+        if not self._img:
+            return
+        img = self._img
+        self._work(lambda link: oza.upload(link, img, target=1, log=lambda m: None),
+                   "Sending the theme (%d KB)" % max(1, len(img) // 1024), "Theme sent. The status page shows it now.")
+
+    def reset_default(self):
+        def job(link):
+            if oza.theme_area(link) is None:
+                raise oza.OzaError("The screen firmware does not support themes (it needs v5).")
+            if not oza.delete_theme(link):
+                raise oza.OzaError("The screen did not delete the theme.")
+        self._work(job, "Removing the theme", "The screen shows its built-in look again.")

@@ -405,20 +405,24 @@ class UsbLink:
                 return
         raise OzaError("The keyboard did not take the data.")
 
-    def finish(self, frame: bytes):
+    def finish(self, frame: bytes, tries: int = 50) -> bool:
         """Send the last fragment; the keyboard then passes the whole frame to the screen. It refuses while its
-        queue to the screen is still full: try again shortly."""
+        queue to the screen is still full: try again shortly. -> False if it never took it."""
         last = fragments(frame)[-1]
-        for _ in range(50):
+        for _ in range(tries):
             if self._write_all([last])[0]:
-                return
+                return True
             time.sleep(0.005)
-        raise OzaError("The keyboard did not take the data.")
+        return False
 
     def send(self, frame: bytes):
-        if len(fragments(frame)) > 1:
-            self.preload(frame)
-        self.finish(frame)
+        """Pass a frame to the keyboard; if the keyboard refuses the last fragment, send the whole frame again."""
+        for _ in range(4):
+            if len(fragments(frame)) > 1:
+                self.preload(frame)
+            if self.finish(frame, tries=20):
+                return
+        raise OzaError("The keyboard did not take the data.")
 
     def wait(self, cmd: int, timeout: float = 1.2, accept=None):
         """-> payload of the next answer to cmd (that accept(payload) likes), or None after timeout."""
@@ -478,6 +482,9 @@ def set_speed(link: UsbLink, index: int, log=print) -> bool:
     return False
 
 
+MAX_THEME = 0x40000 - 8
+
+
 def play_stats(link: UsbLink):
     """-> (frames drawn, frames slower than their delay, average ms, worst ms) since the animation started, or
     None if the screen firmware does not measure it (before v5)."""
@@ -488,15 +495,29 @@ def play_stats(link: UsbLink):
     return s2[1] & 0xFFFF, s2[1] >> 16, (s1[1] & 0xFFFF) / 10, (s1[1] >> 16) / 10
 
 
-def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print, fast: bool = True):
+def theme_area(link: UsbLink):
+    """-> the screen's theme area size in bytes, or None if its firmware has no themes (before v5)."""
+    st = _status(link.request(CMD_CONTROL, b"\x00\x04", timeout=0.8))
+    return st[1] if st and st[0] == 0 else None
+
+
+def delete_theme(link: UsbLink) -> bool:
+    st = _command(link, CMD_CONTROL, b"\x03", timeout=2.0)
+    return st[0] == 0
+
+
+def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print, fast: bool = True,
+           target: int = 0):
     """Upload an OZA1 image to the OpenZoom screen firmware. progress(fraction) is called after every chunk.
     While the screen writes one chunk, the next one is already passed to the keyboard (all but its last fragment)."""
     total = len(img)
-    if total > MAX_IMAGE:
+    if total > (MAX_THEME if target == 1 else MAX_IMAGE):
         raise OzaError("The image is too large for the screen.")
+    if target == 1 and theme_area(link) is None:
+        raise OzaError("The screen firmware does not support themes (it needs v5).")
     data = b"\xff\xff\xff\xff" + img[4:]          # the screen writes the magic last
     crc = zlib.crc32(img[4:])
-    status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total), timeout=3.0)
+    status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total) + (b"\x01" if target == 1 else b""), timeout=3.0)
     if status:
         raise OzaError("The screen refused the upload: " + STATUS_TEXT.get(status, str(status)))
     speed = 0
@@ -552,7 +573,8 @@ def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = N
         if progress:
             progress(value / total)
         if pre is not None:
-            link.finish(pre)
+            if not link.finish(pre, tries=20):
+                link.send(pre)                       # the keyboard lost the preloaded part: send it all again
             cur = nxt
         else:
             expected, cur = value, None

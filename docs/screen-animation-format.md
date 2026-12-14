@@ -90,6 +90,8 @@ Send the commands below only after that answer. The stock screen ignores them (i
 | 0x61 write | `00` offset(4) data(1 to 448) | in order, offsets multiples of 8; erases each 4 KB sector before its first write, writes, reads back; the same chunk twice is answered OK without writing |
 | 0x62 end | `00` total(4) crc32(4) | compares the CRC-32 of the received bytes 4 to the end, then writes the magic, puts the protection back and shows the animation |
 | 0x63 control | `00` n | n = 0 query (value = area size), 1 cancel the upload, 2 delete the stored animation |
+| 0x60 begin, v5 | `00` total(4) [target] | target 0 (or missing) animation, 1 theme ([screen-themes.md](screen-themes.md)) |
+| 0x63 control, v5 | `00` n | n = 3 delete the theme, 4 theme area size, 5 playback timing (average ms*10 in the low 16 bits of the value, worst in the high 16), 6 frames drawn (low 16) and frames slower than their delay (high 16) |
 | 0x64 link speed (v5) | `00` n `A5` | n = 0 115200, 1 460800, 2 921600 baud. The keyboard writes the A5 (an older keyboard does not, and the screen then refuses with status 1). The screen answers at the old speed, then switches; the keyboard switches when the answer has arrived and its queue is empty. Both go back to 115200 after 3 s without upload commands |
 
 Every command is answered with `A5 cmd 00 06 FE status value(4)`:

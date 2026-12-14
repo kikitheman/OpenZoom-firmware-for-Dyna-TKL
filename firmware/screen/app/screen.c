@@ -842,10 +842,12 @@ static void app(void) {
     gpio_setup();
     ssi_setup();
     lcd_init();
-    ROM_CACHE_ON(1); // the theme code runs from flash: make sure the cache is on (FL_DONE does the same)
+    uart_putc('c'); // progress letters: a boot capture shows how far the start-up got
     load_theme();
+    uart_putc('d');
     page = th_start_page();
     lcd_fill(0, 0, W, H, page ? BLACK : th_bg);
+    uart_putc('e');
     pa_write(PA4, 1);
     uart_puts("C\r\n");
     if (page) {

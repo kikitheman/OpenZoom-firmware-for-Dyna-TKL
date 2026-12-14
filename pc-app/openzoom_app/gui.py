@@ -198,6 +198,9 @@ class App(_Base):
         self.weather_tab = WeatherTab(nb, self.set_status)
         nb.add(self.weather_tab, text="Screen")
         self.kbd_tab.on_connected = self.weather_tab.keyboard_connected
+        from .theme_tab import ThemeTab
+        self.theme_tab = ThemeTab(nb, self.set_status)
+        nb.add(self.theme_tab, text="Theme")
         from .settings_tab import SettingsTab
         self.settings_tab = SettingsTab(nb, self)
         nb.add(self.settings_tab, text="Settings")
@@ -224,6 +227,7 @@ class App(_Base):
     PAGES = (("GIF Upload", "Upload a picture or GIF to the keyboard's display"),
              ("Keyboard", "Lighting, keymap and per-key colours"),
              ("Screen", "Weather, time and system info shown on the keyboard screen"),
+             ("Theme", "Colours, clock and fonts of the keyboard screen's status page"),
              ("Settings", "How the app itself behaves"))
 
     def _build_nav(self, nb):
