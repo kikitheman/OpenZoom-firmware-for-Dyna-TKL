@@ -775,46 +775,45 @@ def _face(o, which):
     return font_from_file(path, px, int(o["font_bpp"]))
 
 
-def system_page(o: dict, bg: int) -> list:
-    """The widgets of a system monitor page (started by a page marker): temperatures, loads, memory, fans, network."""
-    dim, text, accent = hex565(o["dim"]), hex565(o["text"]), hex565(o["accent"])
+def system_page(o: dict, bg: int, font: int = 0, line: int = 24) -> list:
+    """The widgets of a system monitor page (started by a page marker): CPU and GPU temperature and load, memory, fans
+    and disk. font = the theme's text font id (0 = built-in at scale 3), line = its height in pixels."""
+    dim, text = hex565(o["dim"]), hex565(o["text"])
     good, warn, bad = hex565(o["charging"]), YELLOW, hex565(o["low"])
     track = rgb565(32, 36, 40)
+    sc = 1 if font else 3
     ws = [Widget(T_PAGE, fg=bg)]
+    pitch = 34
+    y0 = 6 + max(0, (24 - line) // 2)
 
-    def label(y, name):
-        ws.append(Widget(T_TEXT, 4, y, 0, 2, LEFT, fg=dim, bg=bg, text=name))
+    def label(row, name):
+        ws.append(Widget(T_TEXT, 6, y0 + pitch * row, font, sc, LEFT, fg=dim, bg=bg, text=name))
 
-    def val(x, y, slot, unit="", dec=0, warn_at=0, crit_at=0, colour=None):
-        ws.append(Widget(T_VALUE, x, y, 0, 2, LEFT, fg=colour or text, bg=bg, alt=warn, alt2=bad, slot=SLOTS[slot],
-                         dec=dec, warn=warn_at, crit=crit_at, text=unit))
+    def val(x, row, slot, unit="", warn_at=0, crit_at=0, colour=None):
+        ws.append(Widget(T_VALUE, x, y0 + pitch * row, font, sc, LEFT, fg=colour or text, bg=bg, alt=warn, alt2=bad,
+                         slot=SLOTS[slot], warn=warn_at, crit=crit_at, text=unit))
 
-    def bar(x, y, slot, warn_at=0, crit_at=0):
-        ws.append(Widget(T_BAR, x, y + 3, w=300 - x, h=10, fg=good, bg=track, alt=warn, alt2=bad, slot=SLOTS[slot],
-                         warn=warn_at, crit=crit_at))
-    label(4, "CPU")
-    val(52, 4, "cpu_temp", "C", warn_at=65, crit_at=80, colour=good)
-    val(112, 4, "cpu_load", "%")
-    bar(180, 4, "cpu_load", 70, 90)
-    label(26, "GPU")
-    val(52, 26, "gpu_temp", "C", warn_at=65, crit_at=80, colour=good)
-    val(112, 26, "gpu_load", "%")
-    bar(180, 26, "gpu_load", 70, 90)
-    label(48, "RAM")
-    val(52, 48, "ram_pct", "%")
-    bar(112, 48, "ram_pct", 75, 90)
-    label(70, "VRM")
-    val(52, 70, "vram_pct", "%")
-    bar(112, 70, "vram_pct", 75, 90)
-    label(92, "FAN")
-    val(52, 92, "cpu_fan", " RPM")
-    val(172, 92, "gpu_fan", " RPM")
-    label(114, "NET")
-    val(52, 114, "net_down", "M", dec=1)
-    val(172, 114, "net_up", "M", dec=1)
-    label(136, "PING")
-    val(64, 136, "ping", " ms", warn_at=60, crit_at=120, colour=good)
-    val(184, 136, "disk_pct", "% DISK")
+    def bar(x, row, slot, warn_at=0, crit_at=0):
+        h = 14
+        ws.append(Widget(T_BAR, x, y0 + pitch * row + max(0, (line - h) // 2), w=316 - x, h=h, fg=good, bg=track,
+                         alt=warn, alt2=bad, slot=SLOTS[slot], warn=warn_at, crit=crit_at))
+    label(0, "CPU")
+    val(76, 0, "cpu_temp", "C", warn_at=65, crit_at=80, colour=good)
+    val(156, 0, "cpu_load", "%")
+    bar(236, 0, "cpu_load", 70, 90)
+    label(1, "GPU")
+    val(76, 1, "gpu_temp", "C", warn_at=65, crit_at=80, colour=good)
+    val(156, 1, "gpu_load", "%")
+    bar(236, 1, "gpu_load", 70, 90)
+    label(2, "RAM")
+    val(76, 2, "ram_pct", "%")
+    bar(156, 2, "ram_pct", 75, 90)
+    label(3, "FAN")
+    val(76, 3, "cpu_fan")
+    val(156, 3, "gpu_fan")
+    label(4, "SSD")
+    val(76, 4, "disk_pct", "%")
+    bar(156, 4, "disk_pct", 85, 95)
     return ws
 
 
@@ -887,7 +886,7 @@ def theme_from_options(o: dict) -> Theme:
                 w.anim, w.aperiod = int(o["text_anim"]), int(o["text_anim_t"])
                 w.alt = w.alt or accent
     if o.get("page_system"):
-        ws += system_page(o, bg)
+        ws += system_page(o, bg, tf, small_h if tfont else 24)
     if back_kind:                                # text shows the background through instead of a box of its own
         for w in ws[1:] if ws and ws[0].type == T_BACKDROP else ws:
             if w.type in (T_TEXT, T_CONN, T_BATTERY, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_VALUE, T_STRING, T_WEEK):

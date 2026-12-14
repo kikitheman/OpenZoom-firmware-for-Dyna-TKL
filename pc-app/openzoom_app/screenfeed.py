@@ -52,6 +52,69 @@ def parse_nvidia_smi(text: str):
     return {"util": util, "mem_used": used, "mem_total": total, "clock": clock, "power": power}
 
 
+class WindowsGpuLoad:
+    """GPU usage of any graphics card (AMD, Intel, NVIDIA) from the Windows "GPU Engine" performance counters, the
+    same source Task Manager uses. In-process (pdh.dll), no helper program. Windows 10 1709 or later.
+    load() -> percent of the busiest engine type of the busiest adapter, or None if not available."""
+    PATH = r"\GPU Engine(*)\Utilization Percentage"
+
+    def __init__(self):
+        self.q = self.c = None
+        self.ok = False
+        try:
+            import ctypes
+            from ctypes import wintypes
+            self.ct, self.wt = ctypes, wintypes
+            self.pdh = ctypes.WinDLL("pdh")
+            self.q = ctypes.c_void_p()
+            self.c = ctypes.c_void_p()
+            if self.pdh.PdhOpenQueryW(None, 0, ctypes.byref(self.q)) != 0:
+                return
+            if self.pdh.PdhAddEnglishCounterW(self.q, self.PATH, 0, ctypes.byref(self.c)) != 0:
+                return
+            self.pdh.PdhCollectQueryData(self.q)
+            self.ok = True
+        except (OSError, AttributeError):
+            self.ok = False
+
+    def load(self):
+        if not self.ok:
+            return None
+        ct = self.ct
+
+        class Val(ct.Structure):
+            _fields_ = [("status", ct.c_ulong), ("value", ct.c_double)]
+
+        class Item(ct.Structure):
+            _fields_ = [("name", ct.c_wchar_p), ("val", Val)]
+        if self.pdh.PdhCollectQueryData(self.q) != 0:
+            return None
+        size, count = ct.c_ulong(0), ct.c_ulong(0)
+        self.pdh.PdhGetFormattedCounterArrayW(self.c, 0x200, ct.byref(size), ct.byref(count), None)   # PDH_FMT_DOUBLE
+        if not size.value:
+            return None
+        buf = ct.create_string_buffer(size.value)
+        if self.pdh.PdhGetFormattedCounterArrayW(self.c, 0x200, ct.byref(size), ct.byref(count), buf) != 0:
+            return None
+        items = ct.cast(buf, ct.POINTER(Item))
+        return busiest_engine([(items[i].name, items[i].val.value) for i in range(count.value) if items[i].val.status in (0, 0x00000000)])
+
+
+def busiest_engine(samples):
+    """[(counter instance name, percent)] -> the load of the busiest engine type of the busiest adapter, 0 to 100.
+    Instances look like pid_123_luid_0x0_0x13e38_phys_0_eng_0_engtype_3D; the per-process values of one engine
+    type on one adapter add up (that is how Task Manager shows it)."""
+    totals = {}
+    for name, v in samples:
+        low = name.lower()
+        if "_luid_" not in low or "_engtype_" not in low:
+            continue
+        luid = low.split("_luid_")[1].split("_phys")[0]
+        eng = low.rsplit("_engtype_", 1)[1]
+        totals[(luid, eng)] = totals.get((luid, eng), 0.0) + v
+    return min(100.0, max(totals.values())) if totals else None
+
+
 def _run(args, timeout=2.0):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
@@ -74,11 +137,15 @@ def tcp_ping_ms(host: str, port: int = 443, timeout: float = 0.8):
 class Collector:
     """Reads what the PC can provide. Every argument can be replaced in tests."""
 
-    def __init__(self, monitor=None, ps=None, smi=None, ping=None, host="1.1.1.1", clock=time.monotonic, disk_path=None):
+    def __init__(self, monitor=None, ps=None, smi=None, ping=None, host="1.1.1.1", clock=time.monotonic, disk_path=None,
+                 gpu_counter=None):
+        import os
+        self.gpu_counter = gpu_counter if gpu_counter is not None else (WindowsGpuLoad if os.name == "nt" else None)
         self.monitor, self.ps, self.smi, self.ping, self.clock = monitor, ps, smi, ping, clock
         self.host = host
         self.disk_path = disk_path
         self._net = self._disk = None
+        self._gpu_counter = None
         self._gpu = (-1e9, None)
         self._ping = (-1e9, None)
 
@@ -157,6 +224,11 @@ class Collector:
             v[S["power"]] = g["power"]
         if now - self._ping[0] >= PING_EVERY_S:
             self._ping = (now, (self.ping or tcp_ping_ms)(self.host))
+        if v[S["gpu_load"]] is None:          # no nvidia-smi: the Windows counters cover AMD, Intel and NVIDIA
+            if self._gpu_counter is None:
+                self._gpu_counter = self.gpu_counter() if self.gpu_counter else False
+            if self._gpu_counter:
+                v[S["gpu_load"]] = self._gpu_counter.load()
         v[S["ping"]] = self._ping[1]
         return {k: (None if x is None else int(round(x))) for k, x in v.items()}
 
