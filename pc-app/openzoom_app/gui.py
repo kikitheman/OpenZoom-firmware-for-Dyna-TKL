@@ -36,6 +36,8 @@ CHIP = {  # status chip colours (background); white text on all
     "Idle": "#5b6470", "Ready": "#2563eb", "Connecting": "#b45309",
     "Uploading": "#7c3aed", "Done": "#15803d", "Error": "#b91c1c",
 }
+# OpenZoom screen firmware only: Auto loses detail step by step until the animation fits the screen's 4.8 MB.
+COMPRESSION = ("Auto (fit the screen)", "Lossless only")
 PREVIEW_SCALE = 2  # 640x344 preview of the 320x172 upload
 
 
@@ -135,6 +137,12 @@ class App(_Base):
         cb = ttk.Combobox(mrow, textvariable=self.mode, values=MODES, state="readonly", width=18)
         cb.pack(side="right")
         cb.bind("<<ComboboxSelected>>", lambda e: self._rebuild())
+        crow = ttk.Frame(c1)
+        crow.pack(fill="x", pady=(8, 0))
+        ttk.Label(crow, text="Compression").pack(side="left")
+        self.compression = tk.StringVar(value=COMPRESSION[0])
+        ttk.Combobox(crow, textvariable=self.compression, values=COMPRESSION, state="readonly",
+                     width=18).pack(side="right")
 
         c2 = ttk.Frame(right, style="Card.TFrame", padding=pad)
         c2.pack(fill="x", pady=(0, pad))
@@ -475,10 +483,10 @@ class App(_Base):
         self.up_btn.config(state="disabled")
         self.cancel_btn.config(state="normal")
         self.set_status("Connecting", "Starting...")
-        threading.Thread(target=self._run, args=(self.mode.get(), self.speed.get(), self.slot.get()),
-                         daemon=True).start()
+        threading.Thread(target=self._run, args=(self.mode.get(), self.speed.get(), self.slot.get(),
+                                                 self.compression.get() == COMPRESSION[0]), daemon=True).start()
 
-    def _usb_openzoom_upload(self, mode):
+    def _usb_openzoom_upload(self, mode, auto_fit=True):
         """Upload over USB if the screen runs the OpenZoom screen firmware. Returns False if it does not."""
         from . import hid as hidt, via
         path = hidt.find_raw_path()
@@ -495,20 +503,24 @@ class App(_Base):
                 return False
             self.log("OpenZoom screen firmware found (USB)")
             self.after(0, lambda: self.set_status("Uploading", "Compressing frames"))
-            img = oza.build(self.src.all_frames_for(mode), self.src.all_delays_ms())
+            frames, delays = self.src.all_frames_for(mode), self.src.all_delays_ms()
+            if auto_fit:
+                img, how = oza.build_fit(frames, delays, log=self.log)
+            else:
+                img, how = oza.build(frames, delays), "lossless"
             raw = len(self.src.keep) * P.WIDTH * P.HEIGHT * 2
             self.log(f"Writing: {len(self.src.keep)} frame(s), {len(img) // 1024} KB compressed "
-                     f"(raw {raw // 1024} KB)")
+                     f"(raw {raw // 1024} KB), {how}")
             oza.upload(link, img, lambda f: self.after(0, lambda: self.bar.configure(value=f)),
                        self.usb_cancel, self.log)
             return True
         finally:
             t.close()
 
-    def _run(self, mode, speed, slot):
+    def _run(self, mode, speed, slot, auto_fit=True):
         try:
             try:
-                done_usb = self._usb_openzoom_upload(mode)
+                done_usb = self._usb_openzoom_upload(mode, auto_fit)
             except oza.Cancelled as e:
                 raise Cancelled(str(e))
             except oza.OzaError as e:

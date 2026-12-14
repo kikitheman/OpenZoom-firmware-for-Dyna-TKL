@@ -11,6 +11,21 @@ also builds the firmware's own decoder (`oza_decode.h`) for the PC and checks ev
 firmware's own upload commands (`oza_upload.h`) against a simulated flash with write protection (data arrives exactly,
 a bad checksum leaves no animation, nothing outside the area changes). **Tested on the owner's screen module (2026-12-14):** a 90-frame test clip (147 KB) uploaded in 36 s and plays smoothly.
 
+## When a clip does not fit
+
+The PC app's default compression, "Auto (fit the screen)", tries lossless first. If the result is larger than the
+area, it gives up detail step by step and stops at the first step that fits:
+
+| Step | What is lost |
+|---|---|
+| 256 colours, tolerance 12 | a pixel keeps what the screen shows unless a colour channel changes by more than 12 of 255 |
+| 128 colours, tolerance 24 | fewer colours, larger tolerance |
+| 64 colours, tolerance 40 | |
+| then every 2nd, 3rd, ... frame | the kept frames stay on longer, so the clip keeps its length and speed |
+
+The tolerance compares against what the screen shows, not against the previous source frame, so the error never
+grows above it. "Lossless only" (command line `--lossless`) refuses a clip that does not fit instead.
+
 ## Storage
 
 | Item | Value | Note |

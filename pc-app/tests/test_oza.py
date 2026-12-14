@@ -223,3 +223,48 @@ def test_firmware_upload_code_in_c(tmp_path):
     r = subprocess.run([exe, str(tmp_path / "a.oza"), "%08x" % zlib.crc32(img[4:])], env=env,
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
+
+
+def noisy_frames(n=10, amp=6, seed=1):
+    """Own test clip like a video: the gradient frames with a little random noise in every pixel."""
+    import random
+    from PIL import Image
+    rnd = random.Random(seed)
+    out = []
+    for f in synthetic_frames(n):
+        noise = Image.frombytes("RGB", f.size, bytes(rnd.randrange(amp) for _ in range(WIDTH * HEIGHT * 3)))
+        from PIL import ImageChops
+        out.append(ImageChops.add(f, noise))
+    return out
+
+
+def test_tolerance_error_never_grows():
+    frames = noisy_frames(6)
+    tol = 12
+    pal, shown = oza.index_frames(frames, tolerance=tol)
+    _, exact = oza.index_frames(frames)
+    rgb = [((c >> 11) << 3, ((c >> 5) & 63) << 2, (c & 31) << 3) for c in pal]
+    for s, e in zip(shown[1:], exact[1:]):
+        worst = max(max(abs(a - b) for a, b in zip(rgb[x], rgb[y])) for x, y in zip(s, e) if x != y) \
+            if s != e else 0
+        assert worst <= tol + 8          # + RGB565 rounding of both colours
+
+
+def test_every_nth_keeps_total_time():
+    f, d = oza.every_nth(list("abcdefg"), [10, 20, 30, 40, 50, 60, 70], 3)
+    assert f == ["a", "d", "g"] and d == [60, 150, 70] and sum(d) == 280
+
+
+def test_build_fit_loses_detail_only_when_needed():
+    frames = noisy_frames(8)
+    delays = [40] * 8
+    lossless = oza.build(frames, delays)
+    img, how = oza.build_fit(frames, delays, limit=len(lossless) + 100, log=lambda m: None)
+    assert how == "lossless" and img == lossless
+    img, how = oza.build_fit(frames, delays, limit=len(lossless) * 2 // 3, log=lambda m: None)
+    assert len(img) <= len(lossless) * 2 // 3 and how != "lossless"
+    info = oza.parse(img)
+    assert sum(d for _, d in info["table"]) == sum(delays)   # same length, even with frames dropped
+    list(oza.play(img, loops=1))                              # decodes
+    with pytest.raises(oza.TooLarge):
+        oza.build(frames, delays, limit=1000)

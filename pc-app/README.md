@@ -36,9 +36,11 @@ Drag-and-drop of an image onto the window uses tkinterdnd2 (optional).
 If the screen runs the OpenZoom screen firmware (it answers the info query with "OZSCR"), Upload to keyboard goes over
 USB through the keyboard instead of Bluetooth. It takes every frame left after the 60 FPS cap and plays them at the
 source speed. The frames are compressed automatically (`oza.py`, format in `docs/screen-animation-format.md`). The only
-limit is the screen's 4.8 MB area, and the app says so if a clip does not fit. Command line:
-`python -m openzoom_app.oza FILE [--mode fill|fit|stretch] [--dry-run] [--save OUT.oza]`, and `--delete` removes the
-stored animation.
+limit is the screen's 4.8 MB area. Compression "Auto (fit the screen)" (default) then gives up detail step by step
+until the clip fits (colour tolerance, fewer colours, then fewer frames shown longer); "Lossless only" refuses instead.
+The log says which step was used. Uploads run at about 4 KB/s, so a full 4.8 MB takes about 20 minutes. Command line:
+`python -m openzoom_app.oza FILE [--mode fill|fit|stretch] [--lossless] [--dry-run] [--save OUT.oza]`, and `--delete`
+removes the stored animation.
 
 ## GIF slot
 Only slot 2 is used. A Slot 1 experiment (swapping table ids 3/4 in the blob) wiped slot 2, see

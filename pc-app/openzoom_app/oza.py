@@ -44,6 +44,13 @@ class OzaError(Exception):
     pass
 
 
+class TooLarge(OzaError):
+    def __init__(self, size: int, limit: int):
+        super().__init__(f"The animation needs {size // 1024} KB after compression; the screen keeps "
+                         f"{limit // 1024} KB. Use fewer frames or a shorter clip.")
+        self.size, self.limit = size, limit
+
+
 # ---------------------------------------------------------------- colours
 
 def rgb565(r: int, g: int, b: int) -> int:
@@ -61,17 +68,37 @@ def _palette_image(frames, colours: int = 256):
     return strip.quantize(colors=colours, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 
 
-def index_frames(frames, dither: bool = False):
-    """PIL RGB frames (WIDTH x HEIGHT) -> (palette as RGB565 list, list of index bytes per frame)."""
+def _changed_mask(a, b, tolerance: int):
+    """Mask (mode L, 255 = take a) of pixels whose largest channel difference to b is above tolerance."""
+    from PIL import ImageChops
+    r, g, bl = ImageChops.difference(a, b).split()
+    worst = ImageChops.lighter(ImageChops.lighter(r, g), bl)
+    return worst.point(lambda v: 255 if v > tolerance else 0)
+
+
+def index_frames(frames, dither: bool = False, colours: int = 256, tolerance: int = 0):
+    """PIL RGB frames (WIDTH x HEIGHT) -> (palette as RGB565 list, list of index bytes per frame).
+    tolerance > 0: a pixel keeps what the screen already shows unless some channel changes by more than
+    tolerance (0-255). The comparison is against the screen, not the previous source frame, so the error
+    never grows above tolerance."""
     from PIL import Image
     if not frames:
         raise OzaError("No frames.")
     for f in frames:
         if f.size != (WIDTH, HEIGHT):
             raise OzaError(f"Frames must be {WIDTH} x {HEIGHT}.")
-    pal_img = _palette_image(frames)
+    pal_img = _palette_image(frames, colours)
     dmode = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
-    indexed = [f.convert("RGB").quantize(palette=pal_img, dither=dmode).tobytes() for f in frames]
+    quant = [f.convert("RGB").quantize(palette=pal_img, dither=dmode) for f in frames]
+    if tolerance <= 0:
+        indexed = [q.tobytes() for q in quant]
+    else:
+        shown = quant[0].convert("RGB")
+        indexed = [quant[0].tobytes()]
+        for q in quant[1:]:
+            rgb = q.convert("RGB")
+            shown = Image.composite(rgb, shown, _changed_mask(rgb, shown, tolerance))
+            indexed.append(shown.quantize(palette=pal_img, dither=Image.Dither.NONE).tobytes())
     raw = pal_img.getpalette()[:768]
     used = max(max(ix) for ix in indexed) + 1
     pal = [rgb565(raw[3 * i], raw[3 * i + 1], raw[3 * i + 2]) for i in range(used)]
@@ -125,6 +152,8 @@ def encode_frame(cur: bytes, prev: bytes = None) -> bytes:
     i = 0
     while i < n:
         j = i
+        while j + 64 <= n and cur[j:j + 64] == prev[j:j + 64]:
+            j += 64                     # whole unchanged blocks at C speed
         while j < n and cur[j] == prev[j]:
             j += 1
         if j == n:
@@ -183,13 +212,14 @@ def decode_frame(code: bytes, screen: bytearray) -> int:
 
 # ---------------------------------------------------------------- image
 
-def build(frames, delays_ms, dither: bool = False) -> bytes:
-    """PIL RGB frames + per-frame delays (ms) -> OZA1 image (with its magic)."""
+def build(frames, delays_ms, dither: bool = False, colours: int = 256, tolerance: int = 0,
+          limit: int = MAX_IMAGE) -> bytes:
+    """PIL RGB frames + per-frame delays (ms) -> OZA1 image (with its magic). Raises OzaError if larger than limit."""
     if len(frames) != len(delays_ms):
         raise OzaError("One delay per frame.")
     if len(frames) > 0xFFFF:
         raise OzaError("Too many frames.")
-    pal, idx = index_frames(frames, dither)
+    pal, idx = index_frames(frames, dither, colours, tolerance)
     n = len(idx)
     key = encode_frame(idx[0])
     codes = [encode_frame(idx[j], idx[j - 1]) for j in range(1, n)]
@@ -205,9 +235,8 @@ def build(frames, delays_ms, dither: bool = False) -> bytes:
         offsets.append(pos)
         pos += len(c)
     total = pos
-    if total > MAX_IMAGE:
-        raise OzaError(f"The animation needs {total // 1024} KB after compression; the screen keeps "
-                       f"{MAX_IMAGE // 1024} KB. Use fewer frames or a shorter clip.")
+    if total > limit:
+        raise TooLarge(total, limit)
     body += struct.pack("<%dH" % len(pal), *pal)
     body += b"\x00" * (table_off - pal_off - 2 * len(pal))
     for off, d in zip(offsets, delays_ms):
@@ -222,6 +251,56 @@ def build(frames, delays_ms, dither: bool = False) -> bytes:
     img = header + bytes(body)
     assert len(img) == total
     return img
+
+
+def every_nth(frames, delays_ms, step: int):
+    """Keep every step-th frame; each kept frame stays on for the frames it replaces (same total length)."""
+    keep = list(range(0, len(frames), step))
+    ends = keep[1:] + [len(frames)]
+    return [frames[a] for a in keep], [sum(delays_ms[a:b]) for a, b in zip(keep, ends)]
+
+
+# Gentlest first: (colours, tolerance). Frame skipping comes after the last of these.
+FIT_LEVELS = ((256, 0), (256, 12), (128, 24), (64, 40))
+
+
+def build_fit(frames, delays_ms, limit: int = MAX_IMAGE, log=print):
+    """Like build, but if the animation does not fit, lose detail step by step until it does:
+    colour tolerance, fewer colours, then fewer frames (played for as long as before).
+    Returns (image, description of what was given up)."""
+    size = None
+    for colours, tol in FIT_LEVELS:
+        try:
+            img = build(frames, delays_ms, colours=colours, tolerance=tol, limit=limit)
+        except TooLarge as e:
+            size = e.size
+            log(f"{len(frames)} frames, {colours} colours, tolerance {tol}: {size // 1024} KB, too large")
+            continue
+        return img, _describe(colours, tol, 1)
+    colours, tol = FIT_LEVELS[-1]
+    step = max(2, -(-size * 21 // (limit * 20)))     # a first guess from the last size, 5 % margin
+    while True:
+        f2, d2 = every_nth(frames, delays_ms, step)
+        try:
+            return build(f2, d2, colours=colours, tolerance=tol, limit=limit), _describe(colours, tol, step)
+        except TooLarge as e:
+            log(f"every {step}th frame ({len(f2)} frames): {e.size // 1024} KB, too large")
+            if len(f2) == 1:
+                raise
+            step += 1
+
+
+def _describe(colours: int, tol: int, step: int) -> str:
+    if (colours, tol, step) == (256, 0, 1):
+        return "lossless"
+    parts = []
+    if colours < 256:
+        parts.append(f"{colours} colours")
+    if tol:
+        parts.append(f"small colour changes up to {tol} left out")
+    if step > 1:
+        parts.append(f"every {step}th frame kept (each shown longer, same length)")
+    return ", ".join(parts)
 
 
 def parse(img: bytes):
@@ -381,7 +460,7 @@ def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = N
 # ---------------------------------------------------------------- command line
 
 def main(argv=None):
-    """python -m openzoom_app.oza FILE [--mode fill|fit|stretch] [--save OUT.oza] [--dry-run]
+    """python -m openzoom_app.oza FILE [--mode fill|fit|stretch] [--lossless] [--save OUT.oza] [--dry-run]
        python -m openzoom_app.oza --delete        (removes the stored animation)"""
     import argparse
     from .imaging import Source, MODES
@@ -392,6 +471,8 @@ def main(argv=None):
     ap.add_argument("--mode", choices=("fill", "fit", "stretch"), default="fill")
     ap.add_argument("--save", help="also write the compressed image to this file")
     ap.add_argument("--dry-run", action="store_true", help="compress only, do not upload")
+    ap.add_argument("--lossless", action="store_true",
+                    help="fail if the animation does not fit, instead of losing detail until it does")
     ap.add_argument("--delete", action="store_true", help="delete the stored animation")
     a = ap.parse_args(argv)
     img = None
@@ -399,10 +480,15 @@ def main(argv=None):
         src = Source(a.file)
         mode = {"fill": MODES[0], "fit": MODES[1], "stretch": MODES[2]}[a.mode]
         t0 = time.monotonic()
-        img = build(src.all_frames_for(mode), src.all_delays_ms())
+        frames, delays = src.all_frames_for(mode), src.all_delays_ms()
+        if a.lossless:
+            img, how = build(frames, delays), "lossless"
+        else:
+            img, how = build_fit(frames, delays)
         raw = len(src.keep) * WIDTH * HEIGHT * 2
-        print("%d frame(s), %d KB compressed (raw %d KB, %.1fx) in %.1f s; the screen keeps %d KB" % (
-            len(src.keep), len(img) // 1024, raw // 1024, raw / len(img), time.monotonic() - t0, MAX_IMAGE // 1024))
+        print("%d frame(s), %d KB compressed (raw %d KB, %.1fx, %s) in %.1f s; the screen keeps %d KB" % (
+            len(src.keep), len(img) // 1024, raw // 1024, raw / len(img), how, time.monotonic() - t0,
+            MAX_IMAGE // 1024))
         if a.save:
             open(a.save, "wb").write(img)
     if a.dry_run or (img is None and not a.delete):
