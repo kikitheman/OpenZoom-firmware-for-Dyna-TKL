@@ -28,7 +28,7 @@ An open firmware on the screen module could draw its own screens, relay data fro
 | The module runs **one application** that does everything: the serial link to the keyboard, the Bluetooth vendor service, the LCD driver and the user interface. There is no second processor | V (Ghidra) |
 | Memory map of this chip differs from the FR801xH docs: flash window and SRAM at different base addresses, so FR801xH addresses must not be reused | V (Ghidra) |
 | LCD: SPI with DMA, 320 x 172, RGB565, the full initialisation sequence is known; the controller is probably a Jadard JD9853 | V (sequence), I (controller) |
-| Pins from the analysis: LCD CS PA5, RST PA2, TE PA3, backlight enable probably PA4; the serial link to the keyboard is UART0 at 115200 baud | V / I |
+| Pins from the analysis: LCD CS PA5, RST PA2, TE PA3, backlight on/off PA4 (confirmed 2026-12-14); the serial link to the keyboard is UART0 at 115200 baud | V / I |
 | The Bluetooth OTA service is the **unmodified SDK sample with no authentication**: it can read any flash and any memory, write memory, erase and write flash, and reboot. Reading and a memory write worked on the real module | V (hardware) |
 | The module never sends the keyboard anything but acknowledgements to what it was sent (and poll answers); it has no message that carries data from the PC's Bluetooth link to the keyboard | V (Ghidra), I (complete) |
 | The brightness register guessed earlier is not the visible backlight: no way to dim the screen was found | V (hardware) |
@@ -82,6 +82,25 @@ What this means:
 
 - **Recovery without soldering is likely possible through the keyboard itself.** The keyboard processor's UART5 (PB6/PB4) is wired to the module's PA0/PA1, and the ROM listens there after every module reset. If the keyboard can reset or power-cycle the module (one of the control pins PA4, PA11, PC15 may switch its power; unknown) and answer `FR8000OK` within 30 ms, it can erase and write the module's flash. And a broken image leaves the ROM in the boot loader for good, which is the easy case.
 - **First step, passive:** the keyboard firmware now keeps the first 24 raw bytes it hears from the module after start-up or after a pin-set change, with the time of the first byte (`python tools/winhid.py screen boot`). If `freqchip` shows up, the keyboard sees the boot window. This sends nothing new to the module. Not yet run on hardware.
+
+### Second decompilation pass (2026-12-14, offline)
+
+An Opus 5.5 pass over the full dump and the boot ROM named most of the stock firmware's functions (about 890 of 1167, up from 414; each name tagged verified or guess, from SDK library matches, ROM calls and register use). The detail stays private; the conclusions:
+
+| Fact | Tag |
+|---|---|
+| Start-up follows the SDK pattern: power unit, clocks, serial link at 115200, Bluetooth address from the chip's efuse, Bluetooth stack, the vendor service and the Freqchip OTA service, real-time clock, a hardware watchdog, then the screen and the main loop | V |
+| The main loop feeds the watchdog every pass, handles the serial frames from the keyboard (only the power command is handled straight in the interrupt), updates the page, and handles Bluetooth commands and uploads | V |
+| After about 10 idle seconds the module sleeps and wakes on activity on its serial receive line from the keyboard | V |
+| Display: 320 x 172 RGB565 over quad SPI, rows offset by 34, full-frame DMA updates from two frame buffers. The controller is not identified (ST7789-class is a guess) | V / I |
+| **Backlight: on/off only (PA4), no brightness control.** The register earlier taken for brightness is the radio's transmit power, which explains why it never dimmed the screen | V (on/off), I (transmit power) |
+| The tearing-effect line (PA3) is wired but the firmware does not wait on it | V |
+| Pictures in the resource area are run-length sprites with optional per-pixel transparency; the user's still image and GIF frames are stored as raw RGB565 frames | V (format read from code), not yet checked by decoding a real picture |
+| Pages: boot animation, status (clock, connection, battery, caps lock), WPM animation, dial (built-in animation, still image or GIF), settings and info | V |
+| The serial command set from the keyboard is fully listed in the private notes (reset, baud rate, poll, power, status, time, weather, UI events, key presses for WPM, colours, temperatures); one command opens a flash-write session limited to the resource area | V |
+| Two extra input pins (PA6, PA7) post UI events; whether anything is connected is unknown | V (code), U (board) |
+
+Still open: the exact display controller, which checksum the ROM compares at the end of a delta update, and about 270 unnamed functions (mostly Bluetooth stack internals and small drawing helpers).
 
 ## Assessment
 
