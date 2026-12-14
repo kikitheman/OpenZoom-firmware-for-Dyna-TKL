@@ -13,7 +13,8 @@ static uint8_t *flash;
 static int      protected_ = 1, outside, ops;
 static uint32_t ms_now;
 static uint8_t  page, page_change, oza_ok;
-static uint8_t  last_cmd, last_status;
+static uint8_t  last_cmd, last_status, link_now;
+static int      link_switches;
 static uint32_t last_value;
 
 static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
@@ -22,7 +23,7 @@ static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
     last_value  = value;
 }
 static void check_area(uint32_t off, uint32_t n) {
-    if (off < 0xB40000u || off + n > 0xFF0000u) {
+    if (off < 0xB40000u || off + n > 0xFB0000u) {
         outside++;
     }
 }
@@ -50,6 +51,8 @@ static void fl_write(uint32_t off, uint32_t n, const uint8_t *buf) {
 #define FL_BEGIN() ((void)0)
 #define FL_DONE() ((void)0)
 #define FL_ERASE(offset, size) fl_erase((offset), (size))
+#define FL_ERASE_BLOCK(offset) (((offset)&0xFFFFu) ? (void)(outside++) : fl_erase((offset), 0x10000u))
+#define LINK_SPEED(index) (link_switches++, link_now = (index))
 #define FL_WRITE(offset, n, buf) fl_write((offset), (n), (buf))
 #define FL_STATUS(value) (protected_ = ((value)&0x7C) != 0)
 #define FL_PTR(offset) ((const uint8_t *)flash + (offset))
@@ -135,6 +138,7 @@ int main(int argc, char **argv) {
     flash        = malloc(0x1000000);
     memset(flash, 0xFF, 0x1000000);
     memset(flash, 0x5A, 0xB40000); // everything below the area must stay as it is
+    memset(flash + 0xFB0000u, 0x3C, 0x50000); // and everything after it (themes, stock dial record)
     if (run(img, total, crc, 1) || run(img, total, crc, 0)) {
         return 1;
     }
@@ -143,6 +147,25 @@ int main(int argc, char **argv) {
             printf("changed outside the area at %x\n", i);
             return 1;
         }
+    }
+    for (uint32_t i = 0xFB0000u; i < 0x1000000u; i++) {
+        if (flash[i] != 0x3C) {
+            printf("changed after the area at %x\n", i);
+            return 1;
+        }
+    }
+    uint8_t sp[3] = {0, 2, 0}; // speed without the keyboard's mark: refused, no switch
+    if (command(0x64, sp, 3) != UP_BAD_REQUEST || link_switches) {
+        return 1;
+    }
+    sp[2] = 0xA5; // with the mark: switched once
+    if (command(0x64, sp, 3) != UP_OK || link_now != 2 || link_switches != 1) {
+        return 1;
+    }
+    ms_now += 3001;
+    link_task(); // 3 s without upload commands: back to 115200
+    if (link_now != 0 || link_switches != 2) {
+        return 1;
     }
     uint8_t p[2] = {0, 2}; // delete
     if (command(0x63, p, 2) != UP_OK || flash[0xB40000u] != 0xFF || !protected_) {

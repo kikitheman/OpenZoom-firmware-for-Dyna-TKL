@@ -29,13 +29,13 @@ from .weather import crc16, screen_frame
 
 MAGIC = b"OZA1"
 HEADER_SIZE = 64
-AREA = 0x4B0000            # bytes the screen keeps for the animation (0xB40000..0xFF0000)
+AREA = 0x470000            # bytes the screen keeps for the animation (0xB40000..0xFB0000; themes follow)
 MAX_IMAGE = AREA - 8
 CHUNK = 448                # data bytes per write command (a multiple of 8)
 MIN_SKIP = 8               # shorter unchanged stretches are sent again: a skip costs a new display window
 PIXELS = WIDTH * HEIGHT
 
-CMD_BEGIN, CMD_WRITE, CMD_END, CMD_CONTROL, CMD_INFO = 0x60, 0x61, 0x62, 0x63, 0xFB
+CMD_BEGIN, CMD_WRITE, CMD_END, CMD_CONTROL, CMD_SPEED, CMD_INFO = 0x60, 0x61, 0x62, 0x63, 0x64, 0xFB
 STATUS_TEXT = {0: "ok", 1: "bad request", 2: "wrong offset", 3: "flash write failed", 4: "checksum mismatch",
                5: "no upload in progress"}
 
@@ -353,31 +353,15 @@ class Cancelled(Exception):
 
 
 class UsbLink:
-    """Sends A5 frames to the screen through the keyboard and waits for the screen's answer, which the keyboard
-    passes back in 0x1C reports for 1 s after the last accepted fragment."""
+    """Sends A5 frames to the screen through the keyboard and waits for the screen's answers, which the keyboard
+    passes back in 0x1C reports after host traffic. Reports go out back to back; their ACKs are collected after."""
 
     def __init__(self, transport):
         self.t = transport
         self.rx = bytearray()
+        self.replies = []
 
-    def _ack(self, report: bytes, replies: list):
-        for _ in range(8):
-            if not self.t.write(report):
-                raise OzaError("Write to the keyboard failed (was it unplugged?).")
-            for _ in range(20):
-                r = self.t.read(0.5)
-                if r is None:
-                    break
-                if self._take(r, replies):
-                    continue
-                if len(r) >= 6 and r[0] == 0x1C and r[5] == 0:
-                    if (r[1] & 0x3F) == 1:
-                        return
-                    break                # refused (keyboard busy): send again
-            time.sleep(0.02)
-        raise OzaError("The keyboard did not take the data.")
-
-    def _take(self, r: bytes, replies: list) -> bool:
+    def _take(self, r: bytes) -> bool:
         """A screen frame passed back by the keyboard: collect it. Returns False for anything else."""
         if len(r) < 8 or r[0] != 0x1C or r[5] == 0 or r[5] > 24:
             return False
@@ -388,27 +372,75 @@ class UsbLink:
             self.rx += r[8:8 + r[5]]
         if not r[1] & 0x80:
             if len(self.rx) >= 5 and self.rx[0] == 0xA5:
-                replies.append(bytes(self.rx))
+                self.replies.append(bytes(self.rx))
             self.rx = bytearray()
         return True
 
-    def request(self, cmd: int, payload: bytes, timeout: float = 1.2):
-        """-> the screen's answer payload for cmd, or None."""
-        replies = []
-        for rep in fragments(screen_frame(cmd, payload)):
-            self._ack(rep, replies)
+    def _acks(self, count: int):
+        """Read count ACKs (collecting screen frames meanwhile). -> list of True/False in order."""
+        out = []
+        while len(out) < count:
+            r = self.t.read(0.5)
+            if r is None:
+                raise OzaError("The keyboard did not answer.")
+            if not r:
+                raise OzaError("Read from the keyboard failed (was it unplugged?).")
+            if self._take(r):
+                continue
+            if len(r) >= 6 and r[0] == 0x1C and r[5] == 0:
+                out.append((r[1] & 0x3F) == 1)
+        return out
+
+    def _write_all(self, reports):
+        for rep in reports:
+            if not self.t.write(rep):
+                raise OzaError("Write to the keyboard failed (was it unplugged?).")
+        return self._acks(len(reports))
+
+    def preload(self, frame: bytes):
+        """Send every fragment but the last: the keyboard keeps them until the last one arrives."""
+        reps = fragments(frame)
+        for _ in range(3):
+            if all(self._write_all(reps[:-1])):
+                return
+        raise OzaError("The keyboard did not take the data.")
+
+    def finish(self, frame: bytes):
+        """Send the last fragment; the keyboard then passes the whole frame to the screen. It refuses while its
+        queue to the screen is still full: try again shortly."""
+        last = fragments(frame)[-1]
+        for _ in range(50):
+            if self._write_all([last])[0]:
+                return
+            time.sleep(0.005)
+        raise OzaError("The keyboard did not take the data.")
+
+    def send(self, frame: bytes):
+        if len(fragments(frame)) > 1:
+            self.preload(frame)
+        self.finish(frame)
+
+    def wait(self, cmd: int, timeout: float = 1.2, accept=None):
+        """-> payload of the next answer to cmd (that accept(payload) likes), or None after timeout."""
         deadline = time.monotonic() + timeout
         while True:
-            for f in replies:
-                if f[1] == cmd and len(f) >= 5 + (f[2] << 8 | f[3]):
-                    return f[4:4 + (f[2] << 8 | f[3])]
-            replies.clear()
+            while self.replies:
+                f = self.replies.pop(0)
+                n = f[2] << 8 | f[3]
+                if f[1] == cmd and len(f) >= 5 + n and (accept is None or accept(f[4:4 + n])):
+                    return f[4:4 + n]
             left = deadline - time.monotonic()
             if left <= 0:
                 return None
             r = self.t.read(min(left, 0.3))
             if r:
-                self._take(r, replies)
+                self._take(r)
+
+    def request(self, cmd: int, payload: bytes, timeout: float = 1.2):
+        """-> the screen's answer payload for cmd, or None."""
+        self.replies.clear()
+        self.send(screen_frame(cmd, payload))
+        return self.wait(cmd, timeout)
 
 
 def is_openzoom_screen(link: UsbLink) -> bool:
@@ -416,45 +448,110 @@ def is_openzoom_screen(link: UsbLink) -> bool:
     return bool(a) and len(a) >= 7 and a[2:7] == b"OZSCR"
 
 
+def _status(a):
+    return (a[1], struct.unpack_from("<I", a, 2)[0]) if a and len(a) >= 6 and a[0] == 0xFE else None
+
+
 def _command(link: UsbLink, cmd: int, payload: bytes, timeout: float = 1.2, tries: int = 4):
     for _ in range(tries):
-        a = link.request(cmd, b"\x00" + payload, timeout)
-        if a and len(a) >= 6 and a[0] == 0xFE:
-            return a[1], struct.unpack_from("<I", a, 2)[0]
+        st = _status(link.request(cmd, b"\x00" + payload, timeout))
+        if st:
+            return st
     raise OzaError("The screen did not answer (command %02x)." % cmd)
 
 
-def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print):
-    """Upload an OZA1 image to the OpenZoom screen firmware. progress(fraction) is called after every chunk."""
+# Link speeds for command 0x64 (index: baud). The keyboard marks the frame (third payload byte A5) when it can
+# follow; the screen switches only then, after its answer. Both go back to 115200 after 3 s without upload commands.
+SPEEDS = {0: 115200, 1: 460800, 2: 921600}
+
+
+def set_speed(link: UsbLink, index: int, log=print) -> bool:
+    a = _status(link.request(CMD_SPEED, bytes((0, index, 0)), timeout=0.8))
+    if a and a[0] == 0:
+        time.sleep(0.01)
+        ok = _status(link.request(CMD_CONTROL, b"\x00\x00", timeout=0.8))   # check the line at the new speed
+        if ok and ok[0] == 0:
+            log(f"Link to the screen: {SPEEDS[index]} baud")
+            return True
+        log(f"Link at {SPEEDS[index]} baud does not work; waiting for both ends to go back to 115200")
+        time.sleep(3.5)
+    return False
+
+
+def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print, fast: bool = True):
+    """Upload an OZA1 image to the OpenZoom screen firmware. progress(fraction) is called after every chunk.
+    While the screen writes one chunk, the next one is already passed to the keyboard (all but its last fragment)."""
     total = len(img)
     if total > MAX_IMAGE:
         raise OzaError("The image is too large for the screen.")
     data = b"\xff\xff\xff\xff" + img[4:]          # the screen writes the magic last
     crc = zlib.crc32(img[4:])
-    status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total), timeout=2.0)
+    status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total), timeout=3.0)
     if status:
         raise OzaError("The screen refused the upload: " + STATUS_TEXT.get(status, str(status)))
+    speed = 0
+    if fast:
+        for index in (2, 1):
+            if set_speed(link, index, log):
+                speed = index
+                break
     log(f"Sending {total // 1024} KB to the screen")
-    off = 0
     t0 = time.monotonic()
-    while off < total:
+
+    def frame_at(o):
+        return screen_frame(CMD_WRITE, b"\x00" + struct.pack("<I", o) + data[o:o + CHUNK])
+
+    def size_at(o):
+        return min(CHUNK, total - o)
+
+    expected, cur, misses = 0, None, 0
+    while True:
         if cancel is not None and cancel.is_set():
             _command(link, CMD_CONTROL, b"\x01")
             raise Cancelled("Upload cancelled")
-        part = data[off:off + CHUNK]
-        status, value = _command(link, CMD_WRITE, struct.pack("<I", off) + part)
+        if cur is None:
+            if expected >= total:
+                break
+            link.replies.clear()
+            link.send(frame_at(expected))
+            cur = expected
+            continue
+        nxt = cur + size_at(cur)
+        pre = frame_at(nxt) if nxt < total else None
+        if pre is not None:
+            link.preload(pre)                        # overlaps the screen's work on chunk cur
+        a = _status(link.wait(CMD_WRITE, 3.0, accept=lambda p, c=cur: _status(p) is not None and (
+            _status(p)[0] != 0 or _status(p)[1] == c + size_at(c))))
+        if a is None:
+            misses += 1
+            if misses > 6:
+                raise OzaError("The screen stopped answering at %d of %d bytes." % (cur, total))
+            if speed and misses >= 2:
+                log("No answer at the fast link speed: going back to 115200")
+                time.sleep(3.5)                      # both ends fall back by themselves
+                speed = 0
+            link.send(frame_at(cur))                 # the same chunk again: answered without writing twice
+            continue
+        misses = 0
+        status, value = a
         if status == 2 and value % 8 == 0 and value <= total:
-            off = value                          # resynchronise on the screen's position
+            expected, cur = value, None              # resynchronise on the screen's position
             continue
         if status:
-            raise OzaError("Write at %d failed: %s" % (off, STATUS_TEXT.get(status, str(status))))
-        off = value
+            raise OzaError("Write at %d failed: %s" % (cur, STATUS_TEXT.get(status, str(status))))
         if progress:
-            progress(off / total)
-    status, _ = _command(link, CMD_END, struct.pack("<II", total, crc), timeout=2.0)
+            progress(value / total)
+        if pre is not None:
+            link.finish(pre)
+            cur = nxt
+        else:
+            expected, cur = value, None
+    status, _ = _command(link, CMD_END, struct.pack("<II", total, crc), timeout=3.0)
+    if speed:
+        set_speed(link, 0, lambda m: None)
     if status:
         raise OzaError("The screen did not accept the animation: " + STATUS_TEXT.get(status, str(status)))
-    log("Upload finished in %.0f s" % (time.monotonic() - t0))
+    log("Upload finished in %.0f s (%.1f KB/s)" % (time.monotonic() - t0, total / 1024 / max(0.1, time.monotonic() - t0)))
 
 
 # ---------------------------------------------------------------- command line

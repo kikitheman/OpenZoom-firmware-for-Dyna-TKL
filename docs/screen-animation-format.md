@@ -3,7 +3,7 @@
 The OpenZoom screen firmware (`firmware/screen/app/`) plays animations in its own compressed format, OZA1.
 The PC app converts any picture or GIF into it and uploads it over USB through the keyboard
 (`pc-app/openzoom_app/oza.py`). The stock screen firmware stores raw frames (110,080 bytes each) and at most 9 of
-them. OZA1 has no frame limit except the storage area of 4,915,192 bytes. Typical clips get 5 to 60 times smaller
+them. OZA1 has no frame limit except the storage area of 4,653,048 bytes (from screen firmware v5; v4 had 4,915,192). Typical clips get 5 to 60 times smaller
 than raw frames.
 
 Status: format, encoder, reference decoder and upload are tested on the PC (`pc-app/tests/test_oza.py`). The test
@@ -30,8 +30,8 @@ grows above it. "Lossless only" (command line `--lossless`) refuses a clip that 
 
 | Item | Value | Note |
 |---|---|---|
-| Flash area | 0xB40000 to 0xFF0000 (4.8 MB) | VERIFIED blank on the owner's module; it starts right after the largest animation the stock app writes (9 frames from 0xA4C000) and ends before the stock dial record at 0xFFA000 |
-| Written by | the screen firmware itself, with the boot ROM's `flash_erase` (0x4881) and `flash_write` (0x4D1D) | addresses from the FR800x SDK's ROM symbol list; the firmware refuses any address outside the area |
+| Flash area | 0xB40000 to 0xFB0000 (4.44 MB; v4: to 0xFF0000) | VERIFIED blank on the owner's module before use; it starts right after the largest animation the stock app writes (9 frames from 0xA4C000). 0xFB0000 to 0xFF0000 is kept for themes and fonts; the stock dial record at 0xFFA000 is never touched |
+| Written by | the screen firmware itself, with the boot ROM's `flash_erase` (0x4881, 4 KB) and `flash_write` (0x4D1D); from v5 whole 64 KB blocks are erased with the ROM's own command routine (`qspi_stig_cmd` 0x1A279: write enable 0x06, address, block erase 0xD8 from the ROM command table, `flash_wait_wip_clear` 0x4CF9) | addresses from the FR800x SDK's ROM symbol list; the firmware refuses any address outside the area |
 | Protection | lifted with the volatile status write (status 0x0200) for the upload, put back afterwards (0x027C) | volatile: a power loss restores it |
 
 ## Image layout
@@ -90,6 +90,7 @@ Send the commands below only after that answer. The stock screen ignores them (i
 | 0x61 write | `00` offset(4) data(1 to 448) | in order, offsets multiples of 8; erases each 4 KB sector before its first write, writes, reads back; the same chunk twice is answered OK without writing |
 | 0x62 end | `00` total(4) crc32(4) | compares the CRC-32 of the received bytes 4 to the end, then writes the magic, puts the protection back and shows the animation |
 | 0x63 control | `00` n | n = 0 query (value = area size), 1 cancel the upload, 2 delete the stored animation |
+| 0x64 link speed (v5) | `00` n `A5` | n = 0 115200, 1 460800, 2 921600 baud. The keyboard writes the A5 (an older keyboard does not, and the screen then refuses with status 1). The screen answers at the old speed, then switches; the keyboard switches when the answer has arrived and its queue is empty. Both go back to 115200 after 3 s without upload commands |
 
 Every command is answered with `A5 cmd 00 06 FE status value(4)`:
 

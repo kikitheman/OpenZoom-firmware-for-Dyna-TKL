@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // OpenZoom screen firmware for the Zoom TKL Dyna screen module (FR8008HP, Cortex-M3, JD9853 display).
-// Early development version (v4): a status page driven by the keyboard's frames and a picture page that plays
+// Early development version (v5): a status page driven by the keyboard's frames and a picture page that plays
 // compressed animations uploaded over USB through the keyboard (OZA1 format, docs/screen-animation-format.md).
 // No Bluetooth, no settings yet; the stock firmware is restored with `winhid.py screen romrestore` from a backup.
 //
@@ -247,12 +247,17 @@ static void lcd_window(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
     lcd_cmd(0x2B, wy, 4);
 }
 
+static void uart_rx_poll(void);
+
 static void lcd_fill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t colour) {
     lcd_window(x, y, w, h);
     lcd_begin(0x2C);
     for (uint32_t i = (uint32_t)w * h; i; i--) {
         ssi_put(colour >> 8);
         ssi_put(colour & 0xFF);
+        if ((i & 63u) == 0) {
+            uart_rx_poll(); // large fills take tens of ms: keep the keyboard's bytes flowing
+        }
     }
     lcd_end();
 }
@@ -272,8 +277,6 @@ static void lcd_power(int on) {
 }
 
 // ---------------------------------------------------------------- text
-
-static void uart_rx_poll(void);
 
 static const uint8_t *glyph(char c) {
     if (c >= 'a' && c <= 'z') {
@@ -377,10 +380,66 @@ typedef void (*rom_cache_on_fn)(uint32_t invalidate);
 
 #define XIP 0x10000000UL
 
+// 64 KB block erase, the same sequence as the ROM's flash_erase uses for 4 KB sectors (write enable, address,
+// command, wait), with the ROM command table's block-erase entry (opcode 0xD8, three address bytes). Entry points
+// and the controller variable from the FR800x SDK (qspi_stig_cmd 0x1A279, flash_wait_wip_clear 0x4CF9,
+// qspi_ctrl 0x11000208; command address register at +0x94). Called between FL_BEGIN and FL_DONE.
+typedef int (*rom_stig_fn)(uint32_t cmd, uint32_t type, uint32_t len, uint8_t *buf);
+typedef void (*rom_wait_fn)(void);
+#define ROM_QSPI_STIG ((rom_stig_fn)0x0001A279UL)
+#define ROM_FLASH_WAIT ((rom_wait_fn)0x00004CF9UL)
+#define ROM_QSPI_CTRL 0x11000208UL
+#define STIG_EXECUTE 3u
+#define STIG_WRITE_ENABLE 0x06000000UL
+#define STIG_BLOCK_ERASE 0xD80A0000UL
+
+static void flash_erase_block(uint32_t offset) {
+    ROM_QSPI_STIG(STIG_WRITE_ENABLE, STIG_EXECUTE, 0, 0);
+    REG(REG(ROM_QSPI_CTRL) + 0x94u) = offset;
+    ROM_QSPI_STIG(STIG_BLOCK_ERASE, STIG_EXECUTE, 0, 0);
+    ROM_FLASH_WAIT();
+}
+
+// Keyboard link speed. UART0 is a DesignWare UART on a fixed 48 MHz clock with a fractional divider (DLF, 1/16
+// steps, +0xC0), as the stock firmware's UART set-up uses it. 115200 keeps the divider the boot ROM set.
+static uint32_t uart_slow_div, uart_slow_frac;
+
+static void uart_divider(uint32_t div, uint32_t frac) {
+    for (uint32_t i = 0; i < 100000u && (REG(UART0_BASE + 0x7C) & 1u); i++) { // USR busy: wait for the line
+    }
+    REG(UART0_BASE + 0x0C) |= 0x80u; // DLAB
+    REG(UART0_BASE + 0x00) = div & 0xFFu;
+    REG(UART0_BASE + 0x04) = (div >> 8) & 0xFFu;
+    REG(UART0_BASE + 0xC0) = (REG(UART0_BASE + 0xC0) & ~0xFu) | (frac & 0xFu);
+    REG(UART0_BASE + 0x0C) &= ~0x80u;
+}
+
+static void uart_keep_slow_divider(void) {
+    REG(UART0_BASE + 0x0C) |= 0x80u;
+    uart_slow_div  = (REG(UART0_BASE + 0x00) & 0xFFu) | (REG(UART0_BASE + 0x04) & 0xFFu) << 8;
+    uart_slow_frac = REG(UART0_BASE + 0xC0) & 0xFu;
+    REG(UART0_BASE + 0x0C) &= ~0x80u;
+    REG(UART0_BASE + 0x08) = 0x01u; // FIFOs on (no reset): bytes wait while the display is being drawn
+}
+
+static void uart_speed(uint8_t index) {
+    while (!(REG(UART0_BASE + 0x14) & 0x40u)) { // the answer has left
+    }
+    if (index == 2) {
+        uart_divider(3, 4); // 48 MHz / 16 / 3.25 = 923077 baud (0.16 % above 921600)
+    } else if (index == 1) {
+        uart_divider(6, 8); // 48 MHz / 16 / 6.5 = 461538 baud
+    } else {
+        uart_divider(uart_slow_div, uart_slow_frac);
+    }
+}
+
 #define FL_BEGIN() (ROM_CACHE_OFF(), REG(ROM_FLASH_HOOK) = 0)
 #define FL_DONE() ROM_CACHE_ON(1)
 #define FL_ERASE(offset, size) ROM_FLASH_ERASE((offset), (size))
 #define FL_WRITE(offset, n, buf) ROM_FLASH_WRITE((offset), (n), (buf))
+#define FL_ERASE_BLOCK(offset) flash_erase_block(offset)
+#define LINK_SPEED(index) uart_speed(index)
 #define FL_STATUS(value) ROM_FLASH_STATUS_VOLATILE((value), 1)
 #define FL_PTR(offset) ((const uint8_t *)(XIP + (offset)))
 
@@ -412,7 +471,7 @@ static void send_info(void) { // answer to 0xFB: same length as the stock answer
 #include "oza_upload.h"
 
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
-    if (cmd >= 0x60 && cmd <= 0x63) {
+    if (cmd >= 0x60 && cmd <= 0x64) {
         if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
             uint8_t *b = (uint8_t *)up_buf;
             for (uint16_t i = 0; i < n; i++) {
@@ -734,7 +793,7 @@ static void draw_upload(int first) {
         lcd_fill(300, 100, 2, 24, GREY);
         up_bar = 0;
     }
-    uint16_t w = up.total ? (uint16_t)(276u * up.next / up.total) : 0; // next <= 0x4B0000: no overflow
+    uint16_t w = up.total ? (uint16_t)(276u * up.next / up.total) : 0; // next <= 0x470000: no overflow
     if (w > up_bar) {
         lcd_fill((uint16_t)(22 + up_bar), 104, (uint16_t)(w - up_bar), 16, GREEN);
         up_bar = w;
@@ -759,7 +818,8 @@ static void draw_time(void) {
 // ---------------------------------------------------------------- main
 
 static void app(void) {
-    uart_puts("v4A");
+    uart_puts("v5A");
+    uart_keep_slow_divider();
     clock_setup();
     uart_putc('B');
     gpio_setup();
@@ -778,6 +838,7 @@ static void app(void) {
             upload_command();
             continue;
         }
+        link_task();
         if (up.active && ms_now - up.at > 15000u) {
             upload_stop(0); // the PC went quiet: give up, keep the flash protected
         }

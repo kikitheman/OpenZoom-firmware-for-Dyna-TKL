@@ -54,3 +54,5 @@ void zd_screen_status_user(uint8_t status[ZD_SCREEN_STATUS_LEN]);
 
 // Implemented in zd_screen_hid.c: a complete, checksum-valid frame from the screen.
 void zd_screen_hid_reply(const uint8_t *frame, uint16_t len);
+// A host frame about to go to the screen: upload commands keep the fast link open; 0x64 is marked (fast link).
+void zd_screen_link_host_frame(uint8_t *frame, uint16_t len);

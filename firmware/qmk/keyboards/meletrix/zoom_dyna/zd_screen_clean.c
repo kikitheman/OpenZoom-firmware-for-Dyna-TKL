@@ -149,7 +149,11 @@ static void mute_error_irqs(void) {
     u->CTRL1 &= (uint16_t)~USART_CTRL1_PERRIEN;
 }
 
+static uint8_t link_speed, link_want = 0xFF, link_pending = 0xFF;
 static void uart_open(void) {
+    link_speed   = 0;
+    link_want    = 0xFF;
+    link_pending = 0xFF;
     palSetLineMode(LINE_PB6, PAL_MODE_MUX(8) | PAL_AT32_OMODE_PUSHPULL | PAL_AT32_PULL_PULLUP);
     palSetLineMode(LINE_PB4, PAL_MODE_MUX(10) | PAL_AT32_PULL_PULLUP);
 
@@ -161,6 +165,69 @@ static void uart_open(void) {
     sdStart(&SCR_DRIVER, &cfg);
     mute_error_irqs();
     __set_PRIMASK(primask);
+}
+
+// ------------------------------------------------------------------ fast link during screen uploads
+
+// The OpenZoom screen firmware can switch the link to 460800 or 921600 baud for an animation upload (command
+// 0x64, docs/screen-animation-format.md). The keyboard marks the host's 0x64 frame (third payload byte 0xA5) to
+// say it can follow; the screen answers at the old speed and switches; the keyboard switches when that answer has
+// arrived and its own queue is empty. Both ends go back to 115200 after 3 s without upload commands (0x60-0x64).
+static const uint32_t link_baud[3] = {SCR_BAUD, 460800, 921600};
+static uint32_t       link_at;
+
+static void uart_reopen(uint32_t baud) {
+    static SerialConfig cfg;
+    cfg.speed        = baud;
+    cfg.ctrl1        = 0;
+    cfg.ctrl2        = 0;
+    cfg.ctrl3        = 0;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    sdStop(&SCR_DRIVER);
+    sdStart(&SCR_DRIVER, &cfg);
+    mute_error_irqs();
+    __set_PRIMASK(primask);
+}
+
+void zd_screen_link_host_frame(uint8_t *frame, uint16_t len) {
+    if (len < 5 || frame[0] != 0xA5 || frame[1] < 0x60 || frame[1] > 0x64) {
+        return;
+    }
+    link_at = timer_read32();
+    uint16_t plen = ((uint16_t)frame[2] << 8) | frame[3];
+    if (frame[1] == 0x64 && plen >= 3 && plen + 5u <= len && frame[5] <= 2) {
+        frame[6]        = 0xA5;
+        frame[4 + plen] = zd_screen_checksum(&frame[1], plen + 3);
+        link_want       = frame[5];
+    }
+}
+
+static void link_screen_frame(const uint8_t *frame, uint16_t len) {
+    if (link_want != 0xFF && len >= 7 && frame[1] == 0x64 && frame[4] == 0xFE) {
+        if (frame[5] == 0) {
+            link_pending = link_want; // the screen switches now
+        }
+        link_want = 0xFF;
+    }
+}
+
+static void link_task(void) {
+    if (link_pending == 0xFF && link_speed && timer_elapsed32(link_at) > 3000) {
+        link_pending = 0;
+    }
+    if (link_pending == 0xFF) {
+        return;
+    }
+    osalSysLock();
+    bool empty = oqIsEmptyI(&SCR_DRIVER.oqueue);
+    osalSysUnlock();
+    if (!empty || !(SCR_DRIVER.usart->STS & USART_STS_TDC)) {
+        return; // our own bytes still on the way: switch when they are out
+    }
+    uart_reopen(link_baud[link_pending]);
+    link_speed   = link_pending;
+    link_pending = 0xFF;
 }
 
 // ------------------------------------------------------------------ frame transmit
@@ -252,6 +319,7 @@ static void frame_done(void) {
     if (scr.poll_open && payload >= 2) {
         scr.poll_open = false; // the screen is talking, polling is over
     }
+    link_screen_frame(rx.buf, total);
     zd_screen_hid_reply(rx.buf, total);
 }
 
@@ -515,6 +583,7 @@ void zd_screen_task(void) {
     }
     mute_error_irqs(); // cheap; guards against anything re-arming them
     rx_pump();
+    link_task();
     zd_screen_rom_task();
     if (zd_screen_rom_busy()) {
         return; // the boot-loader test owns the line

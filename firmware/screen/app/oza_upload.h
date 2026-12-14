@@ -2,14 +2,17 @@
 // Animation upload (OpenZoom commands 0x60 to 0x63, docs/screen-animation-format.md), shared by the screen
 // firmware and the PC test (test/upload_host.c). Before including, define:
 //   FL_BEGIN() / FL_DONE()    around every flash operation (the firmware: cache off, ROM hook cleared / cache on)
-//   FL_ERASE(offset, size)    erase 4 KB sectors; FL_WRITE(offset, n, buf) write; FL_STATUS(value) volatile status
+//   FL_ERASE(offset, size)    erase 4 KB sectors; FL_ERASE_BLOCK(offset) erase the 64 KB block at offset
+//   FL_WRITE(offset, n, buf)  write; FL_STATUS(value) volatile status write
+//   LINK_SPEED(index)         after the answer has left: switch the keyboard link to SPEEDS[index] baud
 //   FL_PTR(offset)            const uint8_t * to read flash at offset
 // and provide send_reply(cmd, status, value), uint32_t ms_now and uint8_t page, page_change, oza_ok.
 #include <stdint.h>
 
 #define SECTOR 0x1000UL
 #define OZA_ADDR 0xB40000UL  // after the largest animation the stock app stores (9 frames from 0xA4C000)
-#define OZA_AREA 0x4B0000UL  // up to 0xFF0000; the stock dial record at 0xFFA000 stays untouched
+#define OZA_AREA 0x470000UL  // up to 0xFB0000; themes and fonts follow (0xFB0000 to 0xFF0000)
+#define BLOCK 0x10000UL
 
 // The flash keeps all blocks protected (status register 1 = 0x7C). A volatile status write lifts the protection
 // until the next power-up or the matching write back (status 2 = 0x02 keeps quad mode), the same values the
@@ -47,8 +50,13 @@ static int flash_store(uint32_t offset, const uint8_t *buf, uint32_t n, uint32_t
     int ok = 1;
     FL_BEGIN();
     while (erased_to && *erased_to < offset + n) {
-        FL_ERASE(*erased_to, SECTOR);
-        *erased_to += SECTOR;
+        if ((*erased_to & (BLOCK - 1u)) == 0 && *erased_to + BLOCK <= OZA_ADDR + OZA_AREA) {
+            FL_ERASE_BLOCK(*erased_to); // about 5 times faster per byte than 4 KB sectors
+            *erased_to += BLOCK;
+        } else {
+            FL_ERASE(*erased_to, SECTOR);
+            *erased_to += SECTOR;
+        }
     }
     if (n) {
         FL_WRITE(offset, n, buf);
@@ -88,6 +96,19 @@ static uint32_t crc32_add(uint32_t crc, const uint8_t *p, uint32_t n) { // CRC-3
     return crc;
 }
 
+
+// Keyboard link speed (command 0x64): 0 = 115200, 1 = 460800, 2 = 921600 baud. The keyboard marks the frame
+// (third payload byte A5) when it can follow; without the mark the screen stays where it is. Back to 115200 after
+// 3 s without an upload command (link_task), on both ends.
+static uint8_t  link_speed;
+static uint32_t link_at;
+
+static void link_task(void) {
+    if (link_speed && ms_now - link_at > 3000u) {
+        link_speed = 0;
+        LINK_SPEED(0);
+    }
+}
 
 static void upload_stop(uint8_t back_to_page) {
     flash_protect(1);
@@ -195,7 +216,18 @@ static void upload_command(void) { // main loop only: never while the display is
     uint8_t        cmd   = up_cmd;
     uint32_t       value = 0;
     uint8_t        status;
-    up_cmd = 0;
+    up_cmd  = 0;
+    link_at = ms_now;
+    if (cmd == 0x64 && up_len >= 3) {
+        uint8_t want = p[1];
+        status       = (want <= 2 && p[2] == 0xA5) ? UP_OK : UP_BAD_REQUEST;
+        send_reply(cmd, status, 0);
+        if (status == UP_OK && want != link_speed) {
+            link_speed = want;
+            LINK_SPEED(want);
+        }
+        return;
+    }
     if (cmd == 0x60 && up_len >= 5) {
         status = upload_begin(p, &value);
     } else if (cmd == 0x61 && up_len >= 6) {

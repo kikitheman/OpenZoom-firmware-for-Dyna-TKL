@@ -92,7 +92,9 @@ class FakeKeyboardScreen:
     """Keyboard (fragment reassembly, ACKs, passing answers back) plus a model of the screen firmware's upload
     commands, with the same rules as firmware/screen/app/screen.c."""
 
-    def __init__(self, drop_answer_at=None):
+    def __init__(self, drop_answer_at=None, keyboard_knows_speed=True):
+        self.keyboard_knows_speed = keyboard_knows_speed
+        self.speed = 0
         self.out, self.frame, self.flash = [], bytearray(), bytearray(b"\xff" * oza.AREA)
         self.up = None
         self.drop_answer_at = drop_answer_at
@@ -105,7 +107,11 @@ class FakeKeyboardScreen:
             self.frame = bytearray()
         self.frame += r[8:8 + r[5]]
         if not r[1] & 0x80:
-            self.screen(bytes(self.frame))
+            f = bytearray(self.frame)
+            if f[1] == 0x64 and self.keyboard_knows_speed:   # new keyboard firmware marks the frame
+                f[6] = 0xA5
+                f[-1] = (~sum(f[1:-1])) & 0xFF
+            self.screen(bytes(f))
         return True
 
     def read(self, timeout):
@@ -129,6 +135,13 @@ class FakeKeyboardScreen:
         cmd, n = f[1], f[2] << 8 | f[3]
         p = f[4:4 + n]
         assert (~sum(f[1:4 + n])) & 0xFF == f[4 + n]
+        if cmd == 0x64:
+            if p[2] != 0xA5:
+                return self.reply(cmd, 1, 0)
+            self.speed = p[1]
+            return self.reply(cmd, 0, 0)
+        if cmd == 0x63:
+            return self.reply(cmd, 0, oza.AREA)
         if cmd == 0xFB:
             return self.answer(0xFB, b"\xfe\x07OZSCR\x00\x00\x04")
         if cmd == 0x60:
@@ -166,6 +179,24 @@ def test_upload_end_to_end():
     oza.upload(link, img, progress=seen.append, log=lambda m: None)
     assert bytes(dev.flash[:len(img)]) == img
     assert seen[-1] == 1.0
+
+
+def test_upload_with_an_older_keyboard_stays_slow():
+    img = oza.build(synthetic_frames(3), [80] * 3)
+    dev = FakeKeyboardScreen(keyboard_knows_speed=False)
+    oza.upload(oza.UsbLink(dev), img, log=lambda m: None)
+    assert bytes(dev.flash[:len(img)]) == img and dev.speed == 0
+
+
+def test_upload_switches_speed_and_back():
+    img = oza.build(synthetic_frames(3), [80] * 3)
+    dev = FakeKeyboardScreen()
+    seen = []
+    orig = dev.screen
+    dev.screen = lambda f: (seen.append((f[1], dev.speed)), orig(f))[1]
+    oza.upload(oza.UsbLink(dev), img, log=lambda m: None)
+    assert bytes(dev.flash[:len(img)]) == img
+    assert any(c == 0x61 and sp == 2 for c, sp in seen) and dev.speed == 0
 
 
 def test_upload_survives_a_lost_answer():

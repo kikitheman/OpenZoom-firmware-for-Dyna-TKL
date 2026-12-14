@@ -19,7 +19,7 @@
 #define HID_LEN 32
 #define HID_DATA 8
 #define HID_CHUNK (HID_LEN - HID_DATA)
-#define REPLY_WINDOW_MS 1000
+#define REPLY_WINDOW_MS 3000 // the screen may erase a 64 KB block (up to about 2 s) before it answers
 
 // zoom-sync only accepts 0x1C replies, but stock answers uploads (0xFC) with a
 // 0xBA report. When 1, send the stock report and then a 0x1C copy as well.
@@ -76,6 +76,7 @@ static bool host_fragment(const uint8_t *data) {
             tx[payload_len + 4] = zd_screen_checksum(&tx[1], payload_len + 3);
             total               = payload_len + 5;
         }
+        zd_screen_link_host_frame(tx, total);
         if (!zd_screen_send_raw(tx, total)) {
             return false;
         }
