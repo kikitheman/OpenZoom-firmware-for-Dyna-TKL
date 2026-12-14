@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // OpenZoom screen firmware for the Zoom TKL Dyna screen module (FR8008HP, Cortex-M3, JD9853 display).
-// Early development version (v2): a status page driven by the keyboard's frames. No Bluetooth, no pictures,
+// Early development version (v3): a status page driven by the keyboard's frames. No Bluetooth, no pictures,
 // no settings yet; the stock firmware is restored with `winhid.py screen romrestore` from a backup.
 //
 // What it does:
@@ -13,7 +13,8 @@
 //       0x32 power:  00 n, n = 1 on, 2 off, 4 deep off (display and backlight off)
 //   - keeps the time running between time frames with the Cortex-M3 SysTick (1 ms),
 //   - draws connection, battery, time, layer and OS with its own 5 x 7 font (font_gen.py).
-// It does not answer the keyboard yet (the keyboard does not need answers to keep sending).
+//   - acknowledges each frame it handles the way the stock module does (seen on the link): A5, the command,
+//     length 00 02, payload FE 00, checksum. The keyboard's poll (0x31) is answered the same way.
 //
 // Hardware facts used: docs/investigation-screen-firmware.md (boot ROM image format, GPIO, pin mux, SSI,
 // display command framing), all from our own analysis of the stock module. Code is our own.
@@ -330,7 +331,22 @@ static struct {
 
 static uint8_t dirty_status, dirty_time, power_on = 1, power_change;
 
+static void send_ack(uint8_t cmd) {
+    const uint8_t f[6] = {0xA5, cmd, 0x00, 0x02, 0xFE, 0x00};
+    uint8_t       sum = 0;
+    for (int i = 1; i < 6; i++) {
+        sum += f[i];
+    }
+    for (int i = 0; i < 6; i++) {
+        uart_putc((char)f[i]);
+    }
+    uart_putc((char)(uint8_t)~sum);
+}
+
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
+    if (cmd == 0x31 || cmd == 0x32 || cmd == 0x35 || cmd == 0x38 || cmd == 0x39) {
+        send_ack(cmd);
+    }
     if (cmd == 0x35 && n >= 18) {
         st.charge = p[13];
         st.battery = p[14];
@@ -442,7 +458,7 @@ static void draw_time(void) {
 // ---------------------------------------------------------------- main
 
 static void app(void) {
-    uart_puts("v2A");
+    uart_puts("v3A");
     clock_setup();
     uart_putc('B');
     gpio_setup();
