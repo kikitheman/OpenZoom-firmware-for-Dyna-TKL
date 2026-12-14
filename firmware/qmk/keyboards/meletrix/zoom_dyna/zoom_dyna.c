@@ -130,6 +130,8 @@ void zd_screen_status_user(uint8_t status[ZD_SCREEN_STATUS_LEN]) {
     if (zd_is_mac()) status[15] = 2; // 2 = Mac icon (INFERRED from the screen firmware, not seen on hardware)
     status[13]      = zw_is_charging() ? 2 : (zw_usb_power() ? 1 : 0);
     status[14]      = percent == ZW_BATTERY_UNKNOWN ? 0 : percent;
+    status[18]      = host_keyboard_led_state().raw; // host lock LEDs (bit 1 = Caps Lock) for the OpenZoom screen
+                                                     // firmware; the stock screen firmware does not read byte 18
     zd_trace.run[0].batt_percent = percent;
     if (zw_output_is_wireless()) {
         uint8_t channel = zw_radio_channel();

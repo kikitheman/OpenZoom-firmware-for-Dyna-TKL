@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // OpenZoom screen firmware for the Zoom TKL Dyna screen module (FR8008HP, Cortex-M3, JD9853 display).
-// Early development version (v3): a status page driven by the keyboard's frames. No Bluetooth, no pictures,
+// Early development version (v4): a status page driven by the keyboard's frames. No Bluetooth, no pictures,
 // no settings yet; the stock firmware is restored with `winhid.py screen romrestore` from a backup.
 //
 // What it does:
@@ -11,6 +11,11 @@
 //                    [16] connection (1..3 Bluetooth channel, 4 = 2.4 GHz, 5 = USB), [17] layer + 1
 //       0x38 time:   00 01 year(2, big endian) month day hour minute second weekday (sent once a minute)
 //       0x32 power:  00 n, n = 1 on, 2 off, 4 deep off (display and backlight off)
+//       0x39 navigation: 00 n, n = 1 or 2 switch between the status page and the picture page
+//       status byte [18] (OpenZoom keyboards only): host lock LEDs, bit 1 = Caps Lock
+//   - picture page: plays the animation (or shows the still picture) stored in the module's flash by the
+//     stock app: still frame at 0xA00000, animation from 0xA4C000 (header: data offset at +0x168, frame
+//     count at +0x193; frames of 320 x 172 RGB565, little endian, back to back),
 //   - keeps the time running between time frames with the Cortex-M3 SysTick (1 ms),
 //   - draws connection, battery, time, layer and OS with its own 5 x 7 font (font_gen.py).
 //   - acknowledges each frame it handles the way the stock module does (seen on the link): A5, the command,
@@ -50,6 +55,8 @@
 #define GREEN 0x07E0
 #define YELLOW 0xFFE0
 #define CYAN 0x07FF
+#define RED 0xF800
+#define DARK 0x2104
 
 // ---------------------------------------------------------------- image header (boot ROM format)
 
@@ -73,7 +80,11 @@ static void entry(uint32_t stage);
 __attribute__((section(".header"), used)) static const struct image_header header = {
     .entry        = entry,
     .stack_top    = 0x11005C00UL,
-    .boot_wait_ms = 30, // keep the boot-loader window: the keyboard can always restore the module
+    // The ROM applies these before calling the entry (bit 25: fast dual-lane reads, bit 10: cache), with QSPI
+    // divider 1; the same options the stock image asks for. Pictures are read from flash, so this speeds them up.
+    .flash_options = (1UL << 25) | (1UL << 10),
+    .qspi_divider  = 1,
+    .boot_wait_ms  = 30, // keep the boot-loader window: the keyboard can always restore the module
     .valid_mark   = 0x51525251UL,
 };
 
@@ -320,7 +331,7 @@ static char *put_num(char *p, uint32_t v, int width) { // decimal, zero-padded t
 // ---------------------------------------------------------------- keyboard frames
 
 static struct {
-    uint8_t charge, battery, os, conn, layer;
+    uint8_t charge, battery, os, conn, layer, leds;
     uint8_t have_status;
 } st;
 
@@ -329,7 +340,7 @@ static struct {
     uint32_t ms_at_sync; // ms_now when sod was set
 } clk = {-1, 0};
 
-static uint8_t dirty_status, dirty_time, power_on = 1, power_change;
+static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change;
 
 static void send_ack(uint8_t cmd) {
     const uint8_t f[6] = {0xA5, cmd, 0x00, 0x02, 0xFE, 0x00};
@@ -353,12 +364,16 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         st.os = p[15];
         st.conn = p[16];
         st.layer = p[17];
+        st.leds = n > 18 ? p[18] : 0;
         st.have_status = 1;
         dirty_status = 1;
     } else if (cmd == 0x38 && n >= 10 && p[6] < 24 && p[7] < 60 && p[8] < 60) {
         clk.sod = p[6] * 3600 + p[7] * 60 + p[8];
         clk.ms_at_sync = ms_now;
         dirty_time = 1;
+    } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2)) {
+        page ^= 1;
+        page_change = 1;
     } else if (cmd == 0x32 && n >= 2) {
         uint8_t on = p[1] == 1;
         if (on != power_on) {
@@ -408,6 +423,23 @@ static void uart_rx_poll(void) {
 
 // ---------------------------------------------------------------- status page
 
+static void draw_battery(uint16_t x, uint16_t y) { // 44 x 24 outline with a level bar and a tip
+    uint16_t level = st.battery > 100 ? 100 : st.battery;
+    uint16_t col   = st.charge == 2 ? GREEN : level <= 15 ? RED : WHITE;
+    lcd_fill(x, y, 40, 3, col);
+    lcd_fill(x, y + 21, 40, 3, col);
+    lcd_fill(x, y, 3, 24, col);
+    lcd_fill(x + 37, y, 3, 24, col);
+    lcd_fill(x + 40, y + 7, 4, 10, col);
+    uint16_t w = (uint16_t)(31u * level / 100u);
+    if (w) {
+        lcd_fill(x + 5, y + 5, w, 14, col);
+    }
+    if (w < 31) {
+        lcd_fill(x + 5 + w, y + 5, 31 - w, 14, BLACK);
+    }
+}
+
 static void draw_status(void) {
     char        s[16];
     const char *conn = st.conn == 5 ? "USB " : st.conn == 4 ? "2.4G" : st.conn == 1 ? "BT1 " : st.conn == 2 ? "BT2 " : st.conn == 3 ? "BT3 " : "--  ";
@@ -421,12 +453,12 @@ static void draw_status(void) {
         *p++ = '-';
         *p++ = '-';
     }
-    *p++ = st.charge == 2 ? '+' : ' ';
-    while (p < s + 5) {
+    while (p < s + 4) {
         *p++ = ' ';
     }
     *p = 0;
-    draw_text(W - 8 - 5 * 24, 8, s, 4, st.charge == 2 ? GREEN : WHITE, BLACK);
+    draw_text(W - 8 - 48 - 4 * 18, 12, s, 3, st.charge == 2 ? GREEN : WHITE, BLACK);
+    draw_battery(W - 8 - 44, 12);
 
     p = s;
     const char *l = "LAYER ";
@@ -437,7 +469,85 @@ static void draw_status(void) {
     *p++ = ' ';
     *p = 0;
     draw_text(8, H - 8 - 24, s, 3, GREY, BLACK);
+    if (st.leds & 0x02) {
+        draw_text(136, H - 8 - 24, "CAPS", 3, BLACK, YELLOW);
+    } else {
+        lcd_fill(136, H - 8 - 24, 4 * 18, 24, BLACK);
+    }
     draw_text(W - 8 - 3 * 18, H - 8 - 24, st.os == 2 ? "MAC" : "WIN", 3, GREY, BLACK);
+}
+
+// ---------------------------------------------------------------- picture page
+
+#define XIP 0x10000000UL
+#define STILL_ADDR 0xA00000UL
+#define ANIM_ADDR 0xA4C000UL
+#define ANIM_AREA 0x5A4000UL
+#define FRAME_BYTES (W * H * 2u)
+
+static const uint8_t *anim_frame(uint32_t n, uint32_t *count) { // NULL if there is no animation
+    const uint8_t *h      = (const uint8_t *)(XIP + ANIM_ADDR);
+    uint32_t       offset = h[0x168] | (uint32_t)h[0x169] << 8 | (uint32_t)h[0x16A] << 16 | (uint32_t)h[0x16B] << 24;
+    uint32_t       frames = h[0x193];
+    if (frames == 0 || frames == 0xFF || offset < 0x19C || offset + frames * FRAME_BYTES > ANIM_AREA) {
+        return 0;
+    }
+    *count = frames;
+    return h + offset + (n % frames) * FRAME_BYTES;
+}
+
+static int still_present(void) {
+    const uint32_t *w = (const uint32_t *)(XIP + STILL_ADDR);
+    for (int i = 0; i < 64; i++) {
+        if (w[i] != 0xFFFFFFFFu) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Streams one stored frame (little-endian RGB565) to the display; returns early if the page or power changes.
+static void draw_frame(const uint8_t *f) {
+    lcd_window(0, 0, W, H);
+    lcd_begin(0x2C);
+    for (uint32_t row = 0; row < H; row++) {
+        const uint8_t *r = f + row * W * 2u;
+        for (uint32_t i = 0; i < W * 2u; i += 2) {
+            ssi_put(r[i + 1]);
+            ssi_put(r[i]);
+        }
+        uart_rx_poll();
+        if (page_change || power_change) {
+            break;
+        }
+    }
+    lcd_end();
+}
+
+static uint32_t anim_n, anim_at;
+
+static void picture_task(int first) {
+    uint32_t count = 0;
+    if (still_present()) {
+        if (first) {
+            draw_frame((const uint8_t *)(XIP + STILL_ADDR));
+        }
+        return;
+    }
+    const uint8_t *f = anim_frame(anim_n, &count);
+    if (!f) {
+        if (first) {
+            lcd_fill(0, 0, W, H, BLACK);
+            draw_text(52, 74, "NO PICTURE", 4, GREY, BLACK);
+        }
+        return;
+    }
+    if (!first && ms_now - anim_at < 100u) {
+        return;
+    }
+    anim_at = ms_now;
+    draw_frame(f);
+    anim_n = (anim_n + 1) % count;
 }
 
 static void draw_time(void) {
@@ -458,7 +568,7 @@ static void draw_time(void) {
 // ---------------------------------------------------------------- main
 
 static void app(void) {
-    uart_puts("v3A");
+    uart_puts("v4A");
     clock_setup();
     uart_putc('B');
     gpio_setup();
@@ -478,9 +588,25 @@ static void app(void) {
             lcd_power(power_on);
             if (power_on) {
                 dirty_status = dirty_time = 1;
+                page_change  = page == 1; // redraw the picture page
             }
         }
         if (!power_on) {
+            continue;
+        }
+        if (page_change) {
+            page_change = 0;
+            if (page == 0) {
+                lcd_fill(0, 0, W, H, BLACK);
+                dirty_status = dirty_time = 1;
+            } else {
+                picture_task(1);
+            }
+            continue;
+        }
+        if (page == 1) {
+            dirty_status = dirty_time = 0;
+            picture_task(0);
             continue;
         }
         if (dirty_status) {

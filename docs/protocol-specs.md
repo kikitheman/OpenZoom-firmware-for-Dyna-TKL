@@ -214,7 +214,8 @@ nothing visible, so what is drawn from each field is not verified.
 | 15 | 1 or 2, probably Windows / Mac layout (OpenZoom sends 1, or 2 when the Mac layout is set) |
 | 16 | connection: 1, 2, 3 = Bluetooth profile, 4 = 2.4 GHz, 5 = USB |
 | 17 | a mode index + 1 (OpenZoom sends highest active layer + 1), meaning unknown |
-| 18, 19 | unknown |
+| 18 | OpenZoom: host lock LEDs (QMK led_t: bit 0 Num, bit 1 Caps, bit 2 Scroll Lock), read by the OpenZoom screen firmware. The stock screen firmware does not read bytes 18 and 19 (VERIFIED in its status handler, which reads 9 to 17, 20 and 21) |
+| 19 | unknown, not read by the stock screen firmware |
 | 20, 21 | flags, probably lock indicators |
 
 ### B.6 Raw HID passthrough (USB host to screen)
