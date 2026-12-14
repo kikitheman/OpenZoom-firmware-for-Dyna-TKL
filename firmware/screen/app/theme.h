@@ -1,0 +1,533 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Status-page themes (format OZT1, docs/screen-themes.md), shared by the screen firmware and the PC test
+// (test/theme_host.c, which checks the pixels against the PC app's preview). A theme is a list of widgets (text,
+// connection, battery, clock, date, layer, Caps Lock, rectangles), each with its own place, colours, alignment and
+// font; fonts are bitmaps with 1, 2 or 4 bits a pixel (the PC app draws them from any font installed on the PC).
+// Without a theme in flash the built-in default below is used.
+//
+// Before including, define:
+//   TH_FILL(x, y, w, h, colour)   fill a rectangle
+//   TH_WINDOW(x, y, w, h)         start sending pixels for a rectangle, row by row
+//   TH_PUT(colour)                one pixel;  TH_END() after the last one
+//   TH_POLL()                     called between characters (the firmware reads the keyboard's bytes here)
+//   TH_W, TH_H                    screen size
+// and include font5x7.h (the built-in font). The caller provides the state (struct th_state).
+// Optionally TH_CODE / TH_DATA: where the functions and tables go (the firmware: flash, read through the cache).
+#include <stdint.h>
+
+#ifndef TH_CODE
+#define TH_CODE
+#endif
+#ifndef TH_DATA
+#define TH_DATA
+#endif
+
+#define THEME_MAGIC 0x31545A4FUL // "OZT1"
+#define THEME_HEADER 64u
+#define THEME_WIDGETS_MAX 24u
+#define THEME_FONTS 4u
+#define TH_TEXT_MAX 31u
+
+enum {
+    TW_TEXT = 1,     // the text
+    TW_CONN,         // USB, 2.4G, BT1-BT3, --   (text: optional prefix)
+    TW_BATTERY,      // 87% or --; alt = colour while charging, alt2 = colour at 15 % and below
+    TW_BATTERY_ICON, // 44 x 24 pixels times scale; fg outline, alt charging, alt2 low, bg inside
+    TW_TIME,         // flags: 1 seconds, 2 12-hour clock, 4 AM/PM after the time
+    TW_DATE,         // flags & 3: 0 2026-12-14, 1 14.12.2026, 2 12/14/2026, 3 14 DEC
+    TW_WEEKDAY,      // MON ... SUN
+    TW_LAYER,        // the active layer number (text: optional prefix, e.g. "LAYER ")
+    TW_OS,           // WIN or MAC
+    TW_CAPS,         // the text (default CAPS) in fg on alt while Caps Lock is on; nothing while it is off
+    TW_RECT,         // a filled rectangle w x h in fg
+    TW_TYPES
+};
+
+typedef struct {
+    uint8_t  type, font, scale, align; // font 0 = built-in 5 x 7, 1-4 = the theme's fonts; align 0 left, 1 centre, 2 right of x
+    uint16_t x, y, w, h;
+    uint16_t fg, bg, alt, alt2; // RGB565
+    uint16_t flags, text;       // text: offset of a zero-terminated string in the theme image, 0 = none
+} th_widget;                    // 24 bytes
+
+typedef struct {
+    uint8_t height, bpp, first, count, spacing, reserved[3];
+} th_font_header; // followed by count entries: u8 width, 3 bytes 0, u32 bitmap offset in the theme image
+
+// What the widgets show; filled in by the caller.
+struct th_state {
+    uint8_t  charge, battery, os, conn, layer, leds; // the keyboard's status frame
+    int32_t  sod;                                    // seconds of the day, -1 = unknown
+    uint16_t year;                                   // 0 = date unknown
+    uint8_t  month, day, weekday;                    // weekday 0 = Sunday
+};
+
+static const uint8_t *th_img;   // the theme in use
+static uint32_t       th_size;  // its length
+static uint8_t        th_count; // widgets
+static uint16_t       th_bg;
+static struct {
+    uint32_t hash; // of what was drawn last (0 = nothing)
+    uint16_t x, w, h;
+} th_drawn[THEME_WIDGETS_MAX];
+
+TH_CODE static uint16_t th_u16(const uint8_t *p) {
+    return (uint16_t)(p[0] | p[1] << 8);
+}
+TH_CODE static uint32_t th_u32(const uint8_t *p) {
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+// ---------------------------------------------------------------- the built-in theme (the v4 layout)
+
+#define TH_RGB(r, g, b) (uint16_t)(((r) >> 3) << 11 | ((g) >> 2) << 5 | (b) >> 3)
+#define TH_U16(v) (uint8_t)((v)&0xFF), (uint8_t)((v) >> 8)
+#define TH_U32(v) TH_U16((v)&0xFFFF), TH_U16((uint32_t)(v) >> 16)
+#define TH_WIDGET(type, font, scale, align, x, y, w, h, fg, bg, alt, alt2, flags, text) \
+    type, font, scale, align, TH_U16(x), TH_U16(y), TH_U16(w), TH_U16(h), TH_U16(fg), TH_U16(bg), TH_U16(alt), \
+        TH_U16(alt2), TH_U16(flags), TH_U16(text)
+#define TH_DEFAULT_WIDGETS 7u
+#define TH_DEFAULT_TEXT (THEME_HEADER + 24u * TH_DEFAULT_WIDGETS)
+#define TH_DEFAULT_SIZE (TH_DEFAULT_TEXT + 12u)
+
+static const uint8_t th_default[TH_DEFAULT_SIZE] TH_DATA = {
+    TH_U32(THEME_MAGIC), TH_U32(TH_DEFAULT_SIZE), 1, TH_DEFAULT_WIDGETS, 0, 0, TH_U16(0x0000), TH_U16(0),
+    TH_U32(THEME_HEADER), TH_U32(0), TH_U32(0), TH_U32(0), TH_U32(0), // widgets, fonts
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    TH_WIDGET(TW_CONN, 0, 4, 0, 8, 8, 0, 0, 0x07FF, 0x0000, 0, 0, 0, 0),
+    TH_WIDGET(TW_BATTERY, 0, 3, 2, 260, 12, 0, 0, 0xFFFF, 0x0000, 0x07E0, 0xF800, 0, 0),
+    TH_WIDGET(TW_BATTERY_ICON, 0, 1, 0, 268, 12, 0, 0, 0xFFFF, 0x0000, 0x07E0, 0xF800, 0, 0),
+    TH_WIDGET(TW_TIME, 0, 6, 0, 16, 64, 0, 0, 0xFFE0, 0x0000, 0, 0, 1, 0),
+    TH_WIDGET(TW_LAYER, 0, 3, 0, 8, 140, 0, 0, 0x8410, 0x0000, 0, 0, 0, TH_DEFAULT_TEXT),
+    TH_WIDGET(TW_CAPS, 0, 3, 0, 136, 140, 0, 0, 0x0000, 0x0000, 0xFFE0, 0, 0, 0),
+    TH_WIDGET(TW_OS, 0, 3, 2, 312, 140, 0, 0, 0x8410, 0x0000, 0, 0, 0, 0),
+    'L', 'A', 'Y', 'E', 'R', ' ', 0, 0, 0, 0, 0, 0,
+};
+
+// ---------------------------------------------------------------- checking a theme
+
+TH_CODE static const uint8_t *th_widget_at(uint8_t i) {
+    return th_img + th_u32(th_img + 16) + 24u * i;
+}
+
+TH_CODE static int th_font_ok(const uint8_t *img, uint32_t size, uint32_t off) {
+    if (off == 0) {
+        return 1;
+    }
+    if (off > size || size - off < 8u) {
+        return 0;
+    }
+    const uint8_t *f = img + off;
+    uint8_t height = f[0], bpp = f[1], count = f[3];
+    if (height == 0 || height > 64 || (bpp != 1 && bpp != 2 && bpp != 4) || count == 0 ||
+        (uint32_t)f[2] + count > 256u || f[4] > 16 || size - off - 8u < 8u * count) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *e    = f + 8 + 8 * i;
+        uint32_t       row  = ((uint32_t)e[0] * bpp + 7u) / 8u;
+        uint32_t       goff = th_u32(e + 4);
+        if (e[0] > 64 || goff > size || size - goff < row * height) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Checks every offset and size a theme uses, so drawing never reads outside it. The upload already checked
+// the CRC; the magic word is written last.
+TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
+    if (th_u32(img) != THEME_MAGIC) {
+        return 0;
+    }
+    uint32_t size = th_u32(img + 4), woff = th_u32(img + 16);
+    uint8_t  count = img[9];
+    if (size < THEME_HEADER || size > area || img[8] != 1 || count > THEME_WIDGETS_MAX || woff < THEME_HEADER ||
+        woff > size || (size - woff) / 24u < count) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < THEME_FONTS; i++) {
+        if (!th_font_ok(img, size, th_u32(img + 20 + 4 * i))) {
+            return 0;
+        }
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *w = img + woff + 24u * i;
+        if (w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
+            w[2] == 0 || w[2] > 8 || w[3] > 2 || th_u16(w + 22) >= size) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Uses img if it is a valid theme, else the built-in one. Everything is drawn again at the next th_draw.
+TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
+    if (!img || !th_valid(img, area)) {
+        img = th_default;
+    }
+    th_img   = img;
+    th_size  = th_u32(img + 4);
+    th_count = img[9];
+    th_bg    = th_u16(img + 12);
+    for (uint32_t i = 0; i < THEME_WIDGETS_MAX; i++) {
+        th_drawn[i].hash = 0;
+        th_drawn[i].w    = 0;
+    }
+}
+
+TH_CODE static uint8_t th_start_page(void) {
+    return th_img[10] == 1 ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- text
+
+TH_CODE static uint16_t th_blend(uint16_t bg, uint16_t fg, uint32_t level, uint32_t top) { // level 0..top
+    uint32_t r = ((bg >> 11) * (top - level) + (fg >> 11) * level + top / 2) / top;
+    uint32_t g = (((bg >> 5) & 63u) * (top - level) + ((fg >> 5) & 63u) * level + top / 2) / top;
+    uint32_t b = ((bg & 31u) * (top - level) + (fg & 31u) * level + top / 2) / top;
+    return (uint16_t)(r << 11 | g << 5 | b);
+}
+
+typedef struct {
+    const uint8_t *font; // NULL = built-in
+    uint8_t        scale;
+} th_face;
+
+TH_CODE static const uint8_t *th_builtin_glyph(char c) {
+    if (c >= 'a' && c <= 'z') {
+        c = (char)(c - 'a' + 'A');
+    }
+    for (unsigned i = 0; i < sizeof(font_chars) - 1; i++) {
+        if (font_chars[i] == c) {
+            return font_rows[i];
+        }
+    }
+    return font_rows[0];
+}
+
+TH_CODE static const uint8_t *th_entry(const uint8_t *f, char c) { // NULL if the font has neither c nor a space
+    uint8_t u = (uint8_t)c;
+    if (u >= f[2] && u - f[2] < f[3]) {
+        return f + 8 + 8u * (u - f[2]);
+    }
+    if (' ' >= f[2] && ' ' - f[2] < f[3]) {
+        return f + 8 + 8u * (' ' - f[2]);
+    }
+    return 0;
+}
+
+TH_CODE static uint32_t th_char_width(th_face *face, char c) {
+    if (!face->font) {
+        return 6u * face->scale;
+    }
+    const uint8_t *e = th_entry(face->font, c);
+    return e ? (uint32_t)(e[0] + face->font[4]) * face->scale : 0u;
+}
+
+TH_CODE static uint32_t th_text_width(th_face *face, const char *s) {
+    uint32_t w = 0;
+    for (; *s; s++) {
+        w += th_char_width(face, *s);
+    }
+    return w;
+}
+
+TH_CODE static uint32_t th_text_height(th_face *face) {
+    return (uint32_t)(face->font ? face->font[0] : 8u) * face->scale;
+}
+
+TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint16_t fg, uint16_t bg, const uint16_t *shade) {
+    uint32_t cw = th_char_width(face, c), ch = th_text_height(face), sc = face->scale;
+    if (!cw || x >= TH_W || y >= TH_H || x + cw > TH_W || y + ch > TH_H) {
+        return; // never outside the screen: a theme cannot make the display wrap around
+    }
+    TH_WINDOW(x, y, cw, ch);
+    if (!face->font) {
+        const uint8_t *g = th_builtin_glyph(c);
+        for (uint32_t row = 0; row < 8u * sc; row++) {
+            uint8_t bits = row / sc < 7u ? g[row / sc] : 0;
+            for (uint32_t col = 0; col < 6u * sc; col++) {
+                TH_PUT((col / sc < 5u && (bits & (0x10u >> (col / sc)))) ? fg : bg);
+            }
+        }
+    } else {
+        const uint8_t *f = face->font, *e = th_entry(f, c);
+        uint32_t       bpp = f[1], gw = e[0], rowbytes = (gw * bpp + 7u) / 8u, mask = (1u << bpp) - 1u;
+        const uint8_t *bits = th_img + th_u32(e + 4);
+        for (uint32_t row = 0; row < ch; row++) {
+            const uint8_t *r = bits + (row / sc) * rowbytes;
+            for (uint32_t col = 0; col < cw; col++) {
+                uint32_t px = col / sc, v = 0;
+                if (px < gw) {
+                    uint32_t bit = px * bpp;
+                    v            = (r[bit >> 3] >> (8u - bpp - (bit & 7u))) & mask;
+                }
+                TH_PUT(shade[v]);
+            }
+        }
+    }
+    TH_END();
+    TH_POLL();
+}
+
+// ---------------------------------------------------------------- widgets
+
+static const char th_months[] TH_DATA = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC";
+static const char th_days[] TH_DATA   = "SUNMONTUEWEDTHUFRISAT";
+
+TH_CODE static char *th_num(char *p, uint32_t v, int width) { // decimal, zero-padded to width
+    char b[10];
+    int  n = 0;
+    do {
+        b[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v && n < 10);
+    while (n < width) {
+        b[n++] = '0';
+    }
+    while (n) {
+        *p++ = b[--n];
+    }
+    *p = 0;
+    return p;
+}
+
+TH_CODE static char *th_cat(char *p, const char *s, const char *end) {
+    while (*s && p < end) {
+        *p++ = *s++;
+    }
+    *p = 0;
+    return p;
+}
+
+TH_CODE static char *th_copy3(char *p, const char *s) {
+    p[0] = s[0];
+    p[1] = s[1];
+    p[2] = s[2];
+    p[3] = 0;
+    return p + 3;
+}
+
+// The widget's text (at most TH_TEXT_MAX characters) and colours. Returns 0 if it shows nothing now.
+TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *out, uint16_t *fg, uint16_t *bg) {
+    char       *p = out, *end = out + TH_TEXT_MAX;
+    char        label[TH_TEXT_MAX + 1];
+    uint16_t    flags = th_u16(w + 20), toff = th_u16(w + 22);
+    const char *conn;
+    *fg      = th_u16(w + 12);
+    *bg      = th_u16(w + 14);
+    label[0] = 0;
+    if (toff) {
+        uint32_t i = 0;
+        for (; i < TH_TEXT_MAX && toff + i < th_size && th_img[toff + i]; i++) {
+            label[i] = (char)th_img[toff + i];
+        }
+        label[i] = 0;
+    }
+    *p = 0;
+    switch (w[0]) {
+        case TW_TEXT:
+            th_cat(p, label, end);
+            break;
+        case TW_CONN:
+            conn = s->conn == 5 ? "USB" : s->conn == 4 ? "2.4G" : s->conn == 1 ? "BT1" : s->conn == 2 ? "BT2" : s->conn == 3 ? "BT3" : "--";
+            th_cat(th_cat(p, label, end), conn, end);
+            break;
+        case TW_BATTERY:
+            if (s->battery) {
+                p    = th_num(p, s->battery > 100 ? 100u : s->battery, 1);
+                *p++ = '%';
+                *p   = 0;
+            } else {
+                th_cat(p, "--", end);
+            }
+            *fg = s->charge == 2 ? th_u16(w + 16) : (s->battery && s->battery <= 15) ? th_u16(w + 18) : *fg;
+            break;
+        case TW_TIME:
+            if (s->sod < 0) {
+                th_cat(p, flags & 1u ? "--:--:--" : "--:--", end);
+            } else {
+                uint32_t t = (uint32_t)s->sod % 86400u, hour = t / 3600u;
+                uint32_t shown = (flags & 2u) ? (hour % 12u ? hour % 12u : 12u) : hour;
+                p    = th_num(p, shown, (flags & 2u) ? 1 : 2);
+                *p++ = ':';
+                p    = th_num(p, t / 60u % 60u, 2);
+                if (flags & 1u) {
+                    *p++ = ':';
+                    p    = th_num(p, t % 60u, 2);
+                }
+                if ((flags & 6u) == 6u) {
+                    th_cat(p, hour < 12u ? " AM" : " PM", end);
+                }
+            }
+            break;
+        case TW_DATE:
+            if (!s->year || s->month < 1 || s->month > 12) {
+                th_cat(p, "--", end);
+            } else if ((flags & 3u) == 0) {
+                p    = th_num(p, s->year, 4);
+                *p++ = '-';
+                p    = th_num(p, s->month, 2);
+                *p++ = '-';
+                th_num(p, s->day, 2);
+            } else if ((flags & 3u) == 1) {
+                p    = th_num(p, s->day, 2);
+                *p++ = '.';
+                p    = th_num(p, s->month, 2);
+                *p++ = '.';
+                th_num(p, s->year, 4);
+            } else if ((flags & 3u) == 2) {
+                p    = th_num(p, s->month, 2);
+                *p++ = '/';
+                p    = th_num(p, s->day, 2);
+                *p++ = '/';
+                th_num(p, s->year, 4);
+            } else {
+                p    = th_num(p, s->day, 1);
+                *p++ = ' ';
+                th_copy3(p, th_months + 3u * (s->month - 1u));
+            }
+            break;
+        case TW_WEEKDAY:
+            if (s->year && s->weekday < 7) {
+                th_copy3(p, th_days + 3u * s->weekday);
+            } else {
+                th_cat(p, "---", end);
+            }
+            break;
+        case TW_LAYER:
+            th_num(th_cat(p, label, end - 3), s->layer ? s->layer - 1u : 0u, 1);
+            break;
+        case TW_OS:
+            th_cat(p, s->os == 2 ? "MAC" : "WIN", end);
+            break;
+        case TW_CAPS:
+            if (!(s->leds & 0x02u)) {
+                return 0;
+            }
+            th_cat(p, toff ? label : "CAPS", end);
+            *bg = th_u16(w + 16);
+            break;
+        default:
+            break;
+    }
+    return 1;
+}
+
+TH_CODE static uint32_t th_hash(const char *s, uint32_t a, uint32_t b) {
+    uint32_t h = 2166136261u ^ a ^ (b << 16);
+    for (; *s; s++) {
+        h = (h ^ (uint8_t)*s) * 16777619u;
+    }
+    return h | 1u; // never 0 (0 = nothing drawn)
+}
+
+TH_CODE static void th_battery_icon(const uint8_t *w, const struct th_state *s, uint32_t hash_only, uint32_t *hash) {
+    uint32_t level = s->battery > 100 ? 100u : s->battery;
+    uint16_t col   = s->charge == 2 ? th_u16(w + 16) : (s->battery && level <= 15u) ? th_u16(w + 18) : th_u16(w + 12);
+    uint16_t bg    = th_u16(w + 14);
+    uint32_t k = w[2], x = th_u16(w + 4), y = th_u16(w + 6), fill = 31u * level / 100u;
+    *hash = th_hash("", col | (uint32_t)bg << 16, fill);
+    if (hash_only || x + 44u * k > TH_W || y + 24u * k > TH_H) {
+        return;
+    }
+    TH_FILL(x, y, 40 * k, 3 * k, col);
+    TH_FILL(x, y + 21 * k, 40 * k, 3 * k, col);
+    TH_FILL(x, y + 3 * k, 3 * k, 18 * k, col);
+    TH_FILL(x + 37 * k, y + 3 * k, 3 * k, 18 * k, col);
+    TH_FILL(x + 40 * k, y + 7 * k, 4 * k, 10 * k, col);
+    TH_FILL(x + 3 * k, y + 3 * k, 34 * k, 2 * k, bg);
+    TH_FILL(x + 3 * k, y + 19 * k, 34 * k, 2 * k, bg);
+    TH_FILL(x + 3 * k, y + 5 * k, 2 * k, 14 * k, bg);
+    TH_FILL(x + 36 * k, y + 5 * k, 1 * k, 14 * k, bg);
+    if (fill) {
+        TH_FILL(x + 5 * k, y + 5 * k, fill * k, 14 * k, col);
+    }
+    if (fill < 31u) {
+        TH_FILL(x + (5 + fill) * k, y + 5 * k, (31 - fill) * k, 14 * k, bg);
+    }
+}
+
+// Draws the widgets whose content changed (all of them after th_use or with all = 1). The caller fills the
+// screen with the theme's background first when all = 1.
+TH_CODE static void th_draw(const struct th_state *s, int all) {
+    for (uint8_t i = 0; i < th_count; i++) {
+        const uint8_t *w = th_widget_at(i);
+        uint32_t       hash;
+        if (all) {
+            th_drawn[i].hash = 0;
+            th_drawn[i].w    = 0;
+        }
+        if (w[0] == TW_RECT) {
+            if (!th_drawn[i].hash) {
+                uint32_t x = th_u16(w + 4), y = th_u16(w + 6), rw = th_u16(w + 8), rh = th_u16(w + 10);
+                if (x < TH_W && y < TH_H) {
+                    TH_FILL(x, y, x + rw > TH_W ? TH_W - x : rw, y + rh > TH_H ? TH_H - y : rh, th_u16(w + 12));
+                }
+                th_drawn[i].hash = 1;
+            }
+            continue;
+        }
+        if (w[0] == TW_BATTERY_ICON) {
+            th_battery_icon(w, s, 1, &hash);
+            if (hash != th_drawn[i].hash) {
+                th_battery_icon(w, s, 0, &hash);
+                th_drawn[i].hash = hash;
+            }
+            continue;
+        }
+        char     text[TH_TEXT_MAX + 1];
+        uint16_t fg, bg;
+        int      shown = th_content(w, s, text, &fg, &bg);
+        if (!shown) {
+            text[0] = 0;
+        }
+        hash = th_hash(text, fg, bg);
+        if (hash == th_drawn[i].hash) {
+            continue;
+        }
+        th_face face = {w[1] ? th_img + th_u32(th_img + 16 + 4u * w[1]) : 0, w[2]};
+        uint32_t tw = th_text_width(&face, text), th = th_text_height(&face), x = th_u16(w + 4), y = th_u16(w + 6);
+        if (w[3] == 1) {
+            x = x > tw / 2u ? x - tw / 2u : 0u;
+        } else if (w[3] == 2) {
+            x = x > tw ? x - tw : 0u;
+        }
+        uint16_t shade[16];
+        if (face.font) {
+            uint32_t top = (1u << face.font[1]) - 1u;
+            for (uint32_t v = 0; v <= top; v++) {
+                shade[v] = th_blend(bg, fg, v, top);
+            }
+        }
+        uint32_t cx = x;
+        for (const char *c = text; *c; c++) {
+            th_char(&face, cx, y, *c, fg, bg, shade);
+            cx += th_char_width(&face, *c);
+        }
+        // What the old text covered and the new one does not: the widget's background.
+        uint32_t ox = th_drawn[i].x, ow = th_drawn[i].w, oh = th_drawn[i].h;
+        uint16_t clear = th_u16(w + 14);
+        if (ow) {
+            if (ox < x) {
+                uint32_t e = ox + ow < x ? ox + ow : x;
+                TH_FILL(ox, y, e - ox, oh, clear);
+            }
+            if (ox + ow > x + tw) {
+                uint32_t b = ox > x + tw ? ox : x + tw;
+                TH_FILL(b, y, ox + ow - b, oh, clear);
+            }
+            if (oh > th && tw) {
+                TH_FILL(x, y + th, tw, oh - th, clear);
+            }
+        }
+        if (x + tw > TH_W) {
+            tw = x < TH_W ? TH_W - x : 0u;
+        }
+        th_drawn[i].x    = (uint16_t)x;
+        th_drawn[i].w    = (uint16_t)tw;
+        th_drawn[i].h    = (uint16_t)(y + th > TH_H ? (y < TH_H ? TH_H - y : 0u) : th);
+        th_drawn[i].hash = hash;
+    }
+}

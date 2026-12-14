@@ -220,7 +220,10 @@ static const uint8_t init_table[] = {
     0xDE, 1, 0x02, 0xE5, 3, 0x00, 0x02, 0x00, 0xDE, 1, 0x00, 0x29, 1, 0x00, 0x00, 0xFF, 2,
 };
 
+static uint32_t win_cols, win_rows;
+
 static void lcd_init(void) {
+    win_cols = win_rows = 0xFFFFFFFFu; // the reset clears the display's window
     pa_write(PA2, 1);
     delay_ms(120);
     pa_write(PA2, 0);
@@ -239,12 +242,23 @@ static void lcd_init(void) {
     }
 }
 
+// The column and row ranges stay set in the display until changed, so each is sent only when it differs from the
+// last one sent (an animation frame opens hundreds of windows, most in the same row or as wide as the screen).
+static uint32_t win_cols = 0xFFFFFFFFu, win_rows = 0xFFFFFFFFu; // last sent, all ones = unknown (see lcd_init)
+
 static void lcd_window(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
     uint16_t x1 = x + w - 1, y0 = y + Y_OFFSET, y1 = y + Y_OFFSET + h - 1;
-    const uint8_t wx[4] = {x >> 8, x & 0xFF, x1 >> 8, x1 & 0xFF};
-    const uint8_t wy[4] = {y0 >> 8, y0 & 0xFF, y1 >> 8, y1 & 0xFF};
-    lcd_cmd(0x2A, wx, 4);
-    lcd_cmd(0x2B, wy, 4);
+    uint32_t cols = (uint32_t)x << 16 | x1, rows = (uint32_t)y0 << 16 | y1;
+    if (cols != win_cols) {
+        const uint8_t wx[4] = {x >> 8, x & 0xFF, x1 >> 8, x1 & 0xFF};
+        lcd_cmd(0x2A, wx, 4);
+        win_cols = cols;
+    }
+    if (rows != win_rows) {
+        const uint8_t wy[4] = {y0 >> 8, y0 & 0xFF, y1 >> 8, y1 & 0xFF};
+        lcd_cmd(0x2B, wy, 4);
+        win_rows = rows;
+    }
 }
 
 static void uart_rx_poll(void);
@@ -317,23 +331,6 @@ static void draw_text(uint16_t x, uint16_t y, const char *s, uint8_t scale, uint
     }
 }
 
-static char *put_num(char *p, uint32_t v, int width) { // decimal, zero-padded to width
-    char b[10];
-    int  n = 0;
-    do {
-        b[n++] = (char)('0' + v % 10);
-        v /= 10;
-    } while (v && n < 10);
-    while (n < width) {
-        b[n++] = '0';
-    }
-    while (n) {
-        *p++ = b[--n];
-    }
-    *p = 0;
-    return p;
-}
-
 // ---------------------------------------------------------------- keyboard frames
 
 static struct {
@@ -344,9 +341,24 @@ static struct {
 static struct {
     int32_t  sod;        // seconds of the day, -1 = unknown
     uint32_t ms_at_sync; // ms_now when sod was set
-} clk = {-1, 0};
+    uint16_t year;       // 0 = date unknown
+    uint8_t  month, day, weekday;
+} clk = {-1, 0, 0, 0, 0, 0};
 
-static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change, oza_ok;
+static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change, oza_ok, theme_changed;
+
+#define TH_W W
+#define TH_H H
+#define TH_FILL(x, y, w, h, colour) lcd_fill((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h), (colour))
+#define TH_WINDOW(x, y, w, h) (lcd_window((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h)), lcd_begin(0x2C))
+#define TH_PUT(c) (ssi_put((uint8_t)((c) >> 8)), ssi_put((uint8_t)((c)&0xFF)))
+#define TH_END() lcd_end()
+#define TH_POLL() uart_rx_poll()
+// Theme code runs from flash through the cache (never while the flash is written: uploads run in the main loop
+// only, between draws), leaving the RAM for the code that must not read flash.
+#define TH_CODE __attribute__((section(".xip.text")))
+#define TH_DATA __attribute__((section(".xip.rodata")))
+#include "theme.h"
 
 static void send_ack(uint8_t cmd) {
     const uint8_t f[6] = {0xA5, cmd, 0x00, 0x02, 0xFE, 0x00};
@@ -457,7 +469,7 @@ static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
 }
 
 static void send_info(void) { // answer to 0xFB: same length as the stock answer, "OZSCR" instead of an address
-    const uint8_t f[14] = {0xA5, 0xFB, 0x00, 0x0A, 0xFE, 0x07, 'O', 'Z', 'S', 'C', 'R', 0x00, 0x00, 4};
+    const uint8_t f[14] = {0xA5, 0xFB, 0x00, 0x0A, 0xFE, 0x07, 'O', 'Z', 'S', 'C', 'R', 0x00, 0x00, 5};
     uint8_t       sum = 0;
     for (int i = 1; i < 14; i++) {
         sum += f[i];
@@ -468,6 +480,8 @@ static void send_info(void) { // answer to 0xFB: same length as the stock answer
     uart_putc((char)(uint8_t)~sum);
 }
 
+static uint32_t play_stats(void);
+static uint32_t play_counts(void);
 #include "oza_upload.h"
 
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
@@ -501,6 +515,12 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     } else if (cmd == 0x38 && n >= 10 && p[6] < 24 && p[7] < 60 && p[8] < 60) {
         clk.sod = p[6] * 3600 + p[7] * 60 + p[8];
         clk.ms_at_sync = ms_now;
+        uint16_t year  = (uint16_t)(p[2] << 8 | p[3]);
+        int      date  = year >= 2000 && p[4] >= 1 && p[4] <= 12 && p[5] >= 1 && p[5] <= 31 && p[9] < 7;
+        clk.year       = date ? year : 0;
+        clk.month      = p[4];
+        clk.day        = p[5];
+        clk.weekday    = p[9];
         dirty_time = 1;
     } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2) && !up.active) {
         page ^= 1;
@@ -561,58 +581,44 @@ static void uart_rx_poll(void) {
 
 // ---------------------------------------------------------------- status page
 
-static void draw_battery(uint16_t x, uint16_t y) { // 44 x 24 outline with a level bar and a tip
-    uint16_t level = st.battery > 100 ? 100 : st.battery;
-    uint16_t col   = st.charge == 2 ? GREEN : level <= 15 ? RED : WHITE;
-    lcd_fill(x, y, 40, 3, col);
-    lcd_fill(x, y + 21, 40, 3, col);
-    lcd_fill(x, y, 3, 24, col);
-    lcd_fill(x + 37, y, 3, 24, col);
-    lcd_fill(x + 40, y + 7, 4, 10, col);
-    uint16_t w = (uint16_t)(31u * level / 100u);
-    if (w) {
-        lcd_fill(x + 5, y + 5, w, 14, col);
-    }
-    if (w < 31) {
-        lcd_fill(x + 5 + w, y + 5, 31 - w, 14, BLACK);
-    }
+TH_CODE static uint8_t month_days(uint16_t year, uint8_t month) {
+    static const uint8_t d[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int leap = (year % 4u == 0 && year % 100u != 0) || year % 400u == 0;
+    return (uint8_t)(d[month - 1u] + (month == 2 && leap));
 }
 
-static void draw_status(void) {
-    char        s[16];
-    const char *conn = st.conn == 5 ? "USB " : st.conn == 4 ? "2.4G" : st.conn == 1 ? "BT1 " : st.conn == 2 ? "BT2 " : st.conn == 3 ? "BT3 " : "--  ";
-    draw_text(8, 8, conn, 4, CYAN, BLACK);
+// The theme's widgets, with the keyboard's latest status and the clock moved on by the time since it was set.
+TH_CODE static void draw_status(int all) {
+    struct th_state t = {st.charge, st.battery, st.os, st.conn, st.layer, st.leds, -1, 0, 0, 0, 0};
+    if (clk.sod >= 0) {
+        uint32_t secs = (uint32_t)clk.sod + (ms_now - clk.ms_at_sync) / 1000u;
+        t.sod         = (int32_t)(secs % 86400u);
+        if (clk.year) {
+            uint16_t y = clk.year;
+            uint8_t  m = clk.month, d = clk.day;
+            for (uint32_t days = secs / 86400u; days; days--) { // past midnight since the keyboard sent it
+                if (++d > month_days(y, m)) {
+                    d = 1;
+                    if (++m > 12) {
+                        m = 1;
+                        y++;
+                    }
+                }
+            }
+            t.year    = y;
+            t.month   = m;
+            t.day     = d;
+            t.weekday = (uint8_t)((clk.weekday + secs / 86400u) % 7u);
+        }
+    }
+    if (all) {
+        lcd_fill(0, 0, W, H, th_bg);
+    }
+    th_draw(&t, all);
+}
 
-    char *p = s;
-    if (st.battery) {
-        p = put_num(p, st.battery, 1);
-        *p++ = '%';
-    } else {
-        *p++ = '-';
-        *p++ = '-';
-    }
-    while (p < s + 4) {
-        *p++ = ' ';
-    }
-    *p = 0;
-    draw_text(W - 8 - 48 - 4 * 18, 12, s, 3, st.charge == 2 ? GREEN : WHITE, BLACK);
-    draw_battery(W - 8 - 44, 12);
-
-    p = s;
-    const char *l = "LAYER ";
-    while (*l) {
-        *p++ = *l++;
-    }
-    p = put_num(p, st.layer ? st.layer - 1u : 0u, 1);
-    *p++ = ' ';
-    *p = 0;
-    draw_text(8, H - 8 - 24, s, 3, GREY, BLACK);
-    if (st.leds & 0x02) {
-        draw_text(136, H - 8 - 24, "CAPS", 3, BLACK, YELLOW);
-    } else {
-        lcd_fill(136, H - 8 - 24, 4 * 18, 24, BLACK);
-    }
-    draw_text(W - 8 - 3 * 18, H - 8 - 24, st.os == 2 ? "MAC" : "WIN", 3, GREY, BLACK);
+static void load_theme(void) {
+    th_use(FL_PTR(THEME_ADDR), THEME_AREA);
 }
 
 // ---------------------------------------------------------------- picture page
@@ -703,6 +709,23 @@ static int oza_poll(void) {
 #define OZA_POLL() oza_poll()
 #include "oza_decode.h"
 
+// Playback timing (command 0x63 n = 5): how long the change lists take to draw, from the CPU's cycle counter.
+#define DEMCR 0xE000EDFCUL
+#define DWT_CTRL 0xE0001000UL
+#define DWT_CYCCNT 0xE0001004UL
+static struct {
+    uint32_t sum, max, n, late; // in 0.1 ms; late = frames that took longer than their delay
+} play_stat;
+
+static uint32_t play_stats(void) { // average | worst << 16, both in 0.1 ms (0 = nothing measured)
+    uint32_t avg = play_stat.n ? play_stat.sum / play_stat.n : 0u;
+    return (avg > 0xFFFFu ? 0xFFFFu : avg) | (play_stat.max > 0xFFFFu ? 0xFFFFu : play_stat.max) << 16;
+}
+
+static uint32_t play_counts(void) { // frames measured | frames that took longer than their delay << 16
+    return (play_stat.n > 0xFFFFu ? 0xFFFFu : play_stat.n) | (play_stat.late > 0xFFFFu ? 0xFFFFu : play_stat.late) << 16;
+}
+
 static int oza_draw(uint32_t offset) { // returns 0 if the frame was cut short
     return oza_decode(oza.base, oza.end, offset);
 }
@@ -722,6 +745,9 @@ static uint32_t oza_frame_offset(uint32_t i) {
 static void oza_task(int first) {
     const struct oza_header *h = (const struct oza_header *)oza.base;
     if (first) {
+        REG(DEMCR) |= 1u << 24; // trace enable: turns the cycle counter on
+        REG(DWT_CTRL) |= 1u;
+        play_stat.sum = play_stat.max = play_stat.n = play_stat.late = 0;
         oza.cur = 0;
         if (!oza_draw(h->key)) {
             page_change = 1; // cut short: start again
@@ -734,12 +760,18 @@ static void oza_task(int first) {
         return;
     }
     uint32_t j = oza.cur + 1u >= oza.frames ? 0u : oza.cur + 1u; // entry j changes frame j-1 into frame j
+    uint32_t t0 = REG(DWT_CYCCNT);
     if (!oza_draw(oza_frame_offset(j))) {
         page_change = 1; // the display no longer holds frame j-1: redraw from the key frame
         return;
     }
+    uint32_t took = (REG(DWT_CYCCNT) - t0) / (CPU_HZ / 10000u);
     oza.cur = j;
     uint32_t d = oza_delay(j);
+    play_stat.sum += took;
+    play_stat.n++;
+    play_stat.max = took > play_stat.max ? took : play_stat.max;
+    play_stat.late += took > 10u * d;
     oza.next_at += d;
     if ((int32_t)(ms_now - oza.next_at) > (int32_t)d) {
         oza.next_at = ms_now + d; // fell behind (slow frame): do not race to catch up
@@ -800,21 +832,6 @@ static void draw_upload(int first) {
     }
 }
 
-static void draw_time(void) {
-    char s[9];
-    if (clk.sod < 0) {
-        draw_text(16, 64, "--:--:--", 6, YELLOW, BLACK);
-        return;
-    }
-    uint32_t t = ((uint32_t)clk.sod + (ms_now - clk.ms_at_sync) / 1000u) % 86400u;
-    char    *p = put_num(s, t / 3600u, 2);
-    *p++       = ':';
-    p          = put_num(p, t / 60u % 60u, 2);
-    *p++       = ':';
-    put_num(p, t % 60u, 2);
-    draw_text(16, 64, s, 6, YELLOW, BLACK);
-}
-
 // ---------------------------------------------------------------- main
 
 static void app(void) {
@@ -825,11 +842,17 @@ static void app(void) {
     gpio_setup();
     ssi_setup();
     lcd_init();
-    lcd_fill(0, 0, W, H, BLACK);
+    ROM_CACHE_ON(1); // the theme code runs from flash: make sure the cache is on (FL_DONE does the same)
+    load_theme();
+    page = th_start_page();
+    lcd_fill(0, 0, W, H, page ? BLACK : th_bg);
     pa_write(PA4, 1);
     uart_puts("C\r\n");
-    draw_status();
-    draw_time();
+    if (page) {
+        page_change = 1;
+    } else {
+        draw_status(1);
+    }
 
     uint32_t last_sec = 0xFFFFFFFFu;
     for (;;) {
@@ -853,11 +876,16 @@ static void app(void) {
         if (!power_on) {
             continue;
         }
+        if (theme_changed) {
+            theme_changed = 0;
+            load_theme();
+            page_change = page == 0;
+        }
         if (page_change) {
             page_change = 0;
             if (page == 0) {
-                lcd_fill(0, 0, W, H, BLACK);
-                dirty_status = dirty_time = 1;
+                dirty_status = dirty_time = 0;
+                draw_status(1);
             } else if (page == 2) {
                 draw_upload(1);
             } else {
@@ -877,15 +905,11 @@ static void app(void) {
             picture_task(0);
             continue;
         }
-        if (dirty_status) {
-            dirty_status = 0;
-            draw_status();
-        }
         uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u;
-        if (dirty_time || (clk.sod >= 0 && sec != last_sec)) {
-            dirty_time = 0;
-            last_sec   = sec;
-            draw_time();
+        if (dirty_status || dirty_time || (clk.sod >= 0 && sec != last_sec)) {
+            dirty_status = dirty_time = 0;
+            last_sec                  = sec;
+            draw_status(0); // only the widgets whose text changed are drawn
         }
     }
 }

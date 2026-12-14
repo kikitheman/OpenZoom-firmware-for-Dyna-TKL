@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Header and start-up in flash (mapped at 0x10000000); code and data are copied to RAM and run there. */
+/* Header, start-up and the theme code in flash (mapped at 0x10000000); the rest is copied to RAM and runs there. */
 MEMORY {
     FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 0x26000
     RAM (rwx)  : ORIGIN = 0x11003000, LENGTH = 0x2400   /* below the stack at 0x11005C00 */
@@ -7,6 +7,7 @@ MEMORY {
 SECTIONS {
     .header : { KEEP(*(.header)) } > FLASH
     .boot 0x10000100 : { *(.boot*) } > FLASH
+    .xip : ALIGN(4) { *(.xip.text*) *(.xip.rodata*) } > FLASH   /* runs and is read in place (theme code) */
     .ram : ALIGN(4) {
         __ram_start = .;
         *(.text*) *(.rodata*) *(.data*)

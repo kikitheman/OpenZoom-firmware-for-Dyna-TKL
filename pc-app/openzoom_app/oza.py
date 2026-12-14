@@ -478,6 +478,16 @@ def set_speed(link: UsbLink, index: int, log=print) -> bool:
     return False
 
 
+def play_stats(link: UsbLink):
+    """-> (frames drawn, frames slower than their delay, average ms, worst ms) since the animation started, or
+    None if the screen firmware does not measure it (before v5)."""
+    s1 = _status(link.request(CMD_CONTROL, b"\x00\x05", timeout=0.8))
+    s2 = _status(link.request(CMD_CONTROL, b"\x00\x06", timeout=0.8))
+    if not s1 or not s2 or s1[0] or s2[0]:
+        return None
+    return s2[1] & 0xFFFF, s2[1] >> 16, (s1[1] & 0xFFFF) / 10, (s1[1] >> 16) / 10
+
+
 def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print, fast: bool = True):
     """Upload an OZA1 image to the OpenZoom screen firmware. progress(fraction) is called after every chunk.
     While the screen writes one chunk, the next one is already passed to the keyboard (all but its last fragment)."""
@@ -571,6 +581,8 @@ def main(argv=None):
     ap.add_argument("--lossless", action="store_true",
                     help="fail if the animation does not fit, instead of losing detail until it does")
     ap.add_argument("--delete", action="store_true", help="delete the stored animation")
+    ap.add_argument("--stats", action="store_true",
+                    help="how long the screen takes to draw the playing animation's frames (screen firmware v5)")
     a = ap.parse_args(argv)
     img = None
     if a.file:
@@ -588,7 +600,7 @@ def main(argv=None):
             MAX_IMAGE // 1024))
         if a.save:
             open(a.save, "wb").write(img)
-    if a.dry_run or (img is None and not a.delete):
+    if a.dry_run or (img is None and not a.delete and not a.stats):
         return 0
     path = hidt.find_raw_path()
     if not path:
@@ -600,6 +612,14 @@ def main(argv=None):
         if not is_openzoom_screen(link):
             print("The screen does not run the OpenZoom screen firmware.")
             return 1
+        if a.stats:
+            st = play_stats(link)
+            if st is None:
+                print("This screen firmware does not measure playback (v5 does).")
+                return 1
+            print("Frames drawn: %d, of them slower than their delay: %d\n"
+                  "Draw time per frame: average %.1f ms, worst %.1f ms" % st)
+            return 0
         if a.delete:
             status, _ = _command(link, CMD_CONTROL, b"\x02", timeout=2.0)
             print("deleted" if status == 0 else "failed: " + STATUS_TEXT.get(status, str(status)))

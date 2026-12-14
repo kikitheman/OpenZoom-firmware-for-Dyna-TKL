@@ -12,7 +12,9 @@
 static uint8_t *flash;
 static int      protected_ = 1, outside, ops;
 static uint32_t ms_now;
-static uint8_t  page, page_change, oza_ok;
+static uint8_t  page, page_change, oza_ok, theme_changed;
+static uint32_t play_stats(void) { return 0x01F40190u; }
+static uint32_t play_counts(void) { return 0x00030064u; }
 static uint8_t  last_cmd, last_status, link_now;
 static int      link_switches;
 static uint32_t last_value;
@@ -23,7 +25,7 @@ static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
     last_value  = value;
 }
 static void check_area(uint32_t off, uint32_t n) {
-    if (off < 0xB40000u || off + n > 0xFB0000u) {
+    if (off < 0xB40000u || off + n > 0xFF0000u) { // animation and theme areas; never the dial record
         outside++;
     }
 }
@@ -123,6 +125,54 @@ static int run(const uint8_t *img, uint32_t total, uint32_t crc, int bad_crc) {
     return 0;
 }
 
+// A theme (target 1) goes to 0xFB0000 only: the animation and the stock dial record at 0xFFA000 stay.
+static int theme_test(const uint8_t *anim, uint32_t anim_total) {
+    static uint8_t th[70000];
+    uint8_t        p[8 + CHUNK_MAX];
+    uint32_t       total = sizeof th, crc = 0xFFFFFFFFu;
+    for (uint32_t i = 0; i < total; i++) {
+        th[i] = (uint8_t)(i * 7u + (i >> 9));
+    }
+    put32(th, 0x31545A4Fu);
+    crc     = ~crc32_add(crc, th + 4, total - 4);
+    p[0]    = 0;
+    put32(p + 1, total);
+    p[5] = 1;
+    EXPECT(command(0x60, p, 6) == UP_OK && page == 2);
+    for (uint32_t off = 0; off < total;) {
+        uint32_t len = total - off < CHUNK_MAX ? total - off : CHUNK_MAX;
+        put32(p + 1, off);
+        memcpy(p + 5, th + off, len);
+        if (off < 4) {
+            memset(p + 5, 0xFF, 4 - off);
+        }
+        EXPECT(command(0x61, p, (uint16_t)(5 + len)) == UP_OK);
+        off += len;
+    }
+    theme_changed = 0;
+    put32(p + 1, total);
+    put32(p + 5, crc);
+    EXPECT(command(0x62, p, 9) == UP_OK && page == 0 && theme_changed && protected_);
+    EXPECT(memcmp(flash + 0xFB0000u, th, total) == 0);
+    EXPECT(memcmp(flash + 0xB40000u, anim, anim_total) == 0);
+    for (uint32_t i = 0xFF0000u; i < 0x1000000u; i++) {
+        EXPECT(flash[i] == 0x3C);
+    }
+    p[1] = 4;
+    EXPECT(command(0x63, p, 2) == UP_OK && last_value == THEME_AREA);
+    p[1] = 3; // delete the theme: its header goes, the animation stays
+    theme_changed = 0;
+    EXPECT(command(0x63, p, 2) == UP_OK && flash[0xFB0000u] == 0xFF && theme_changed);
+    EXPECT(memcmp(flash + 0xB40000u, anim, anim_total) == 0);
+    put32(p + 1, THEME_AREA); // too large for the theme area
+    p[5] = 1;
+    EXPECT(command(0x60, p, 6) == UP_BAD_REQUEST);
+    p[5] = 2; // no such target
+    put32(p + 1, 1000);
+    EXPECT(command(0x60, p, 6) == UP_BAD_REQUEST);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) {
         return 2;
@@ -165,6 +215,9 @@ int main(int argc, char **argv) {
     ms_now += 3001;
     link_task(); // 3 s without upload commands: back to 115200
     if (link_now != 0 || link_switches != 2) {
+        return 1;
+    }
+    if (theme_test(img, total)) {
         return 1;
     }
     uint8_t p[2] = {0, 2}; // delete

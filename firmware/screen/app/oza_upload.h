@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Animation upload (OpenZoom commands 0x60 to 0x63, docs/screen-animation-format.md), shared by the screen
+// Animation and theme upload (OpenZoom commands 0x60 to 0x64, docs/screen-animation-format.md and
+// docs/screen-themes.md), shared by the screen
 // firmware and the PC test (test/upload_host.c). Before including, define:
 //   FL_BEGIN() / FL_DONE()    around every flash operation (the firmware: cache off, ROM hook cleared / cache on)
 //   FL_ERASE(offset, size)    erase 4 KB sectors; FL_ERASE_BLOCK(offset) erase the 64 KB block at offset
 //   FL_WRITE(offset, n, buf)  write; FL_STATUS(value) volatile status write
 //   LINK_SPEED(index)         after the answer has left: switch the keyboard link to SPEEDS[index] baud
 //   FL_PTR(offset)            const uint8_t * to read flash at offset
-// and provide send_reply(cmd, status, value), uint32_t ms_now and uint8_t page, page_change, oza_ok.
+// and provide send_reply(cmd, status, value), play_stats(), play_counts(), uint32_t ms_now and uint8_t page, page_change, oza_ok,
+// theme_changed.
 #include <stdint.h>
 
 #define SECTOR 0x1000UL
 #define OZA_ADDR 0xB40000UL  // after the largest animation the stock app stores (9 frames from 0xA4C000)
 #define OZA_AREA 0x470000UL  // up to 0xFB0000; themes and fonts follow (0xFB0000 to 0xFF0000)
+#define THEME_ADDR 0xFB0000UL // themes and their fonts
+#define THEME_AREA 0x40000UL  // up to 0xFF0000; the stock dial record at 0xFFA000 stays untouched
 #define BLOCK 0x10000UL
 
 // The flash keeps all blocks protected (status register 1 = 0x7C). A volatile status write lifts the protection
@@ -43,14 +47,15 @@ static int same(const uint8_t *flash, const uint8_t *ram, uint32_t n) {
 // writes and reads back. offset and buf are 8-byte aligned, n is a multiple of 8. Runs from RAM: the
 // flash cannot be read while it erases or writes, so the cache is off meanwhile and invalidated afterwards.
 static int flash_store(uint32_t offset, const uint8_t *buf, uint32_t n, uint32_t *erased_to) {
-    if (offset < OZA_ADDR || n > OZA_AREA || offset + n > OZA_ADDR + OZA_AREA ||
-        (erased_to && (*erased_to < OZA_ADDR || (*erased_to & (SECTOR - 1u))))) {
-        return 0; // only the animation area is ever erased or written
+    if (offset < OZA_ADDR || n > THEME_ADDR + THEME_AREA - OZA_ADDR || offset + n > THEME_ADDR + THEME_AREA ||
+        (erased_to && (*erased_to < OZA_ADDR || *erased_to > THEME_ADDR + THEME_AREA || (*erased_to & (SECTOR - 1u))))) {
+        return 0; // only the animation and theme areas are ever erased or written
     }
     int ok = 1;
     FL_BEGIN();
     while (erased_to && *erased_to < offset + n) {
-        if ((*erased_to & (BLOCK - 1u)) == 0 && *erased_to + BLOCK <= OZA_ADDR + OZA_AREA) {
+        uint32_t area_end = *erased_to < THEME_ADDR ? OZA_ADDR + OZA_AREA : THEME_ADDR + THEME_AREA;
+        if ((*erased_to & (BLOCK - 1u)) == 0 && *erased_to + BLOCK <= area_end) {
             FL_ERASE_BLOCK(*erased_to); // about 5 times faster per byte than 4 KB sectors
             *erased_to += BLOCK;
         } else {
@@ -68,13 +73,15 @@ static int flash_store(uint32_t offset, const uint8_t *buf, uint32_t n, uint32_t
 
 // ---------------------------------------------------------------- animation upload (OpenZoom commands)
 
-#define OZA_MAGIC 0x31415A4FUL // "OZA1"
+#define OZA_MAGIC 0x31415A4FUL   // "OZA1"
+#define THEME_MAGIC_WORD 0x31545A4FUL // "OZT1"
 #define CHUNK_MAX 448u
 
 enum { UP_OK, UP_BAD_REQUEST, UP_WRONG_OFFSET, UP_FLASH_FAILED, UP_BAD_CHECKSUM, UP_NO_SESSION };
 
 static struct {
-    uint8_t  active;
+    uint8_t  active, target; // target 0 = animation, 1 = theme
+    uint32_t base, area;     // where it goes
     uint32_t total, next, erased, crc, last_off, last_len, at;
 } up;
 
@@ -112,30 +119,41 @@ static void link_task(void) {
 
 static void upload_stop(uint8_t back_to_page) {
     flash_protect(1);
+    if (up.active && up.target == 1) {
+        theme_changed = 1; // gone or new: look again
+    }
     up.active   = 0;
     page        = back_to_page;
     page_change = 1;
 }
 
-static uint8_t upload_begin(const uint8_t *p, uint32_t *value) {
-    uint32_t total = get32(p + 1);
-    if (total < 64u || total > OZA_AREA - 8u) {
+// begin: 00 total(4) [target]; an older PC app sends no target (animation).
+static uint8_t upload_begin(const uint8_t *p, uint16_t n, uint32_t *value) {
+    uint32_t total  = get32(p + 1);
+    uint8_t  target = n >= 6 ? p[5] : 0;
+    uint32_t base = target == 1 ? THEME_ADDR : OZA_ADDR, area = target == 1 ? THEME_AREA : OZA_AREA;
+    if (target > 1 || total < 64u || total > area - 8u) {
         return UP_BAD_REQUEST;
     }
     flash_protect(0);
-    oza_ok = 0;
+    if (target == 0) {
+        oza_ok = 0;
+    }
     FL_BEGIN();
-    FL_ERASE(OZA_ADDR, SECTOR); // the old animation's header goes first: a broken upload never plays
-    uint32_t first = get32(FL_PTR(OZA_ADDR));
+    FL_ERASE(base, SECTOR); // the old header goes first: a broken upload is never used
+    uint32_t first = get32(FL_PTR(base));
     FL_DONE();
     if (first != 0xFFFFFFFFu) {
         flash_protect(1);
         return UP_FLASH_FAILED;
     }
     up.active   = 1;
+    up.target   = target;
+    up.base     = base;
+    up.area     = area;
     up.total    = total;
     up.next     = 0;
-    up.erased   = OZA_ADDR + SECTOR;
+    up.erased   = base + SECTOR;
     up.crc      = 0xFFFFFFFFu;
     up.last_len = 0;
     up.at       = ms_now;
@@ -161,7 +179,7 @@ static uint8_t upload_write(const uint8_t *p, uint32_t n, uint32_t *value) {
         return UP_WRONG_OFFSET;
     }
     uint32_t padded = (len + 7u) & ~7u;
-    if (off + len > up.total || off + padded > OZA_AREA) {
+    if (off + len > up.total || off + padded > up.area) {
         return UP_BAD_REQUEST;
     }
     // Checksum first: the data is then moved to the start of the same buffer (p and b are both up_buf).
@@ -174,7 +192,7 @@ static uint8_t upload_write(const uint8_t *p, uint32_t n, uint32_t *value) {
     for (uint32_t i = off; i < 4u && i < off + len; i++) {
         b[i - off] = 0xFF; // the magic word is written last, by the end command
     }
-    if (!flash_store(OZA_ADDR + off, b, padded, &up.erased)) {
+    if (!flash_store(up.base + off, b, padded, &up.erased)) {
         upload_stop(0);
         return UP_FLASH_FAILED;
     }
@@ -200,14 +218,15 @@ static uint8_t upload_end(const uint8_t *p, uint32_t *value) {
         upload_stop(0);
         return UP_BAD_CHECKSUM;
     }
-    uint32_t *b = up_buf;
-    b[0]        = OZA_MAGIC;
-    b[1]        = 0xFFFFFFFFu;
+    uint32_t *b     = up_buf;
+    uint32_t  magic = up.target == 1 ? THEME_MAGIC_WORD : OZA_MAGIC;
+    b[0]            = magic;
+    b[1]            = 0xFFFFFFFFu;
     FL_BEGIN();
-    FL_WRITE(OZA_ADDR, 8, (const uint8_t *)b);
-    int ok = get32(FL_PTR(OZA_ADDR)) == OZA_MAGIC;
+    FL_WRITE(up.base, 8, (const uint8_t *)b);
+    int ok = get32(FL_PTR(up.base)) == magic;
     FL_DONE();
-    upload_stop(1);
+    upload_stop(up.target == 1 ? 0 : 1); // a new theme shows on the status page, an animation on the picture page
     return ok ? UP_OK : UP_FLASH_FAILED;
 }
 
@@ -229,28 +248,40 @@ static void upload_command(void) { // main loop only: never while the display is
         return;
     }
     if (cmd == 0x60 && up_len >= 5) {
-        status = upload_begin(p, &value);
+        status = upload_begin(p, up_len, &value);
     } else if (cmd == 0x61 && up_len >= 6) {
         status = upload_write(p, up_len, &value);
     } else if (cmd == 0x62 && up_len >= 9) {
         status = upload_end(p, &value);
-    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 0) { // query: area size
+    } else if (cmd == 0x63 && up_len >= 2 && (p[1] == 0 || p[1] == 4)) { // query: area size (4: themes)
         status = UP_OK;
-        value  = OZA_AREA;
+        value  = p[1] ? THEME_AREA : OZA_AREA;
+    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 5) { // playback timing: average | worst << 16 (0.1 ms)
+        status = UP_OK;
+        value  = play_stats();
+    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 6) { // frames measured | frames late << 16
+        status = UP_OK;
+        value  = play_counts();
     } else if (cmd == 0x63 && up_len >= 2 && p[1] == 1) { // cancel the upload
         status = up.active ? UP_OK : UP_NO_SESSION;
         if (up.active) {
             upload_stop(0);
         }
-    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 2 && !up.active) { // delete the stored animation
+    } else if (cmd == 0x63 && up_len >= 2 && (p[1] == 2 || p[1] == 3) && !up.active) { // delete (3: the theme)
+        uint32_t base = p[1] == 3 ? THEME_ADDR : OZA_ADDR;
         flash_protect(0);
         FL_BEGIN();
-        FL_ERASE(OZA_ADDR, SECTOR);
-        status = get32(FL_PTR(OZA_ADDR)) == 0xFFFFFFFFu ? UP_OK : UP_FLASH_FAILED;
+        FL_ERASE(base, SECTOR);
+        status = get32(FL_PTR(base)) == 0xFFFFFFFFu ? UP_OK : UP_FLASH_FAILED;
         FL_DONE();
         flash_protect(1);
-        oza_ok      = 0;
-        page_change = page == 1;
+        if (p[1] == 3) {
+            theme_changed = 1;
+            page_change   = page == 0;
+        } else {
+            oza_ok      = 0;
+            page_change = page == 1;
+        }
     } else {
         status = UP_BAD_REQUEST;
     }

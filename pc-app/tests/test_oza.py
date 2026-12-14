@@ -299,3 +299,25 @@ def test_build_fit_loses_detail_only_when_needed():
     list(oza.play(img, loops=1))                              # decodes
     with pytest.raises(oza.TooLarge):
         oza.build(frames, delays, limit=1000)
+
+
+def test_firmware_theme_drawing_in_c(tmp_path):
+    """The screen firmware's status-page drawing (theme.h, built-in theme) for the PC: drawing only what changed
+    after another state gives the same picture as drawing everything, and nothing is drawn outside the screen."""
+    import subprocess
+    gcc = _host_gcc()
+    if not gcc:
+        pytest.skip("no host C compiler")
+    src = os.path.join(os.path.dirname(__file__), "..", "..", "firmware", "screen", "app", "test", "theme_host.c")
+    exe = str(tmp_path / "theme_host.exe")
+    env = dict(os.environ, PATH=os.path.dirname(gcc) + os.pathsep + os.environ.get("PATH", ""))
+    subprocess.run([gcc, "-O1", "-Wall", "-Wextra", "-Werror", "-o", exe, src], check=True, env=env)
+    states = (None, "0 5 1 4 3 0 -1 0 0 0 0", "2 100 2 1 2 2 43200 2026 2 28 6", "1 15 1 2 9 0 86399 2028 12 31 0")
+    for st in states:
+        args = [] if st is None else ["-"] + st.split()
+        a, b = tmp_path / "a.rgb", tmp_path / "b.rgb"
+        subprocess.run([exe, str(a)] + args, check=True, env=env)
+        subprocess.run([exe, str(b)] + args, check=True, env=dict(env, TH_BEFORE="1"))
+        pic = a.read_bytes()
+        assert pic == b.read_bytes(), st
+        assert 0x1234 not in struct.unpack("<%dH" % (len(pic) // 2), pic)  # every pixel drawn
