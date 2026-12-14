@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// OpenZoom screen firmware for the Zoom TKL Dyna screen module (FR8008HP, Cortex-M3, JD9853 display).
+// Early development version (v2): a status page driven by the keyboard's frames. No Bluetooth, no pictures,
+// no settings yet; the stock firmware is restored with `winhid.py screen romrestore` from a backup.
+//
+// What it does:
+//   - switches the CPU to 48 MHz (the boot ROM leaves it at 8 MHz),
+//   - turns the backlight on, initialises the display, clears it,
+//   - receives the keyboard's A5 frames on UART0 (PA0/PA1, 115200, set up by the boot ROM):
+//       0x35 status: [13] charge (0 battery, 1 USB power, 2 charging), [14] battery %, [15] 1 Windows / 2 Mac,
+//                    [16] connection (1..3 Bluetooth channel, 4 = 2.4 GHz, 5 = USB), [17] layer + 1
+//       0x38 time:   00 01 year(2, big endian) month day hour minute second weekday (sent once a minute)
+//       0x32 power:  00 n, n = 1 on, 2 off, 4 deep off (display and backlight off)
+//   - keeps the time running between time frames with the Cortex-M3 SysTick (1 ms),
+//   - draws connection, battery, time, layer and OS with its own 5 x 7 font (font_gen.py).
+// It does not answer the keyboard yet (the keyboard does not need answers to keep sending).
+//
+// Hardware facts used: docs/investigation-screen-firmware.md (boot ROM image format, GPIO, pin mux, SSI,
+// display command framing), all from our own analysis of the stock module. Code is our own.
+#include <stdint.h>
+#include "font5x7.h"
+
+#define REG(a) (*(volatile uint32_t *)(a))
+
+#define SYS_BASE 0x50000000UL
+#define GPIO_BASE 0x50060000UL
+#define SSI_BASE 0x50030000UL
+#define UART0_BASE 0x50050000UL
+#define SYST_CSR 0xE000E010UL
+#define SYST_RVR 0xE000E014UL
+#define SYST_CVR 0xE000E018UL
+
+#define CPU_HZ 48000000UL
+#define CLOCK_SELECT_48MHZ 4 // boot ROM clock table: 0 = 8, 1 = 16, 2 = 24, 3 = 32, 4 = 48, 5 = 96 MHz
+
+#define PA2 (1u << 2) // display reset
+#define PA3 (1u << 3) // display tearing signal (input, unused)
+#define PA4 (1u << 4) // backlight, high = on
+#define PA5 (1u << 5) // display chip select
+#define PB_SSI 0x3Du  // PB0, PB2..PB5: display SPI
+
+#define W 320
+#define H 172
+#define Y_OFFSET 34
+
+#define BLACK 0x0000
+#define WHITE 0xFFFF
+#define GREY 0x8410
+#define GREEN 0x07E0
+#define YELLOW 0xFFE0
+#define CYAN 0x07FF
+
+// ---------------------------------------------------------------- image header (boot ROM format)
+
+struct image_header {
+    uint32_t reserved0[3];
+    void (*entry)(uint32_t); // 0x0C
+    uint32_t reserved1;
+    uint32_t stack_top;      // 0x14
+    uint32_t reserved2[5];
+    uint32_t flash_options;  // 0x2C
+    uint32_t reserved3[7];
+    uint8_t  boot_wait_ms;   // 0x4C
+    uint8_t  reserved4;
+    uint8_t  qspi_divider;   // 0x4E
+    uint8_t  reserved5[17];
+    uint32_t valid_mark;     // 0x60
+};
+
+static void entry(uint32_t stage);
+
+__attribute__((section(".header"), used)) static const struct image_header header = {
+    .entry        = entry,
+    .stack_top    = 0x11005C00UL,
+    .boot_wait_ms = 30, // keep the boot-loader window: the keyboard can always restore the module
+    .valid_mark   = 0x51525251UL,
+};
+
+// ---------------------------------------------------------------- basic hardware
+
+static void delay_loops(uint32_t n) {
+    while (n--) {
+        __asm__ volatile("nop");
+    }
+}
+static void delay_ms(uint32_t ms) { // at least ms milliseconds at 48 MHz (about 4 cycles a pass)
+    delay_loops(ms * 12000u);
+}
+
+static void uart_putc(char c) {
+    while (!(REG(UART0_BASE + 0x14) & 0x40)) {
+    }
+    REG(UART0_BASE) = (uint8_t)c;
+}
+static void uart_puts(const char *s) {
+    while (*s) {
+        uart_putc(*s++);
+    }
+}
+
+static void pa_write(uint32_t mask, int high) {
+    if (high) {
+        REG(GPIO_BASE) |= mask;
+    } else {
+        REG(GPIO_BASE) &= ~mask;
+    }
+}
+
+static void clock_setup(void) {
+    REG(SYS_BASE) = (REG(SYS_BASE) & ~7u) | CLOCK_SELECT_48MHZ;
+    REG(SYST_RVR) = CPU_HZ / 1000u - 1u;
+    REG(SYST_CVR) = 0;
+    REG(SYST_CSR) = 5; // processor clock, counter on, no interrupt
+}
+
+static uint32_t ms_now;
+static void tick_poll(void) {
+    if (REG(SYST_CSR) & (1u << 16)) { // COUNTFLAG: one millisecond passed (read clears it)
+        ms_now++;
+    }
+}
+
+static void gpio_setup(void) {
+    REG(SYS_BASE + 0x04) |= 0x20u | 0x1000u; // clock enables as the stock firmware sets them
+    REG(SYS_BASE + 0x10) |= 0x04000000u | 0x00080000u;
+    REG(SYS_BASE + 0x00) |= 0x40u;
+    REG(SYS_BASE + 0x20) &= ~0x00FFFF00u; // PA2..PA5 GPIO; PA0/PA1 stay UART
+    REG(SYS_BASE + 0x30) |= PA2 | PA3 | PA4 | PA5;
+    REG(SYS_BASE + 0x34) |= PA2 | PA3 | PA4 | PA5;
+    REG(GPIO_BASE + 0x40) &= ~(PA2 | PA3 | PA4 | PA5);
+    REG(GPIO_BASE) |= PA2 | PA5;
+    REG(GPIO_BASE + 0x20) &= ~(PA2 | PA4 | PA5);
+    REG(GPIO_BASE + 0x20) |= PA3;
+    uint32_t mux = REG(SYS_BASE + 0x24);
+    for (int pin = 0; pin < 8; pin++) {
+        if (PB_SSI & (1u << pin)) {
+            mux = (mux & ~(0xFu << (pin * 4))) | (2u << (pin * 4));
+        }
+    }
+    REG(SYS_BASE + 0x24) = mux;
+    REG(SYS_BASE + 0x30) |= PB_SSI << 8;
+    REG(SYS_BASE + 0x34) |= PB_SSI << 8;
+}
+
+// ---------------------------------------------------------------- display
+
+static void ssi_setup(void) {
+    REG(SSI_BASE + 0x08) = 0;
+    uint32_t c = REG(SSI_BASE + 0x00);
+    c &= ~(0xFu | 0xC0u | 0x300u | 0x600000u | 0x1000000u);
+    REG(SSI_BASE + 0x00) = c | 7u;
+    REG(SSI_BASE + 0x14) = 2;
+    REG(SSI_BASE + 0x18) = 0x14;
+    REG(SSI_BASE + 0x1C) = 0;
+    REG(SSI_BASE + 0x2C) = 0;
+    REG(SSI_BASE + 0x10) = 1;
+    REG(SSI_BASE + 0x08) = 1;
+}
+static void ssi_put(uint8_t b) {
+    while (!(REG(SSI_BASE + 0x28) & 0x02)) {
+    }
+    REG(SSI_BASE + 0x60) = b;
+}
+static void ssi_done(void) {
+    while (!(REG(SSI_BASE + 0x28) & 0x04)) {
+    }
+    while (REG(SSI_BASE + 0x28) & 0x01) {
+    }
+}
+static void lcd_begin(uint8_t cmd) {
+    pa_write(PA5, 0);
+    ssi_put(0x02);
+    ssi_put(0x00);
+    ssi_put(cmd);
+    ssi_put(0x00);
+}
+static void lcd_end(void) {
+    ssi_done();
+    pa_write(PA5, 1);
+}
+static void lcd_cmd(uint8_t cmd, const uint8_t *data, uint32_t n) {
+    lcd_begin(cmd);
+    for (uint32_t i = 0; i < n; i++) {
+        ssi_put(data[i]);
+    }
+    lcd_end();
+}
+static void lcd_cmd1(uint8_t cmd, uint8_t v) {
+    lcd_cmd(cmd, &v, 1);
+}
+
+// JD9853 initialisation as used on this module (see firmware/screen/v1/v1.c). Length 0xFF = delay x 10 ms.
+static const uint8_t init_table[] = {
+    0xDF, 2, 0x98, 0x53, 0xB2, 1, 0x23, 0xB7, 4, 0x00, 0x47, 0x00, 0x6F,
+    0xBB, 6, 0x1C, 0x1A, 0x55, 0x73, 0x63, 0xF0, 0xC0, 2, 0x44, 0xA4, 0xC1, 1, 0x12,
+    0xC3, 8, 0x7D, 0x07, 0x14, 0x06, 0xCF, 0x71, 0x72, 0x77,
+    0xC4, 12, 0x00, 0x13, 0xA0, 0x79, 0xFF, 0xFF, 0x16, 0x79, 0x0B, 0x0A, 0x16, 0x82,
+    0xC8, 32, 0x3F, 0x32, 0x29, 0x29, 0x27, 0x2B, 0x27, 0x28, 0x28, 0x26, 0x25, 0x17, 0x12, 0x0D, 0x04, 0x00,
+              0x3F, 0x32, 0x29, 0x29, 0x27, 0x2B, 0x27, 0x28, 0x28, 0x26, 0x25, 0x17, 0x12, 0x0D, 0x04, 0x00,
+    0xD0, 5, 0x04, 0x06, 0x6B, 0x0F, 0x00, 0xD7, 2, 0x00, 0x30, 0xE6, 1, 0x14, 0xDE, 1, 0x01,
+    0xB7, 5, 0x03, 0x13, 0xEF, 0x35, 0x35, 0xC1, 3, 0x14, 0x15, 0xC0, 0xC2, 2, 0x06, 0x3A,
+    0xC5, 1, 0x03, 0xC4, 2, 0x72, 0x12, 0xBE, 1, 0x00, 0xDE, 1, 0x02,
+    0xE5, 3, 0x00, 0x02, 0x00, 0xE5, 3, 0x01, 0x02, 0x00, 0xDE, 1, 0x00,
+    0x35, 1, 0x00, 0x3A, 1, 0x05, 0x36, 1, 0xA0, 0x11, 1, 0x00, 0x00, 0xFF, 12,
+    0xDE, 1, 0x02, 0xE5, 3, 0x00, 0x02, 0x00, 0xDE, 1, 0x00, 0x29, 1, 0x00, 0x00, 0xFF, 2,
+};
+
+static void lcd_init(void) {
+    pa_write(PA2, 1);
+    delay_ms(120);
+    pa_write(PA2, 0);
+    delay_ms(120);
+    pa_write(PA2, 1);
+    delay_ms(120);
+    const uint8_t *p = init_table;
+    while (p < init_table + sizeof(init_table)) {
+        if (p[1] == 0xFF) {
+            delay_ms(p[2] * 10u);
+            p += 3;
+            continue;
+        }
+        lcd_cmd(p[0], &p[2], p[1]);
+        p += 2 + p[1];
+    }
+}
+
+static void lcd_window(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+    uint16_t x1 = x + w - 1, y0 = y + Y_OFFSET, y1 = y + Y_OFFSET + h - 1;
+    const uint8_t wx[4] = {x >> 8, x & 0xFF, x1 >> 8, x1 & 0xFF};
+    const uint8_t wy[4] = {y0 >> 8, y0 & 0xFF, y1 >> 8, y1 & 0xFF};
+    lcd_cmd(0x2A, wx, 4);
+    lcd_cmd(0x2B, wy, 4);
+}
+
+static void lcd_fill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t colour) {
+    lcd_window(x, y, w, h);
+    lcd_begin(0x2C);
+    for (uint32_t i = (uint32_t)w * h; i; i--) {
+        ssi_put(colour >> 8);
+        ssi_put(colour & 0xFF);
+    }
+    lcd_end();
+}
+
+static void lcd_power(int on) {
+    if (on) {
+        lcd_cmd1(0x11, 0);
+        delay_ms(50);
+        lcd_cmd1(0x29, 0);
+        pa_write(PA4, 1);
+    } else {
+        pa_write(PA4, 0);
+        lcd_cmd1(0x28, 0);
+        delay_ms(50);
+        lcd_cmd1(0x10, 0);
+    }
+}
+
+// ---------------------------------------------------------------- text
+
+static void uart_rx_poll(void);
+
+static const uint8_t *glyph(char c) {
+    if (c >= 'a' && c <= 'z') {
+        c = (char)(c - 'a' + 'A');
+    }
+    for (unsigned i = 0; i < sizeof(font_chars) - 1; i++) {
+        if (font_chars[i] == c) {
+            return font_rows[i];
+        }
+    }
+    return font_rows[0];
+}
+
+// One character cell is 6 x 8 font pixels (glyph plus one column and one row of space), each scale x scale.
+static void draw_char(uint16_t x, uint16_t y, char c, uint8_t scale, uint16_t fg, uint16_t bg) {
+    const uint8_t *g = glyph(c);
+    lcd_window(x, y, 6u * scale, 8u * scale);
+    lcd_begin(0x2C);
+    for (uint8_t row = 0; row < 8; row++) {
+        uint8_t bits = row < 7 ? g[row] : 0;
+        for (uint8_t sy = 0; sy < scale; sy++) {
+            for (uint8_t col = 0; col < 6; col++) {
+                uint16_t c16 = (col < 5 && (bits & (0x10 >> col))) ? fg : bg;
+                for (uint8_t sx = 0; sx < scale; sx++) {
+                    ssi_put(c16 >> 8);
+                    ssi_put(c16 & 0xFF);
+                }
+            }
+        }
+    }
+    lcd_end();
+    uart_rx_poll(); // keep up with the keyboard between characters
+}
+
+static void draw_text(uint16_t x, uint16_t y, const char *s, uint8_t scale, uint16_t fg, uint16_t bg) {
+    for (; *s; s++, x += 6u * scale) {
+        draw_char(x, y, *s, scale, fg, bg);
+    }
+}
+
+static char *put_num(char *p, uint32_t v, int width) { // decimal, zero-padded to width
+    char b[10];
+    int  n = 0;
+    do {
+        b[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v && n < 10);
+    while (n < width) {
+        b[n++] = '0';
+    }
+    while (n) {
+        *p++ = b[--n];
+    }
+    *p = 0;
+    return p;
+}
+
+// ---------------------------------------------------------------- keyboard frames
+
+static struct {
+    uint8_t charge, battery, os, conn, layer;
+    uint8_t have_status;
+} st;
+
+static struct {
+    int32_t  sod;        // seconds of the day, -1 = unknown
+    uint32_t ms_at_sync; // ms_now when sod was set
+} clk = {-1, 0};
+
+static uint8_t dirty_status, dirty_time, power_on = 1, power_change;
+
+static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
+    if (cmd == 0x35 && n >= 18) {
+        st.charge = p[13];
+        st.battery = p[14];
+        st.os = p[15];
+        st.conn = p[16];
+        st.layer = p[17];
+        st.have_status = 1;
+        dirty_status = 1;
+    } else if (cmd == 0x38 && n >= 10 && p[6] < 24 && p[7] < 60 && p[8] < 60) {
+        clk.sod = p[6] * 3600 + p[7] * 60 + p[8];
+        clk.ms_at_sync = ms_now;
+        dirty_time = 1;
+    } else if (cmd == 0x32 && n >= 2) {
+        uint8_t on = p[1] == 1;
+        if (on != power_on) {
+            power_on = on;
+            power_change = 1;
+        }
+    }
+}
+
+static struct {
+    uint8_t  buf[4 + 80 + 1];
+    uint16_t have, want;
+} rx;
+
+static void rx_byte(uint8_t b) {
+    if (rx.have == 0 && b != 0xA5) {
+        return;
+    }
+    rx.buf[rx.have++] = b;
+    if (rx.have == 4) {
+        uint16_t len = (uint16_t)(rx.buf[2] << 8 | rx.buf[3]);
+        if (len > 80) {
+            rx.have = 0;
+            return;
+        }
+        rx.want = 4 + len + 1;
+    }
+    if (rx.have >= 4 && rx.have == rx.want) {
+        uint8_t sum = 0;
+        for (uint16_t i = 1; i < rx.want - 1; i++) {
+            sum += rx.buf[i];
+        }
+        uint8_t got = rx.buf[rx.want - 1];
+        if (got == (uint8_t)~sum || got == 0xFF) {
+            handle_frame(rx.buf[1], &rx.buf[4], (uint16_t)(rx.want - 5));
+        }
+        rx.have = 0;
+    }
+}
+
+static void uart_rx_poll(void) {
+    tick_poll();
+    while (REG(UART0_BASE + 0x14) & 0x01) {
+        rx_byte((uint8_t)REG(UART0_BASE));
+    }
+}
+
+// ---------------------------------------------------------------- status page
+
+static void draw_status(void) {
+    char        s[16];
+    const char *conn = st.conn == 5 ? "USB " : st.conn == 4 ? "2.4G" : st.conn == 1 ? "BT1 " : st.conn == 2 ? "BT2 " : st.conn == 3 ? "BT3 " : "--  ";
+    draw_text(8, 8, conn, 4, CYAN, BLACK);
+
+    char *p = s;
+    if (st.battery) {
+        p = put_num(p, st.battery, 1);
+        *p++ = '%';
+    } else {
+        *p++ = '-';
+        *p++ = '-';
+    }
+    *p++ = st.charge == 2 ? '+' : ' ';
+    while (p < s + 5) {
+        *p++ = ' ';
+    }
+    *p = 0;
+    draw_text(W - 8 - 5 * 24, 8, s, 4, st.charge == 2 ? GREEN : WHITE, BLACK);
+
+    p = s;
+    const char *l = "LAYER ";
+    while (*l) {
+        *p++ = *l++;
+    }
+    p = put_num(p, st.layer ? st.layer - 1u : 0u, 1);
+    *p++ = ' ';
+    *p = 0;
+    draw_text(8, H - 8 - 24, s, 3, GREY, BLACK);
+    draw_text(W - 8 - 3 * 18, H - 8 - 24, st.os == 2 ? "MAC" : "WIN", 3, GREY, BLACK);
+}
+
+static void draw_time(void) {
+    char s[9];
+    if (clk.sod < 0) {
+        draw_text(16, 64, "--:--:--", 6, YELLOW, BLACK);
+        return;
+    }
+    uint32_t t = ((uint32_t)clk.sod + (ms_now - clk.ms_at_sync) / 1000u) % 86400u;
+    char    *p = put_num(s, t / 3600u, 2);
+    *p++       = ':';
+    p          = put_num(p, t / 60u % 60u, 2);
+    *p++       = ':';
+    put_num(p, t % 60u, 2);
+    draw_text(16, 64, s, 6, YELLOW, BLACK);
+}
+
+// ---------------------------------------------------------------- main
+
+static void app(void) {
+    uart_puts("v2A");
+    clock_setup();
+    uart_putc('B');
+    gpio_setup();
+    ssi_setup();
+    lcd_init();
+    lcd_fill(0, 0, W, H, BLACK);
+    pa_write(PA4, 1);
+    uart_puts("C\r\n");
+    draw_status();
+    draw_time();
+
+    uint32_t last_sec = 0xFFFFFFFFu;
+    for (;;) {
+        uart_rx_poll();
+        if (power_change) {
+            power_change = 0;
+            lcd_power(power_on);
+            if (power_on) {
+                dirty_status = dirty_time = 1;
+            }
+        }
+        if (!power_on) {
+            continue;
+        }
+        if (dirty_status) {
+            dirty_status = 0;
+            draw_status();
+        }
+        uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u;
+        if (dirty_time || (clk.sod >= 0 && sec != last_sec)) {
+            dirty_time = 0;
+            last_sec   = sec;
+            draw_time();
+        }
+    }
+}
+
+// ---------------------------------------------------------------- start-up (runs from flash)
+
+extern uint32_t __ram_load[], __ram_start[], __ram_end[], __bss_start[], __bss_end[];
+
+__attribute__((section(".boot"))) static void entry(uint32_t stage) {
+    (void)stage;
+    __asm__ volatile("cpsid i");
+    uint32_t *s = __ram_load, *d = __ram_start;
+    while (d < __ram_end) {
+        *d++ = *s++;
+    }
+    for (d = __bss_start; d < __bss_end; d++) {
+        *d = 0;
+    }
+    void (*volatile go)(void) = app; // long call into RAM
+    go();
+}
