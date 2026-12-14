@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Read-only test of the screen module's ROM boot loader (FR8008HP) over the keyboard's screen UART.
-// Written from the protocol notes in docs/investigation-screen-firmware.md (greeting, answer, 7-byte
-// command header, read enable, read, leave). Independently written, no vendor code. Not tested on hardware.
+// Test of the screen module's ROM boot loader (FR8008HP) over the keyboard's screen UART. Research only,
+// built with ZD_SCREEN_ROM=yes. Written from the protocol notes in docs/investigation-screen-firmware.md
+// (greeting, answer, 7-byte command header, read enable, read, leave, block erase, write). Independently
+// written, no vendor code. Reads tested on hardware; erase and write not yet.
 //
 // Use: arm it (tools/winhid.py screen rom), then reconnect the screen module's cable so the module
 // powers up. Its ROM sends "freqchip" and waits about 30 ms for "FR8000OK". We answer, enable reading,
 // read one block of flash, and tell the ROM to leave the boot loader, which then starts the module's
-// own firmware as on a normal power-up. Nothing on the module is erased or written.
+// own firmware as on a normal power-up. Reads change nothing. Erase and write exist only for the write
+// test and are refused outside ZD_SCREEN_ROM_TEST_START..END (zd_screen_rom.h), checked twice: in the HID
+// handler and again in send_cmd().
 
 #include "zd_screen_rom.h"
 
@@ -24,6 +27,11 @@
 #define CMD_READ_ENABLE 0x06
 #define CMD_READ_FLASH 0x08
 #define CMD_LEAVE 0x10
+#define CMD_ERASE_BLOCK 0x0C
+#define CMD_WRITE_FLASH 0x02
+#define RSP_ERASE 0x0D
+#define RSP_WRITE 0x03
+#define ERASE_TIMEOUT_MS 1500 // a 4 KB erase is far shorter; generous margin
 #define RSP_READ_ENABLE_OK 0x07
 #define RSP_READ_FLASH 0x09
 #define RSP_LEAVE 0x11
@@ -52,10 +60,15 @@ static struct {
     uint16_t pulse_ms;
     uint32_t pulse_at;
     uint16_t greet_ms;      // ms from the start of the last pulse to the greeting (0xFFFF = none)
+    uint8_t  wbuf[ZD_SCREEN_ROM_MAX_READ]; // data staged by the host for the next write
 } rom;
 
 bool zd_screen_rom_busy(void) {
-    return rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE;
+    return (rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE) || rom.step == ZD_ROM_WAIT_ERASE || rom.step == ZD_ROM_WAIT_WRITE;
+}
+
+static bool in_test_window(uint32_t addr, uint32_t len) {
+    return len && addr >= ZD_SCREEN_ROM_TEST_START && addr < ZD_SCREEN_ROM_TEST_END && len <= ZD_SCREEN_ROM_TEST_END - addr;
 }
 
 static void set_step(uint8_t step, uint16_t want) {
@@ -74,8 +87,15 @@ static void finish(uint8_t err) {
     rom.restart_due = true;
 }
 
-static bool send_cmd(uint8_t cmd, uint32_t addr, uint16_t len, const uint8_t *data, uint8_t data_len) {
-    uint8_t p[7 + 5];
+static bool send_cmd(uint8_t cmd, uint32_t addr, uint16_t len, const uint8_t *data, uint16_t data_len) {
+    static uint8_t p[7 + ZD_SCREEN_ROM_MAX_READ];
+    if (data_len > ZD_SCREEN_ROM_MAX_READ) {
+        return false;
+    }
+    // Last guard for the two commands that change the module: only inside the test window.
+    if ((cmd == CMD_ERASE_BLOCK || cmd == CMD_WRITE_FLASH) && !in_test_window(addr, cmd == CMD_ERASE_BLOCK ? 0x1000 : len)) {
+        return false;
+    }
     p[0] = cmd;
     p[1] = addr & 0xFF;
     p[2] = (addr >> 8) & 0xFF;
@@ -135,6 +155,8 @@ void zd_screen_rom_feed(uint8_t b) {
         case ZD_ROM_WAIT_ENABLE:
         case ZD_ROM_WAIT_DATA:
         case ZD_ROM_WAIT_LEAVE:
+        case ZD_ROM_WAIT_ERASE:
+        case ZD_ROM_WAIT_WRITE:
             break;
         default: // includes ZD_ROM_OPEN: the ROM sends nothing unasked
             return;
@@ -177,6 +199,19 @@ void zd_screen_rom_feed(uint8_t b) {
             }
             break;
         }
+        case ZD_ROM_WAIT_ERASE:
+        case ZD_ROM_WAIT_WRITE: {
+            uint32_t a  = rom.reply[1] | ((uint32_t)rom.reply[2] << 8) | ((uint32_t)rom.reply[3] << 16) | ((uint32_t)rom.reply[4] << 24);
+            uint16_t n  = rom.reply[5] | ((uint16_t)rom.reply[6] << 8);
+            bool     ok = rom.reply[0] == (rom.step == ZD_ROM_WAIT_ERASE ? RSP_ERASE : RSP_WRITE) && a == rom.addr && n == rom.len;
+            if (ok) {
+                set_step(ZD_ROM_OPEN, 0);
+                rom.open_at = timer_read32();
+            } else {
+                leave(ZD_ROM_ERR_WRITE);
+            }
+            break;
+        }
         case ZD_ROM_WAIT_LEAVE:
             if (rom.reply[0] != RSP_LEAVE && !rom.err) {
                 rom.err = ZD_ROM_ERR_LEAVE;
@@ -216,7 +251,7 @@ void zd_screen_rom_task(void) {
         }
         return;
     }
-    if (timer_elapsed32(rom.step_at) < STEP_TIMEOUT_MS) {
+    if (timer_elapsed32(rom.step_at) < (rom.step == ZD_ROM_WAIT_ERASE ? ERASE_TIMEOUT_MS : STEP_TIMEOUT_MS)) {
         return;
     }
     switch (rom.step) {
@@ -229,6 +264,10 @@ void zd_screen_rom_task(void) {
             break;
         case ZD_ROM_WAIT_DATA:
             leave(ZD_ROM_ERR_READ);
+            break;
+        case ZD_ROM_WAIT_ERASE:
+        case ZD_ROM_WAIT_WRITE:
+            leave(ZD_ROM_ERR_WRITE);
             break;
         case ZD_ROM_WAIT_LEAVE:
             finish(rom.err ? rom.err : ZD_ROM_ERR_LEAVE);
@@ -246,6 +285,9 @@ void zd_screen_rom_task(void) {
 //   sub 3 cancel
 //   sub 4 read:   only while open: [2..5] address, [6..7] length (as for arm); reply [2] = 1 if sent
 //   sub 5 leave:  only while open: leave the boot loader, the module starts its firmware
+//   sub 7 erase:  only while open: 4 KB block at [2..5] (4 KB aligned, inside the test window); reply [2] = 1 if sent
+//   sub 8 stage:  [2..3] offset, [4] count (1..26), [5..] bytes into the write buffer; reply [2] = 1 if taken
+//   sub 9 write:  only while open: write [6..7] staged bytes (1..256) at [2..5] (inside the test window); reply [2] = 1 if sent
 //   sub 6 pulse:  only while armed: drive control pins [2] (bit 0 PA4, bit 1 PA11, bit 2 PC15) low for
 //                 [3..4] ms (1..2000), then back to their normal level; reply [2] = 1 if started.
 //                 Status [23..24] = ms from the start of the pulse to the greeting (0xFFFF = none).
@@ -339,6 +381,55 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
                 break;
             }
             set_step(ZD_ROM_WAIT_DATA, 7 + rom.len);
+            r[2] = 1;
+            break;
+        }
+        case 7: {
+            uint32_t a = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
+            r[2]       = 0;
+            if (rom.step != ZD_ROM_OPEN || (a & 0xFFF) || !in_test_window(a, 0x1000)) {
+                break;
+            }
+            rom.addr    = a;
+            rom.len     = 0x1000;
+            rom.data_ok = false;
+            if (!send_cmd(CMD_ERASE_BLOCK, a, 0x1000, NULL, 0)) {
+                leave(ZD_ROM_ERR_SEND);
+                break;
+            }
+            set_step(ZD_ROM_WAIT_ERASE, 7);
+            r[2] = 1;
+            break;
+        }
+        case 8: {
+            uint16_t off = data[2] | ((uint16_t)data[3] << 8);
+            uint8_t  n   = data[4];
+            r[2]         = 0;
+            if (n == 0 || n > 26 || off + n > sizeof(rom.wbuf)) {
+                break;
+            }
+            memcpy(&rom.wbuf[off], &data[5], n);
+            if (rom.step == ZD_ROM_OPEN) {
+                rom.open_at = timer_read32();
+            }
+            r[2] = 1;
+            break;
+        }
+        case 9: {
+            uint32_t a   = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
+            uint16_t len = data[6] | ((uint16_t)data[7] << 8);
+            r[2]         = 0;
+            if (rom.step != ZD_ROM_OPEN || len == 0 || len > sizeof(rom.wbuf) || !in_test_window(a, len)) {
+                break;
+            }
+            rom.addr    = a;
+            rom.len     = len;
+            rom.data_ok = false;
+            if (!send_cmd(CMD_WRITE_FLASH, a, len, rom.wbuf, len)) {
+                leave(ZD_ROM_ERR_SEND);
+                break;
+            }
+            set_step(ZD_ROM_WAIT_WRITE, 7);
             r[2] = 1;
             break;
         }

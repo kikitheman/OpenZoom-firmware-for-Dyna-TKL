@@ -16,6 +16,9 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen rombackup <start> <end> --out F [--compare F]
                                                      OpenZoom test: read flash start..end through the ROM
                                                      boot loader in one session (read only)
+  winhid.py screen romwrite                          OpenZoom test: through the boot loader, check that block
+                                                     0x70000 (4 KB) is blank, erase it, write 512 bytes, read
+                                                     back, erase again (firmware ZD_SCREEN_ROM=yes only)
   winhid.py screen rompin <PA4|PA11|PC15> [ms]       OpenZoom test: arm the read test, pull one screen
                                                      control pin low for ms (default 200), and see whether
                                                      the module restarts into its boot loader
@@ -120,7 +123,7 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
-    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin'):  # OpenZoom: ROM boot-loader read test
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite'):  # OpenZoom: ROM boot-loader read test
         import queue
         args = sys.argv[3:]
         opt = {}
@@ -128,6 +131,7 @@ if __name__ == '__main__':
             if name in args:
                 i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
         backup = sys.argv[2] == 'rombackup'
+        writetest = sys.argv[2] == 'romwrite'
         pin = None
         if sys.argv[2] == 'rompin':
             PINS = {'PA4': 1, 'PA11': 2, 'PC15': 4}
@@ -135,6 +139,8 @@ if __name__ == '__main__':
             pin = PINS[args[0].upper()]; pulse_ms = int(args[1], 0) if len(args) > 1 else 200
             if not 1 <= pulse_ms <= 2000: sys.exit('ms must be 1..2000')
             addr, length = 0, 128
+        elif writetest:
+            addr, length = 0x70000, 256  # first read: start of the test block (must be blank)
         elif backup:
             if len(args) < 2 or '--out' not in opt: sys.exit('usage: screen rombackup <start> <end> --out FILE [--compare FILE]')
             addr, end = int(args[0], 0), int(args[1], 0)
@@ -159,10 +165,12 @@ if __name__ == '__main__':
                 if r[1] == 0x2C and r[2] == sub: return r
             sys.exit('no reply from the keyboard (firmware without the boot-loader test?)')
         STEPS = ['idle', 'armed: reconnect the screen cable now', 'waiting for ok', 'read enable sent',
-                 'read sent', 'session open', 'leaving the boot loader', 'done', 'failed']
+                 'read sent', 'session open', 'leaving the boot loader', 'done', 'failed',
+                 'erase sent', 'write sent']
         ERRS = ['none', 'no greeting within 2 minutes', 'no "ok" after our answer (too late?)',
                 'read enable refused or no reply', 'read refused, wrong echo or no reply',
-                'no reply to leave', 'cancelled', 'could not send on the UART']
+                'no reply to leave', 'cancelled', 'could not send on the UART',
+                'erase or write refused or no reply']
         def fetch(n):
             data = b''
             while len(data) < n:
@@ -170,7 +178,7 @@ if __name__ == '__main__':
                 if c[5] == 0: break
                 data += bytes(c[6:6 + c[5]])
             return data
-        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup else 0]))
+        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest else 0]))
         if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
         if pin:
             if ask(6, bytes([pin]) + pulse_ms.to_bytes(2, 'little'))[3] != 1:
@@ -185,7 +193,7 @@ if __name__ == '__main__':
                 r = ask(1); step, err = r[3], r[4] & 0x7F
                 if step != last:
                     print('step:', STEPS[step] if step < len(STEPS) else step, flush=True); last = step
-                if step >= 7 or (backup and step == 5): break
+                if step >= 7 or ((backup or writetest) and step == 5): break
                 if pin and step == 1 and time.time() > pin_deadline:
                     ask(3)
                     print('NO restart: no greeting within 3 s after the pulse (pin %s, %d ms)' % (args[0].upper(), pulse_ms))
@@ -193,6 +201,55 @@ if __name__ == '__main__':
                 time.sleep(0.05 if pin else 0.3)
         except KeyboardInterrupt:
             ask(3); sys.exit('cancelled')
+        if writetest and step == 5:
+            BLOCK = 0x70000
+            def wait_open(busy_step, what):
+                end = time.time() + 3
+                while time.time() < end:
+                    r = ask(1)
+                    if r[3] != busy_step: break
+                    time.sleep(0.01)
+                if r[3] != 5:
+                    sys.exit('%s: session ended (step %d, error %d); the module starts its firmware' % (what, r[3], r[4] & 0x7F))
+                return r
+            def read(a):
+                if ask(4, a.to_bytes(4, 'little') + (256).to_bytes(2, 'little'))[3] != 1: ask(5); sys.exit('read refused at 0x%X' % a)
+                r = wait_open(4, 'read 0x%X' % a)
+                if not r[4] & 0x80: ask(5); sys.exit('read failed at 0x%X' % a)
+                return fetch(256)
+            def read_block():
+                return b''.join(read(BLOCK + i) for i in range(0, 0x1000, 256))
+            def erase():
+                if ask(7, BLOCK.to_bytes(4, 'little'))[3] != 1: ask(5); sys.exit('keyboard refused the erase')
+                wait_open(9, 'erase')
+            def write(a, data):
+                for o in range(0, len(data), 26):
+                    c = data[o:o + 26]
+                    if ask(8, o.to_bytes(2, 'little') + bytes([len(c)]) + c)[3] != 1: ask(5); sys.exit('staging refused')
+                if ask(9, a.to_bytes(4, 'little') + len(data).to_bytes(2, 'little'))[3] != 1: ask(5); sys.exit('keyboard refused the write')
+                wait_open(10, 'write 0x%X' % a)
+            try:
+                before = read_block()
+                if before != b'\xff' * 0x1000:
+                    ask(5); sys.exit('block 0x%X is not blank (%d bytes not FF): nothing written, left the boot loader' % (BLOCK, sum(x != 0xFF for x in before)))
+                print('1. block 0x%X is blank' % BLOCK, flush=True)
+                erase(); print('2. erased', flush=True)
+                pattern = bytes((i * 7 + 0x5A) & 0xFF for i in range(512))
+                write(BLOCK, pattern[:256]); write(BLOCK + 256, pattern[256:]); print('3. wrote 512 bytes', flush=True)
+                got = read_block()
+                ok1 = got[:512] == pattern and got[512:] == b'\xff' * (0x1000 - 512)
+                print('4. read back:', 'MATCHES the pattern, rest blank' if ok1 else 'DIFFERS (%d bytes)' % sum(a != b for a, b in zip(got, pattern + b'\xff' * (0x1000 - 512))), flush=True)
+                erase()
+                after = read_block()
+                ok2 = after == b'\xff' * 0x1000
+                print('5. erased again:', 'block blank again' if ok2 else 'NOT blank (%d bytes not FF)' % sum(x != 0xFF for x in after), flush=True)
+            except KeyboardInterrupt:
+                ask(3); sys.exit('cancelled')
+            ask(5); time.sleep(0.5); r = ask(1)
+            print('left the boot loader:', STEPS[r[3]] if r[3] < len(STEPS) else r[3])
+            print('WRITE TEST PASSED' if ok1 and ok2 else 'WRITE TEST FAILED')
+            stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
+            sys.exit(0)
         if backup and step == 5:
             out = bytearray(); a = addr; t0 = time.time()
             try:

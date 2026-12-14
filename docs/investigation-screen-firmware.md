@@ -110,6 +110,10 @@ An Opus 5.5 pass over the full dump and the boot ROM named most of the stock fir
 
 Still open: the exact display controller, which checksum the ROM compares at the end of a delta update, and about 270 unnamed functions (mostly Bluetooth stack internals and small drawing helpers).
 
+### Write test (built 2026-12-14, not yet run)
+
+The boot-loader test code is now a build option (`ZD_SCREEN_ROM=yes`), off in normal and release builds. In that build, `winhid.py screen romwrite` runs the first write to the module, kept away from everything in use: it reads the 4 KB block at 0x70000 (inside the blank area 0x26000 to 0x80000) and stops without writing if any byte is not 0xFF; otherwise it erases the block (ROM command 12), writes 512 bytes of a test pattern in two 256-byte writes (command 2), reads the block back, erases it again and checks it is blank, then leaves the boot loader. The keyboard refuses erase and write outside 0x70000 to 0x80000 twice (in the USB request handler and again just before sending). From the ROM decompile: an erase works on whole 4 KB blocks (address rounded down), a write splits at 256-byte flash pages itself, and both reply with 7 bytes (`0D` erase, `03` write) echoing the address and length. Not known: whether the flash's own write protection is set (the read-back would show it).
+
 ### Screen board photos (owner, 2026-12-14)
 
 Component side of the screen board, photographed in the case. V = read from the photo, I = inference.

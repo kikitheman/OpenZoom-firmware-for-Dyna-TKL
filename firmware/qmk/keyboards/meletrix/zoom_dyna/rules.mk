@@ -13,7 +13,7 @@ KEY_OVERRIDE_ENABLE = yes
 
 # Screen module (USART5) and wireless radio module (USART2).
 UART_DRIVER_REQUIRED = yes
-SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_rom.c zd_screen_hid.c zd_screen_keep.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c zd_keys.c zd_socd.c zd_extras.c zd_appmap.c
+SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_hid.c zd_screen_keep.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c zd_keys.c zd_socd.c zd_extras.c zd_appmap.c
 
 # Web configurator Tool page: run-time debounce and USB polling rate.
 DEBOUNCE_TYPE = custom
@@ -21,6 +21,13 @@ SRC += zd_debounce.c zd_tune.c zd_matrix.c zd_perkey.c zd_audio.c
 
 # Custom RGB Matrix effect ZD_PERKEY (rgb_matrix_kb.inc)
 RGB_MATRIX_CUSTOM_KB = yes
+
+# Screen module boot-loader test (docs/investigation-screen-firmware.md, winhid.py screen rom*):
+# research only, off by default. Build with "make <keyboard>:default ZD_SCREEN_ROM=yes".
+ifeq ($(strip $(ZD_SCREEN_ROM)), yes)
+    SRC += zd_screen_rom.c
+    OPT_DEFS += -DZD_SCREEN_ROM=1
+endif
 
 # Release build: "make <keyboard>:default ZD_RELEASE=yes" leaves the debug logs out (ZD_DIAG 0, config.h).
 ifeq ($(strip $(ZD_RELEASE)), yes)
