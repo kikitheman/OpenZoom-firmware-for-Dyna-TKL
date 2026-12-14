@@ -81,7 +81,8 @@ Everything here was read over the module's Bluetooth OTA service with read comma
 What this means:
 
 - **Recovery without soldering is likely possible through the keyboard itself.** The keyboard processor's UART5 (PB6/PB4) is wired to the module's PA0/PA1, and the ROM listens there after every module reset. If the keyboard can reset or power-cycle the module (one of the control pins PA4, PA11, PC15 may switch its power; unknown) and answer `FR8000OK` within 30 ms, it can erase and write the module's flash. And a broken image leaves the ROM in the boot loader for good, which is the easy case.
-- **First step, passive:** the keyboard firmware now keeps the first 24 raw bytes it hears from the module after start-up or after a pin-set change, with the time of the first byte (`python tools/winhid.py screen boot`). If `freqchip` shows up, the keyboard sees the boot window. This sends nothing new to the module. Not yet run on hardware.
+- **First step, passive:** the keyboard firmware now keeps the first 24 raw bytes it hears from the module after start-up or after a pin-set change, with the time of the first byte (`python tools/winhid.py screen boot`). If `freqchip` shows up, the keyboard sees the boot window. This sends nothing new to the module.
+  - **Result (2026-12-14, owner's keyboard):** run after the restart at the end of a DFU flash, and again after the owner unplugged and replugged the keyboard (it has no power switch). Both times: first byte after 303 ms, normal module frames (`a5 35 …`, `a5 38 …`, `a5 fe …`), no `freqchip`. The same 303 ms both times suggests these are the module's replies to the keyboard's first commands, not a module start. ASSUMPTION: the battery keeps the module powered, so these keyboard resets did not reset the module and there was no boot window to catch. Open: whether any keyboard pin can reset or power the module.
 
 ### Second decompilation pass (2026-12-14, offline)
 
