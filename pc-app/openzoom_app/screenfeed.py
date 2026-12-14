@@ -1,0 +1,226 @@
+"""Live data for the keyboard screen: the PC measures, the OpenZoom screen firmware (v5 and later) shows.
+
+Values go out as command 0x70 (00, first slot, count, then count 16-bit little-endian values; 0x8000 = no value) and
+strings as 0x71 (00, slot, length, text). Which slot appears where is up to the theme (screentheme.SLOTS lists what this
+module fills). A value that no source can provide is sent as "no value" and shown as "--": nothing is invented.
+
+Resource use: one frame of about 55 bytes a second; the sensors are read with psutil (cheap), the graphics card with
+nvidia-smi every 3 seconds when it is installed, ping with one TCP connection every 5 seconds.
+"""
+import socket
+import subprocess
+import threading
+import time
+
+from . import oza, screentheme as T
+from .weather import screen_frame
+
+NO_VALUE = -0x8000
+GPU_EVERY_S = 3.0
+PING_EVERY_S = 5.0
+GB = 1024.0 ** 3
+
+
+def value_frames(values: dict):
+    """{slot: int or None} -> the 0x70 frames that carry slots 0 to the highest given (one frame)."""
+    if not values:
+        return []
+    last = max(values)
+    first = 0
+    count = last - first + 1
+    payload = bytearray((0, first, count))
+    for slot in range(first, last + 1):
+        v = values.get(slot)
+        v = NO_VALUE if v is None else max(-0x7FFF, min(0x7FFF, int(round(v))))
+        payload += v.to_bytes(2, "little", signed=True)
+    return [screen_frame(0x70, bytes(payload))]
+
+
+def string_frame(slot: int, text: str) -> bytes:
+    data = text.encode("latin-1", "replace")[:31]
+    return screen_frame(0x71, bytes((0, slot, len(data))) + data)
+
+
+def parse_nvidia_smi(text: str):
+    """The csv line of `nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,clocks.sm,power.draw
+    --format=csv,noheader,nounits` -> dict or None."""
+    try:
+        row = text.strip().splitlines()[0].split(",")
+        util, used, total, clock, power = [float(x) for x in row[:5]]
+    except (IndexError, ValueError):
+        return None
+    return {"util": util, "mem_used": used, "mem_total": total, "clock": clock, "power": power}
+
+
+def _run(args, timeout=2.0):
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, creationflags=flags)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def tcp_ping_ms(host: str, port: int = 443, timeout: float = 0.8):
+    t0 = time.perf_counter()
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            pass
+    except OSError:
+        return None
+    return (time.perf_counter() - t0) * 1000.0
+
+
+class Collector:
+    """Reads what the PC can provide. Every argument can be replaced in tests."""
+
+    def __init__(self, monitor=None, ps=None, smi=None, ping=None, host="1.1.1.1", clock=time.monotonic, disk_path=None):
+        self.monitor, self.ps, self.smi, self.ping, self.clock = monitor, ps, smi, ping, clock
+        self.host = host
+        self.disk_path = disk_path
+        self._net = self._disk = None
+        self._gpu = (-1e9, None)
+        self._ping = (-1e9, None)
+
+    def _psutil(self):
+        if self.ps is None:
+            try:
+                import psutil
+                self.ps = psutil
+            except ImportError:
+                self.ps = False
+        return self.ps or None
+
+    def _rates(self, prev, cur, now, fields):
+        if prev is None:
+            return None
+        dt = now - prev[0]
+        if dt <= 0:
+            return None
+        return [max(0.0, (cur[i] - prev[1][i]) / dt) for i in range(len(fields))]
+
+    def values(self) -> dict:
+        v = {slot: None for slot in T.SLOTS.values()}
+        S = T.SLOTS
+        now = self.clock()
+        if self.monitor is not None:
+            try:
+                m = self.monitor.sample()
+                v[S["cpu_temp"]] = m["cpu"].value
+                v[S["gpu_temp"]] = m["gpu"].value
+                v[S["cpu_fan"]] = m["fan"].value
+            except Exception:
+                pass
+        ps = self._psutil()
+        if ps:
+            try:
+                v[S["cpu_load"]] = ps.cpu_percent(interval=None)
+                mem = ps.virtual_memory()
+                v[S["ram_pct"]] = mem.percent
+                v[S["ram_used"]] = (mem.total - mem.available) / GB * 10
+                v[S["ram_total"]] = mem.total / GB * 10
+                f = ps.cpu_freq()
+                v[S["cpu_mhz"]] = f.current if f else None
+            except Exception:
+                pass
+            try:
+                n = ps.net_io_counters()
+                cur = (n.bytes_recv, n.bytes_sent)
+                r = self._rates(self._net, cur, now, cur)
+                self._net = (now, cur)
+                if r:
+                    v[S["net_down"]], v[S["net_up"]] = r[0] / 1e6 * 10, r[1] / 1e6 * 10
+            except Exception:
+                pass
+            try:
+                d = ps.disk_io_counters()
+                cur = (d.read_bytes, d.write_bytes)
+                r = self._rates(self._disk, cur, now, cur)
+                self._disk = (now, cur)
+                if r:
+                    v[S["disk_read"]], v[S["disk_write"]] = r[0] / 1e6 * 10, r[1] / 1e6 * 10
+                path = self.disk_path or ("C:\\" if __import__("os").name == "nt" else "/")
+                v[S["disk_pct"]] = ps.disk_usage(path).percent
+            except Exception:
+                pass
+        if now - self._gpu[0] >= GPU_EVERY_S:
+            text = (self.smi or (lambda: _run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,"
+                                               "clocks.sm,power.draw", "--format=csv,noheader,nounits"])))()
+            self._gpu = (now, parse_nvidia_smi(text) if text else None)
+        g = self._gpu[1]
+        if g:
+            v[S["gpu_load"]] = g["util"]
+            v[S["vram_pct"]] = g["mem_used"] / g["mem_total"] * 100 if g["mem_total"] else None
+            v[S["vram_used"]] = g["mem_used"] / 1024 * 10
+            v[S["vram_total"]] = g["mem_total"] / 1024 * 10
+            v[S["gpu_mhz"]] = g["clock"]
+            v[S["power"]] = g["power"]
+        if now - self._ping[0] >= PING_EVERY_S:
+            self._ping = (now, (self.ping or tcp_ping_ms)(self.host))
+        v[S["ping"]] = self._ping[1]
+        return {k: (None if x is None else int(round(x))) for k, x in v.items()}
+
+
+def usb_sender():
+    """-> send(frames): opens the keyboard's raw HID interface, checks that the screen runs the OpenZoom firmware
+    (cached for 30 s), sends the frames. Raises oza.OzaError with a short reason."""
+    from . import hid as hidt, weather
+    state = {"checked": -1e9, "ok": False}
+
+    def send(frames):
+        with weather._send_lock:
+            path = hidt.find_raw_path()
+            if not path:
+                raise oza.OzaError("Keyboard not found (USB cable).")
+            t = hidt.Transport(path)
+            try:
+                link = oza.UsbLink(t)
+                if time.monotonic() - state["checked"] > 30:
+                    state["ok"] = oza.is_openzoom_screen(link)
+                    state["checked"] = time.monotonic()
+                if not state["ok"]:
+                    raise oza.OzaError("The screen does not run the OpenZoom screen firmware.")
+                for f in frames:
+                    link.send(f)
+            finally:
+                t.close()
+    return send
+
+
+class Feeder:
+    """Sends the values to the screen on a background thread. status() says how it is going."""
+
+    def __init__(self, collector, send, interval_s=1.0, sleep=None):
+        self.collector, self.send, self.interval = collector, send, interval_s
+        self._stop = threading.Event()
+        self._thread = None
+        self.note = "Off."
+        self.sent = 0
+        self._sleep = sleep or self._stop.wait
+        self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
+
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self.run, daemon=True, name="openzoom-feed")
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self.note = "Off."
+
+    def run(self):
+        while not self._stop.is_set():
+            t0 = time.monotonic()
+            if self.paused.is_set():
+                self.note = "Paused during the upload."
+                self._sleep(0.2)
+                continue
+            try:
+                self.send(value_frames(self.collector.values()))
+                self.sent += 1
+                self.note = "Sending every %g s (%d sent)." % (self.interval, self.sent)
+            except Exception as e:                     # the keyboard is often just not connected
+                self.note = str(e)
+            self._sleep(max(0.05, self.interval - (time.monotonic() - t0)))

@@ -76,11 +76,17 @@ def _changed_mask(a, b, tolerance: int):
     return worst.point(lambda v: 255 if v > tolerance else 0)
 
 
-def index_frames(frames, dither: bool = False, colours: int = 256, tolerance: int = 0):
+TOLERANCE_LADDER = (12, 24, 40, 56, 80, 120, 255)
+
+
+def index_frames(frames, dither: bool = False, colours: int = 256, tolerance: int = 0, max_pixels=None):
     """PIL RGB frames (WIDTH x HEIGHT) -> (palette as RGB565 list, list of index bytes per frame).
     tolerance > 0: a pixel keeps what the screen already shows unless some channel changes by more than
     tolerance (0-255). The comparison is against the screen, not the previous source frame, so the error
-    never grows above tolerance."""
+    never grows above tolerance.
+    max_pixels: per frame, the most pixels that may change (a list as long as frames, entry 0 unused). A frame that
+    changes more leaves out larger and larger colour changes, only for that frame, until it fits; quiet frames
+    stay as sharp as tolerance allows."""
     from PIL import Image
     if not frames:
         raise OzaError("No frames.")
@@ -90,14 +96,19 @@ def index_frames(frames, dither: bool = False, colours: int = 256, tolerance: in
     pal_img = _palette_image(frames, colours)
     dmode = Image.Dither.FLOYDSTEINBERG if dither else Image.Dither.NONE
     quant = [f.convert("RGB").quantize(palette=pal_img, dither=dmode) for f in frames]
-    if tolerance <= 0:
+    if tolerance <= 0 and max_pixels is None:
         indexed = [q.tobytes() for q in quant]
     else:
         shown = quant[0].convert("RGB")
         indexed = [quant[0].tobytes()]
-        for q in quant[1:]:
+        for j, q in enumerate(quant[1:], 1):
             rgb = q.convert("RGB")
-            shown = Image.composite(rgb, shown, _changed_mask(rgb, shown, tolerance))
+            ladder = [tolerance] + [t for t in TOLERANCE_LADDER if t > tolerance]
+            for tol in ladder:
+                mask = _changed_mask(rgb, shown, tol)
+                if max_pixels is None or tol == ladder[-1] or mask.histogram()[255] <= max_pixels[j]:
+                    break
+            shown = Image.composite(rgb, shown, mask)
             indexed.append(shown.quantize(palette=pal_img, dither=Image.Dither.NONE).tobytes())
     raw = pal_img.getpalette()[:768]
     used = max(max(ix) for ix in indexed) + 1
@@ -213,13 +224,18 @@ def decode_frame(code: bytes, screen: bytearray) -> int:
 # ---------------------------------------------------------------- image
 
 def build(frames, delays_ms, dither: bool = False, colours: int = 256, tolerance: int = 0,
-          limit: int = MAX_IMAGE) -> bytes:
-    """PIL RGB frames + per-frame delays (ms) -> OZA1 image (with its magic). Raises OzaError if larger than limit."""
+          limit: int = MAX_IMAGE, speed: float = 0.0) -> bytes:
+    """PIL RGB frames + per-frame delays (ms) -> OZA1 image (with its magic). Raises OzaError if larger than limit.
+    speed > 0: every frame may change only as many pixels as the screen can draw in that share of the previous
+    frame's delay (see index_frames max_pixels); 0.7 is a good value."""
     if len(frames) != len(delays_ms):
         raise OzaError("One delay per frame.")
     if len(frames) > 0xFFFF:
         raise OzaError("Too many frames.")
-    pal, idx = index_frames(frames, dither, colours, tolerance)
+    max_pixels = None
+    if speed > 0:
+        max_pixels = [0] + [int(speed * d * 1000 / COST_PIXEL_US) for d in delays_ms[:-1]]
+    pal, idx = index_frames(frames, dither, colours, tolerance, max_pixels)
     n = len(idx)
     key = encode_frame(idx[0])
     codes = [encode_frame(idx[j], idx[j - 1]) for j in range(1, n)]
@@ -263,37 +279,130 @@ def every_nth(frames, delays_ms, step: int):
 # Gentlest first: (colours, tolerance). Frame skipping comes after the last of these.
 FIT_LEVELS = ((256, 0), (256, 12), (128, 24), (64, 40))
 
+# What drawing costs on the screen (screen firmware v5, measured on the owner's keyboard on 2026-12-14 with two 40-frame
+# clips: 741 windows + 31675 pixels per frame took 69.5 ms, 59 windows + 43236 pixels took 81.0 ms; whole-screen redraw
+# 102 ms). The pixels dominate; opening a display window is almost free.
+COST_PIXEL_US = 1.85
+COST_WINDOW_US = 14.0
+SMOOTH_AVG = 0.9          # the average draw time may use this much of the average frame delay ...
+SMOOTH_LATE = 0.08        # ... and at most this share of the frames may take longer than 1.15 times their delay
 
-def build_fit(frames, delays_ms, limit: int = MAX_IMAGE, log=print):
+
+def entry_cost_ms(img: bytes, offset: int, pixel_us: float = COST_PIXEL_US, window_us: float = COST_WINDOW_US) -> float:
+    """Estimated time the screen needs to draw the change list at offset (same windows as the screen firmware opens)."""
+    p, pos, open_end, windows, pixels = offset, 0, None, 0, 0
+    area = WIDTH * HEIGHT
+    while True:
+        c = img[p]
+        p += 1
+        if c == 0xFF:
+            break
+        if c < 0xC0:
+            op, n = c >> 6, (c & 63) + 1
+        else:
+            op, n = c & 3, img[p] | img[p + 1] << 8
+            p += 2
+        if op == 0:
+            open_end = None
+            pos += n
+            continue
+        p += 1 if op == 1 else n
+        while n and pos < area:
+            if open_end is None:
+                x = pos % WIDTH
+                open_end = pos + (WIDTH - x) if x else area
+                windows += 1
+            k = min(n, open_end - pos)
+            pos += k
+            n -= k
+            pixels += k
+            if pos == open_end:
+                open_end = None
+    return (pixels * pixel_us + windows * window_us) / 1000.0
+
+
+def play_cost(img: bytes, pixel_us: float = COST_PIXEL_US, window_us: float = COST_WINDOW_US):
+    """-> (average draw time ms, share of frames that take longer than 1.15 times their delay, average delay ms) over
+    the change lists the screen draws while looping (entries 1 to n-1; the key frame is drawn once)."""
+    info = parse(img)
+    n = info["frames"]
+    if n < 2:
+        return 0.0, 0.0, 0.0
+    costs = [entry_cost_ms(img, info["table"][j][0], pixel_us, window_us) for j in range(1, n)]
+    delays = [info["table"][j][1] for j in range(1, n)]
+    late = sum(1 for c, d in zip(costs, delays) if c > 1.15 * d)
+    return sum(costs) / len(costs), late / len(costs), sum(delays) / len(delays)
+
+
+def plays_smoothly(img: bytes) -> bool:
+    avg, late, delay = play_cost(img)
+    return avg <= SMOOTH_AVG * delay and late <= SMOOTH_LATE
+
+
+# Stronger first: how much a small colour change may be left out so that less has to be drawn.
+SMOOTH_LEVELS = FIT_LEVELS + ((64, 56), (64, 80))
+
+
+def build_fit(frames, delays_ms, limit: int = MAX_IMAGE, log=print, smooth: bool = True):
     """Like build, but if the animation does not fit, lose detail step by step until it does:
     colour tolerance, fewer colours, then fewer frames (played for as long as before).
+    smooth=True also wants the screen to be able to draw it in time (about 540 pixels a millisecond): a clip that
+    changes too many pixels per frame loses detail, then frames, until it plays at its own speed.
     Returns (image, description of what was given up)."""
     size = None
-    for colours, tol in FIT_LEVELS:
+    levels = SMOOTH_LEVELS if smooth else FIT_LEVELS
+    for colours, tol in levels:
         try:
             img = build(frames, delays_ms, colours=colours, tolerance=tol, limit=limit)
         except TooLarge as e:
             size = e.size
             log(f"{len(frames)} frames, {colours} colours, tolerance {tol}: {size // 1024} KB, too large")
             continue
+        if smooth and len(frames) > 1 and not plays_smoothly(img):
+            avg, late, delay = play_cost(img)
+            log(f"{len(frames)} frames, {colours} colours, tolerance {tol}: the screen needs {avg:.0f} ms a frame, "
+                f"{delay:.0f} ms asked for")
+            for speed in (0.7, 0.5):
+                try:
+                    img = build(frames, delays_ms, colours=colours, tolerance=tol, limit=limit, speed=speed)
+                except TooLarge:
+                    continue
+                if plays_smoothly(img):
+                    avg, late, delay = play_cost(img)
+                    log(f"busy frames given less detail: the screen needs {avg:.0f} ms a frame")
+                    return img, _describe(colours, tol, 1, True)
+            continue
         return img, _describe(colours, tol, 1)
-    colours, tol = FIT_LEVELS[-1]
-    step = max(2, -(-size * 21 // (limit * 20)))     # a first guess from the last size, 5 % margin
+    colours, tol = levels[-1]
+    step = 2
+    if size is not None:
+        step = max(2, -(-size * 21 // (limit * 20)))     # a first guess from the last size, 5 % margin
     while True:
         f2, d2 = every_nth(frames, delays_ms, step)
         try:
-            return build(f2, d2, colours=colours, tolerance=tol, limit=limit), _describe(colours, tol, step)
+            img = build(f2, d2, colours=colours, tolerance=tol, limit=limit)
         except TooLarge as e:
             log(f"every {step}th frame ({len(f2)} frames): {e.size // 1024} KB, too large")
             if len(f2) == 1:
                 raise
             step += 1
+            continue
+        if smooth and len(f2) > 1 and not plays_smoothly(img):
+            avg, late, delay = play_cost(img)
+            log(f"every {step}th frame: the screen needs {avg:.0f} ms a frame, {delay:.0f} ms asked for")
+            if len(f2) == 2:
+                return img, _describe(colours, tol, step)
+            step += 1
+            continue
+        return img, _describe(colours, tol, step)
 
 
-def _describe(colours: int, tol: int, step: int) -> str:
-    if (colours, tol, step) == (256, 0, 1):
+def _describe(colours: int, tol: int, step: int, busy: bool = False) -> str:
+    if (colours, tol, step, busy) == (256, 0, 1, False):
         return "lossless"
     parts = []
+    if busy:
+        parts.append("busy frames given less detail so the screen keeps up")
     if colours < 256:
         parts.append(f"{colours} colours")
     if tol:

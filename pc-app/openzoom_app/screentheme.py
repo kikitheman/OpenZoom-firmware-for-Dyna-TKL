@@ -13,15 +13,20 @@ import struct
 WIDTH, HEIGHT = 320, 172
 MAGIC = b"OZT1"
 HEADER = 64
-MAX_WIDGETS = 24
+MAX_WIDGETS = 48
+MAX_PAGES = 8
+VALUES = 32                       # value slots the PC can feed (command 0x70)
+STRINGS = 4                       # string slots (command 0x71)
 MAX_FONTS = 4
 AREA = 0x40000                    # bytes the screen keeps for the theme (0xFB0000..0xFF0000)
 MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
-(T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT) = range(1, 12)
+(T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK) = range(1, 17)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
-           T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle"}
+           T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
+           T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number"}
 LEFT, CENTRE, RIGHT = 0, 1, 2
 TIME_SECONDS, TIME_12H, TIME_AMPM = 1, 2, 4
 
@@ -46,6 +51,13 @@ def to_hex(c565: int) -> str:
     r, g, b = (c565 >> 11) << 3, ((c565 >> 5) & 63) << 2, (c565 & 31) << 3
     return "#%02x%02x%02x" % (r | r >> 5, g | g >> 6, b | b >> 5)
 
+
+# Value slots the PC feeds with command 0x70 (screenfeed.py) and the pages read. Units are what the screen shows.
+SLOTS = {"cpu_temp": 0, "gpu_temp": 1, "cpu_load": 2, "gpu_load": 3, "ram_pct": 4, "vram_pct": 5, "cpu_mhz": 6,
+         "gpu_mhz": 7, "cpu_fan": 8, "gpu_fan": 9, "case_fan": 10, "pump": 11, "coolant": 12, "power": 13,
+         "net_down": 14, "net_up": 15, "ping": 16, "disk_pct": 17, "disk_read": 18, "disk_write": 19,
+         "ram_used": 20, "ram_total": 21, "vram_used": 22, "vram_total": 23}   # 24 to 31: not used yet
+# C and % as they are; MHz and RPM as they are; speeds in 0.1 MB/s; sizes in 0.1 GB; ping in ms.
 
 BLACK, WHITE, GREY, GREEN, YELLOW, CYAN, RED = 0x0000, 0xFFFF, 0x8410, 0x07E0, 0xFFE0, 0x07FF, 0xF800
 
@@ -99,13 +111,17 @@ _GLYPHS = {
 
 class Widget:
     def __init__(self, type, x=0, y=0, font=0, scale=1, align=LEFT, w=0, h=0, fg=WHITE, bg=BLACK, alt=0, alt2=0,
-                 flags=0, text=""):
+                 flags=0, text="", slot=0, dec=0, warn=0, crit=0):
         self.type, self.x, self.y, self.font, self.scale, self.align = type, x, y, font, scale, align
         self.w, self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, self.text = w, h, fg, bg, alt, alt2, flags, text
+        # version 2: value/bar/string slot; dec = decimals (value) or visible characters (string); warn and crit are
+        # thresholds (0 = none) that switch the colour to alt and alt2; for a clock, warn is its time zone offset in minutes
+        self.slot, self.dec, self.warn, self.crit = slot, dec, warn, crit
 
     def pack(self, text_off: int) -> bytes:
         return struct.pack("<BBBBHHHHHHHHHH", self.type, self.font, self.scale, self.align, self.x, self.y, self.w,
-                           self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, text_off)
+                           self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, text_off) + \
+            struct.pack("<BBhhxx", self.slot, self.dec, self.warn, self.crit)
 
 
 class Font:
@@ -177,9 +193,14 @@ class Theme:
         for w in self.widgets:
             if w.font > len(self.fonts) or not 1 <= w.scale <= 8 or w.align > 2 or len(w.text.encode("latin-1", "replace")) > TEXT_MAX:
                 raise ThemeError("An item has a font, scale, alignment or text the screen cannot use.")
+        if sum(1 for w in self.widgets if w.type == T_PAGE) >= MAX_PAGES:
+            raise ThemeError(f"At most {MAX_PAGES} pages.")
+        for w in self.widgets:
+            if w.type in (T_VALUE, T_BAR) and not 0 <= w.slot < VALUES or w.type == T_STRING and not 0 <= w.slot < STRINGS:
+                raise ThemeError("An item reads a value slot the screen does not have.")
         out = bytearray(HEADER)
         woff = len(out)
-        out += bytes(24 * len(self.widgets))
+        out += bytes(32 * len(self.widgets))
         text_offs = []
         for w in self.widgets:
             if w.text:
@@ -188,7 +209,7 @@ class Theme:
             else:
                 text_offs.append(0)
         for i, w in enumerate(self.widgets):
-            out[woff + 24 * i:woff + 24 * i + 24] = w.pack(text_offs[i])
+            out[woff + 32 * i:woff + 32 * i + 32] = w.pack(text_offs[i])
         font_offs = []
         for f in self.fonts:
             while len(out) % 4:
@@ -204,7 +225,7 @@ class Theme:
         if len(out) > MAX_IMAGE:
             raise ThemeError(f"The theme is {len(out) // 1024} KB; the screen keeps {MAX_IMAGE // 1024} KB. "
                              "Use a smaller font size or fewer bits per pixel.")
-        struct.pack_into("<4sIBBBBHHI", out, 0, MAGIC, len(out), 1, len(self.widgets), self.start_page, 0, self.bg, 0, woff)
+        struct.pack_into("<4sIBBBBHHI", out, 0, MAGIC, len(out), 2, len(self.widgets), self.start_page, 0, self.bg, 0, woff)
         for i, off in enumerate(font_offs):
             struct.pack_into("<I", out, 20 + 4 * i, off)
         return bytes(out)
@@ -219,7 +240,8 @@ def parse(img: bytes):
     if len(img) < HEADER or img[:4] != MAGIC:
         bad()
     size, version, count, start, _, bg, _, woff = struct.unpack_from("<IBBBBHHI", img, 4)
-    if size != len(img) or version != 1 or count > MAX_WIDGETS or woff < HEADER or woff > size or (size - woff) // 24 < count:
+    wsize = {1: 24, 2: 32}.get(version)
+    if size != len(img) or not wsize or count > MAX_WIDGETS or woff < HEADER or woff > size or (size - woff) // wsize < count:
         bad()
     fonts = []
     for i in range(MAX_FONTS):
@@ -241,15 +263,22 @@ def parse(img: bytes):
             glyphs.append((gw, img[goff:goff + row * height]))
         fonts.append(Font(height, bpp, first, glyphs, spacing))
     widgets = []
+    markers = 0
     for i in range(count):
-        t, font, scale, align, x, y, w, h, fg, wbg, alt, alt2, flags, toff = struct.unpack_from("<BBBBHHHHHHHHHH", img, woff + 24 * i)
-        if t == 0 or t > T_RECT or font > MAX_FONTS or (font and fonts[font - 1] is None) or not 1 <= scale <= 8 or align > 2 or toff >= size:
+        t, font, scale, align, x, y, w, h, fg, wbg, alt, alt2, flags, toff = struct.unpack_from("<BBBBHHHHHHHHHH", img, woff + wsize * i)
+        slot = dec = warn = crit = 0
+        if wsize == 32:
+            slot, dec, warn, crit = struct.unpack_from("<BBhh", img, woff + wsize * i + 24)
+        markers += t == T_PAGE
+        if (t == 0 or t >= T_WEEK + 1 or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+                or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
+                or (t in (T_VALUE, T_BAR, T_STRING) and slot >= VALUES)):
             bad()
         text = ""
         if toff:
             e = img.index(b"\0", toff) if b"\0" in img[toff:] else size
             text = img[toff:min(e, toff + TEXT_MAX)].decode("latin-1")
-        widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text))
+        widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit))
     return bg, start, widgets, fonts
 
 
@@ -259,9 +288,12 @@ class State:
     """What the status page shows: the keyboard's status frame, the clock and the date."""
 
     def __init__(self, charge=0, battery=87, os=1, conn=5, layer=1, leds=0, sod=13 * 3600 + 7 * 60 + 9, year=2026,
-                 month=12, day=14, weekday=1):
+                 month=12, day=14, weekday=1, values=None, strings=None, ms=0):
         self.charge, self.battery, self.os, self.conn, self.layer, self.leds = charge, battery, os, conn, layer, leds
         self.sod, self.year, self.month, self.day, self.weekday = sod, year, month, day, weekday
+        self.values = dict(values or {})                 # slot -> int16 (a slot that is missing shows "--")
+        self.strings = list(strings or []) + [""] * STRINGS
+        self.ms = ms
 
 
 _MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
@@ -273,6 +305,33 @@ def _blend(bg, fg, level, top):
     g = (((bg >> 5) & 63) * (top - level) + ((fg >> 5) & 63) * level + top // 2) // top
     b = ((bg & 31) * (top - level) + (fg & 31) * level + top // 2) // top
     return r << 11 | g << 5 | b
+
+
+def iso_week(year, month, day, weekday):
+    """ISO 8601 week number with the integer arithmetic the screen firmware uses (weekday 0 = Sunday)."""
+    def weeks(y):
+        p = (y + y // 4 - y // 100 + y // 400) % 7
+        q = (y - 1 + (y - 1) // 4 - (y - 1) // 100 + (y - 1) // 400) % 7
+        return 52 + (p == 4 or q == 3)
+    before = (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
+    leap = (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
+    doy = before[month - 1] + day + (1 if month > 2 and leap else 0)
+    w = (doy + 10 - (weekday or 7)) // 7
+    if w < 1:
+        return weeks(year - 1)
+    return 1 if w > weeks(year) else w
+
+
+def _value_text(w, s, label):
+    if w.slot not in s.values:
+        return "--", None
+    v = int(s.values[w.slot])
+    div = 10 ** min(w.dec, 3)
+    a = abs(v)
+    text = ("-" if v < 0 else "") + "%d" % (a // div)
+    if div > 1:
+        text += "." + ("%0*d" % (len(str(div)) - 1, a % div))
+    return (text + label)[:TEXT_MAX], v
 
 
 def _content(w, s, label):
@@ -293,7 +352,7 @@ def _content(w, s, label):
     if w.type == T_TIME:
         if s.sod < 0:
             return ("--:--:--" if flags & 1 else "--:--"), fg, bg
-        t = s.sod % 86400
+        t = (s.sod + w.warn * 60) % 86400      # a clock's warn field is its time zone offset in minutes
         hour = t // 3600
         shown = (hour % 12 or 12) if flags & 2 else hour
         text = ("%d" if flags & 2 else "%02d") % shown + ":%02d" % (t // 60 % 60)
@@ -323,6 +382,27 @@ def _content(w, s, label):
         if not s.leds & 2:
             return None
         return (label if label else "CAPS"), fg, w.alt
+    if w.type == T_VALUE:
+        text, v = _value_text(w, s, label)
+        if v is not None:
+            if w.crit and v >= w.crit:
+                fg = w.alt2
+            elif w.warn and v >= w.warn:
+                fg = w.alt
+        return text, fg, bg
+    if w.type == T_STRING:
+        text = s.strings[w.slot % STRINGS].encode("latin-1", "replace").decode("latin-1")[:TEXT_MAX]
+        maxc = w.dec if 0 < w.dec <= TEXT_MAX else TEXT_MAX
+        if len(text) > maxc:
+            steps = len(text) - maxc
+            phase = (s.ms // 300) % (steps + 8)
+            off = 0 if phase < 4 else (phase - 4 if phase < 4 + steps else steps)
+            text = text[off:off + maxc]
+        return text, fg, bg
+    if w.type == T_WEEK:
+        if not s.year or not 1 <= s.month <= 12 or s.day < 1:
+            return (label[:TEXT_MAX - 2] + "--"), fg, bg
+        return label[:TEXT_MAX - 2] + "%02d" % iso_week(s.year, s.month, s.day, s.weekday), fg, bg
     return "", fg, bg
 
 
@@ -408,12 +488,50 @@ def _battery_icon(cv, w, s):
         cv.fill(x + (5 + fill) * k, y + 5 * k, (31 - fill) * k, 14 * k, bg)
 
 
-def render(theme, state=None):
+def _bar(cv, w, s):
+    v = s.values.get(w.slot)
+    pct = 0 if v is None or v < 0 else min(int(v), 100)
+    col, track = w.fg, w.bg
+    if v is not None and w.crit and v >= w.crit:
+        col = w.alt2
+    elif v is not None and w.warn and v >= w.warn:
+        col = w.alt
+    if not w.w or not w.h or w.x + w.w > WIDTH or w.y + w.h > HEIGHT:
+        return
+    fill = w.w * pct // 100
+    if fill:
+        cv.fill(w.x, w.y, fill, w.h, col)
+    if fill < w.w:
+        cv.fill(w.x + fill, w.y, w.w - fill, w.h, track)
+
+
+def split_pages(widgets, bg):
+    """-> [(background, [widgets])]: widgets before the first page marker are page 0."""
+    pages = [(bg, [])]
+    for w in widgets:
+        if w.type == T_PAGE:
+            pages.append((w.fg, []))
+        else:
+            pages[-1][1].append(w)
+    return pages
+
+
+def page_count(theme) -> int:
+    parsed = parse(theme.build() if isinstance(theme, Theme) else theme)
+    return len(split_pages(parsed[2], parsed[0]))
+
+
+def render(theme, state=None, page=0):
     """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page."""
-    bg, _, widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
+    bg, _, all_widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
     s = state or State()
+    pages = split_pages(all_widgets, bg)
+    bg, widgets = pages[page if 0 <= page < len(pages) else 0]
     cv = _Canvas(bg)
     for w in widgets:
+        if w.type == T_BAR:
+            _bar(cv, w, s)
+            continue
         if w.type == T_RECT:
             if w.x < WIDTH and w.y < HEIGHT:
                 cv.fill(w.x, w.y, min(w.w, WIDTH - w.x), min(w.h, HEIGHT - w.y), w.fg)
@@ -453,7 +571,7 @@ DEFAULT_OPTIONS = {
     "hour12": False, "seconds": True, "ampm": False,
     "clock_scale": 6, "show_conn": True, "show_battery_text": True, "show_battery_icon": True,
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
-    "date_format": 0, "start_page": 0, "label": "",
+    "date_format": 0, "start_page": 0, "label": "", "page_system": False, "feed": False, "feed_host": "1.1.1.1",
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
 }
 
@@ -486,6 +604,49 @@ def _face(o, which):
     if not path:
         return None
     return font_from_file(path, px, int(o["font_bpp"]))
+
+
+def system_page(o: dict, bg: int) -> list:
+    """The widgets of a system monitor page (started by a page marker): temperatures, loads, memory, fans, network."""
+    dim, text, accent = hex565(o["dim"]), hex565(o["text"]), hex565(o["accent"])
+    good, warn, bad = hex565(o["charging"]), YELLOW, hex565(o["low"])
+    track = rgb565(32, 36, 40)
+    ws = [Widget(T_PAGE, fg=bg)]
+
+    def label(y, name):
+        ws.append(Widget(T_TEXT, 4, y, 0, 2, LEFT, fg=dim, bg=bg, text=name))
+
+    def val(x, y, slot, unit="", dec=0, warn_at=0, crit_at=0, colour=None):
+        ws.append(Widget(T_VALUE, x, y, 0, 2, LEFT, fg=colour or text, bg=bg, alt=warn, alt2=bad, slot=SLOTS[slot],
+                         dec=dec, warn=warn_at, crit=crit_at, text=unit))
+
+    def bar(x, y, slot, warn_at=0, crit_at=0):
+        ws.append(Widget(T_BAR, x, y + 3, w=300 - x, h=10, fg=good, bg=track, alt=warn, alt2=bad, slot=SLOTS[slot],
+                         warn=warn_at, crit=crit_at))
+    label(4, "CPU")
+    val(52, 4, "cpu_temp", "C", warn_at=65, crit_at=80, colour=good)
+    val(112, 4, "cpu_load", "%")
+    bar(180, 4, "cpu_load", 70, 90)
+    label(26, "GPU")
+    val(52, 26, "gpu_temp", "C", warn_at=65, crit_at=80, colour=good)
+    val(112, 26, "gpu_load", "%")
+    bar(180, 26, "gpu_load", 70, 90)
+    label(48, "RAM")
+    val(52, 48, "ram_pct", "%")
+    bar(112, 48, "ram_pct", 75, 90)
+    label(70, "VRM")
+    val(52, 70, "vram_pct", "%")
+    bar(112, 70, "vram_pct", 75, 90)
+    label(92, "FAN")
+    val(52, 92, "cpu_fan", " RPM")
+    val(172, 92, "gpu_fan", " RPM")
+    label(114, "NET")
+    val(52, 114, "net_down", "M", dec=1)
+    val(172, 114, "net_up", "M", dec=1)
+    label(136, "PING")
+    val(64, 136, "ping", " ms", warn_at=60, crit_at=120, colour=good)
+    val(184, 136, "disk_pct", "% DISK")
+    return ws
 
 
 def theme_from_options(o: dict) -> Theme:
@@ -543,6 +704,8 @@ def theme_from_options(o: dict) -> Theme:
         ws.append(Widget(T_CAPS, 136 if not tfont else 150, by, tf, ss, LEFT, fg=BLACK, bg=bg, alt=caps))
     if o["show_os"]:
         ws.append(Widget(T_OS, 312, by, tf, ss, RIGHT, fg=dim, bg=bg))
+    if o.get("page_system"):
+        ws += system_page(o, bg)
     return Theme(bg, int(o["start_page"]), ws, fonts)
 
 

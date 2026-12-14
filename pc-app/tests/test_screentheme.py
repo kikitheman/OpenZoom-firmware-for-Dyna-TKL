@@ -42,8 +42,14 @@ def own_font(height=14, bpp=4, first=32, last=126, seed=3):
     return T.Font(height, bpp, first, glyphs, spacing=2, name="own")
 
 
-def c_picture(c_renderer, tmp_path, img, st):
+def c_picture(c_renderer, tmp_path, img, st, page=0):
     exe, env = c_renderer
+    env = dict(env, TH_PAGE=str(page), TH_MS=str(st.ms))
+    if st.values:
+        env["TH_VALUES"] = ",".join("%d=%d" % kv for kv in sorted(st.values.items()))
+    strs = [(i, t) for i, t in enumerate(st.strings[:T.STRINGS]) if t]
+    if strs:
+        env["TH_STR"] = ";".join("%d=%s" % kv for kv in strs)
     f, out = tmp_path / "t.ozt", tmp_path / "t.rgb"
     f.write_bytes(img)
     args = [str(v) for v in (st.charge, st.battery, st.os, st.conn, st.layer, st.leds, st.sod, st.year, st.month, st.day, st.weekday)]
@@ -97,7 +103,7 @@ def test_image_is_checked_like_the_firmware_checks_it():
     th.widgets[0].font = 2
     with pytest.raises(T.ThemeError):
         th.build()
-    th = T.Theme(widgets=[T.Widget(T.T_TIME)] * 25)
+    th = T.Theme(widgets=[T.Widget(T.T_TIME)] * 49)
     with pytest.raises(T.ThemeError):
         th.build()
 
@@ -192,3 +198,61 @@ def test_theme_tab_builds_and_sends(tmp_path, monkeypatch):
         assert settings.load()["screen_theme"]["clock"] == T.PRESETS["Terminal"]["clock"]
     finally:
         root.destroy()
+
+
+def test_iso_week_matches_the_calendar():
+    import datetime
+    d = datetime.date(2000, 1, 1)
+    while d.year <= 2100:
+        wd = (d.weekday() + 1) % 7                     # 0 = Sunday
+        assert T.iso_week(d.year, d.month, d.day, wd) == d.isocalendar()[1], d
+        d += datetime.timedelta(days=1)
+
+
+def feed_theme():
+    """Two pages built by hand with every version 2 widget."""
+    ws = [T.Widget(T.T_TEXT, 8, 6, 0, 2, T.LEFT, fg=T.WHITE, text="SYSTEM"),
+          T.Widget(T.T_VALUE, 8, 30, 0, 3, T.LEFT, fg=T.GREEN, alt=T.YELLOW, alt2=T.RED, slot=0, dec=0, warn=65, crit=80, text="C"),
+          T.Widget(T.T_VALUE, 160, 30, 0, 3, T.LEFT, fg=T.CYAN, slot=1, dec=2, text=" V"),
+          T.Widget(T.T_VALUE, 8, 60, 0, 2, T.LEFT, fg=T.WHITE, slot=2, dec=1),
+          T.Widget(T.T_BAR, 8, 90, w=200, h=12, fg=T.GREEN, bg=0x2104, alt=T.YELLOW, alt2=T.RED, slot=3, warn=60, crit=90),
+          T.Widget(T.T_BAR, 8, 110, w=100, h=6, fg=T.CYAN, bg=0x2104, slot=4),
+          T.Widget(T.T_STRING, 8, 130, 0, 2, T.LEFT, fg=T.WHITE, slot=0, dec=14),
+          T.Widget(T.T_TIME, 312, 150, 0, 2, T.RIGHT, fg=T.YELLOW, warn=-90),
+          T.Widget(T.T_PAGE, fg=0x0010),
+          T.Widget(T.T_WEEK, 8, 8, 0, 4, T.LEFT, fg=T.WHITE, text="W"),
+          T.Widget(T.T_TIME, 160, 80, 0, 3, T.CENTRE, fg=T.CYAN, warn=330, flags=T.TIME_12H | T.TIME_AMPM)]
+    return T.Theme(widgets=ws)
+
+
+FEED_STATES = (T.State(values={0: 45, 1: 1234, 2: -57, 3: 40, 4: 100}, strings=["Short"]),
+               T.State(values={0: 72, 1: -5, 2: 999, 3: 75, 4: 0}, strings=["A rather long track title here"], ms=300 * 9),
+               T.State(values={0: 95, 3: 100, 4: 55}, strings=["A rather long track title here"], ms=300 * 40),
+               T.State(sod=3600, year=2025, month=1, day=1, weekday=3), T.State(sod=82000, year=2027, month=1, day=3, weekday=0))
+
+
+def test_value_bar_string_week_and_pages_match_the_firmware(c_renderer, tmp_path):
+    img = feed_theme().build()
+    assert T.page_count(img) == 2
+    for page in (0, 1):
+        for st in FEED_STATES:
+            assert T.render(img, st, page) == c_picture(c_renderer, tmp_path, img, st, page), (page, st.values)
+
+
+def test_a_theme_with_pages_is_checked():
+    th = feed_theme()
+    th.widgets[1].slot = 40
+    with pytest.raises(T.ThemeError):
+        th.build()
+    th = T.Theme(widgets=[T.Widget(T.T_PAGE)] * 8)
+    with pytest.raises(T.ThemeError):
+        th.build()
+
+
+def test_system_page_theme_has_two_pages_and_fits():
+    th = T.theme_from_options(T.options(page_system=True))
+    img = th.build()
+    assert T.page_count(img) == 2 and len(img) <= T.MAX_IMAGE
+    pic = T.render(img, T.State(values={T.SLOTS["cpu_temp"]: 70}), 1)
+    assert pic != T.render(img, T.State(), 1)           # the value reaches the picture
+    assert T.page_count(T.theme_from_options(T.options()).build()) == 1

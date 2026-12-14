@@ -24,7 +24,10 @@
 
 #define THEME_MAGIC 0x31545A4FUL // "OZT1"
 #define THEME_HEADER 64u
-#define THEME_WIDGETS_MAX 24u
+#define THEME_WIDGETS_MAX 48u
+#define THEME_PAGES_MAX 8u
+#define TH_VALUES 32u  // value slots fed by the PC (command 0x70)
+#define TH_STRINGS 4u  // string slots fed by the PC (command 0x71)
 #define THEME_FONTS 4u
 #define TH_TEXT_MAX 31u
 
@@ -40,6 +43,12 @@ enum {
     TW_OS,           // WIN or MAC
     TW_CAPS,         // the text (default CAPS) in fg on alt while Caps Lock is on; nothing while it is off
     TW_RECT,         // a filled rectangle w x h in fg
+    // version 2 widgets (32-byte widgets: slot, dec, warn, crit follow the 24 common bytes)
+    TW_VALUE,        // value slot as a number (dec decimals) + text as unit; fg, alt from warn, alt2 from crit
+    TW_BAR,          // value slot 0-100 as a bar w x h: fill in fg/alt/alt2 (thresholds), track in bg
+    TW_STRING,       // string slot; longer than dec characters (0 = all) scrolls one character at a time
+    TW_PAGE,         // starts the next page; fg = its background colour (widgets before the first one are page 0)
+    TW_WEEK,         // ISO week number (text: prefix, e.g. "W")
     TW_TYPES
 };
 
@@ -60,11 +69,39 @@ struct th_state {
     int32_t  sod;                                    // seconds of the day, -1 = unknown
     uint16_t year;                                   // 0 = date unknown
     uint8_t  month, day, weekday;                    // weekday 0 = Sunday
+    int16_t  val[TH_VALUES];                         // values from the PC; bit n of valid says slot n holds one
+    uint32_t valid;
+    char     str[TH_STRINGS][TH_TEXT_MAX + 1];       // strings from the PC
+    uint32_t ms;                                     // milliseconds since start (the marquee)
 };
+
+// Sets the status fields and clears the values and strings.
+TH_CODE __attribute__((unused)) static void th_state_basic(struct th_state *s, uint8_t charge, uint8_t battery, uint8_t os, uint8_t conn,
+                                   uint8_t layer, uint8_t leds, int32_t sod, uint16_t year, uint8_t month,
+                                   uint8_t day, uint8_t weekday) {
+    uint8_t *b = (uint8_t *)s;
+    for (uint32_t i = 0; i < sizeof *s; i++) {
+        b[i] = 0;
+    }
+    s->charge  = charge;
+    s->battery = battery;
+    s->os      = os;
+    s->conn    = conn;
+    s->layer   = layer;
+    s->leds    = leds;
+    s->sod     = sod;
+    s->year    = year;
+    s->month   = month;
+    s->day     = day;
+    s->weekday = weekday;
+}
 
 static const uint8_t *th_img;   // the theme in use
 static uint32_t       th_size;  // its length
-static uint8_t        th_count; // widgets
+static uint8_t        th_count; // widgets (page markers included)
+static uint8_t        th_wsize = 24; // bytes a widget takes: 24 (version 1) or 32 (version 2)
+static uint8_t        th_pages = 1;
+static uint8_t        th_page_at[THEME_PAGES_MAX + 1]; // index of each page's first widget; the last entry = th_count
 static uint16_t       th_bg;
 static struct {
     uint32_t hash; // of what was drawn last (0 = nothing)
@@ -107,7 +144,25 @@ static const uint8_t th_default[TH_DEFAULT_SIZE] TH_DATA = {
 // ---------------------------------------------------------------- checking a theme
 
 TH_CODE static const uint8_t *th_widget_at(uint8_t i) {
-    return th_img + th_u32(th_img + 16) + 24u * i;
+    return th_img + th_u32(th_img + 16) + (uint32_t)th_wsize * i;
+}
+
+TH_CODE static int32_t th_i16(const uint8_t *p) {
+    return (int16_t)(p[0] | p[1] << 8);
+}
+
+// Version 2 fields of a widget; a version 1 theme has none (0).
+TH_CODE static uint8_t th_slot(const uint8_t *w) {
+    return th_wsize >= 32 ? w[24] : 0;
+}
+TH_CODE static uint8_t th_dec(const uint8_t *w) {
+    return th_wsize >= 32 ? w[25] : 0;
+}
+TH_CODE static int32_t th_warn(const uint8_t *w) {
+    return th_wsize >= 32 ? th_i16(w + 26) : 0;
+}
+TH_CODE static int32_t th_crit(const uint8_t *w) {
+    return th_wsize >= 32 ? th_i16(w + 28) : 0;
 }
 
 TH_CODE static int th_font_ok(const uint8_t *img, uint32_t size, uint32_t off) {
@@ -142,18 +197,23 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
     }
     uint32_t size = th_u32(img + 4), woff = th_u32(img + 16);
     uint8_t  count = img[9];
-    if (size < THEME_HEADER || size > area || img[8] != 1 || count > THEME_WIDGETS_MAX || woff < THEME_HEADER ||
-        woff > size || (size - woff) / 24u < count) {
+    uint32_t wsize = img[8] == 1 ? 24u : img[8] == 2 ? 32u : 0u;
+    if (size < THEME_HEADER || size > area || !wsize || count > THEME_WIDGETS_MAX || woff < THEME_HEADER ||
+        woff > size || (size - woff) / wsize < count) {
         return 0;
     }
+    uint32_t markers = 0;
     for (uint32_t i = 0; i < THEME_FONTS; i++) {
         if (!th_font_ok(img, size, th_u32(img + 20 + 4 * i))) {
             return 0;
         }
     }
     for (uint32_t i = 0; i < count; i++) {
-        const uint8_t *w = img + woff + 24u * i;
-        if (w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
+        const uint8_t *w = img + woff + wsize * i;
+        markers += w[0] == TW_PAGE;
+        if (markers >= THEME_PAGES_MAX || (w[0] >= TW_VALUE && wsize < 32u) ||
+            ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING) && w[24] >= TH_VALUES) ||
+            w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
             w[2] == 0 || w[2] > 8 || w[3] > 2 || th_u16(w + 22) >= size) {
             return 0;
         }
@@ -170,6 +230,15 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
     th_size  = th_u32(img + 4);
     th_count = img[9];
     th_bg    = th_u16(img + 12);
+    th_wsize = img[8] == 2 ? 32 : 24;
+    th_pages = 1;
+    th_page_at[0] = 0;
+    for (uint8_t i = 0; i < th_count; i++) {
+        if (th_widget_at(i)[0] == TW_PAGE && th_pages < THEME_PAGES_MAX) {
+            th_page_at[th_pages++] = (uint8_t)(i + 1u); // a page's widgets follow its marker
+        }
+    }
+    th_page_at[th_pages] = (uint8_t)(th_count + 1u);
     for (uint32_t i = 0; i < THEME_WIDGETS_MAX; i++) {
         th_drawn[i].hash = 0;
         th_drawn[i].w    = 0;
@@ -309,6 +378,25 @@ TH_CODE static char *th_copy3(char *p, const char *s) {
     return p + 3;
 }
 
+TH_CODE static uint32_t th_leap(uint32_t y) {
+    return (y % 4u == 0 && y % 100u != 0) || y % 400u == 0;
+}
+
+// ISO 8601 week number (weeks start on Monday; week 1 holds the first Thursday); weekday 0 = Sunday.
+TH_CODE static uint32_t th_iso_weeks(uint32_t y) {
+    uint32_t p  = (y + y / 4u - y / 100u + y / 400u) % 7u, q = (y - 1u + (y - 1u) / 4u - (y - 1u) / 100u + (y - 1u) / 400u) % 7u;
+    return 52u + (p == 4u || q == 3u);
+}
+TH_CODE static uint32_t th_iso_week(uint32_t y, uint32_t m, uint32_t d, uint32_t wd) {
+    static const uint16_t before[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+    uint32_t doy = before[m - 1u] + d + (m > 2u && th_leap(y));
+    int32_t  w   = (int32_t)(doy + 10u - (wd ? wd : 7u)) / 7;
+    if (w < 1) {
+        return th_iso_weeks(y - 1u);
+    }
+    return (uint32_t)w > th_iso_weeks(y) ? 1u : (uint32_t)w;
+}
+
 // The widget's text (at most TH_TEXT_MAX characters) and colours. Returns 0 if it shows nothing now.
 TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *out, uint16_t *fg, uint16_t *bg) {
     char       *p = out, *end = out + TH_TEXT_MAX;
@@ -348,7 +436,8 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
             if (s->sod < 0) {
                 th_cat(p, flags & 1u ? "--:--:--" : "--:--", end);
             } else {
-                uint32_t t = (uint32_t)s->sod % 86400u, hour = t / 3600u;
+                int32_t  t0 = (s->sod + th_warn(w) * 60) % 86400; // th_warn: time zone offset in minutes (version 2)
+                uint32_t t = (uint32_t)(t0 < 0 ? t0 + 86400 : t0), hour = t / 3600u;
                 uint32_t shown = (flags & 2u) ? (hour % 12u ? hour % 12u : 12u) : hour;
                 p    = th_num(p, shown, (flags & 2u) ? 1 : 2);
                 *p++ = ':';
@@ -409,6 +498,59 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
             th_cat(p, toff ? label : "CAPS", end);
             *bg = th_u16(w + 16);
             break;
+        case TW_VALUE: {
+            uint32_t slot = th_slot(w), dec = th_dec(w), div = 1;
+            if (!((s->valid >> slot) & 1u)) {
+                th_cat(p, "--", end);
+                break;
+            }
+            int32_t v = s->val[slot], a = v < 0 ? -v : v;
+            for (uint32_t i = 0; i < dec && i < 3u; i++) {
+                div *= 10u;
+            }
+            if (v < 0) {
+                *p++ = '-';
+            }
+            p = th_num(p, (uint32_t)a / div, 1);
+            if (div > 1u) {
+                *p++ = '.';
+                p    = th_num(p, (uint32_t)a % div, (int)(div == 10u ? 1 : div == 100u ? 2 : 3));
+            }
+            th_cat(p, label, end);
+            if (th_crit(w) && v >= th_crit(w)) {
+                *fg = th_u16(w + 18);
+            } else if (th_warn(w) && v >= th_warn(w)) {
+                *fg = th_u16(w + 16);
+            }
+            break;
+        }
+        case TW_STRING: {
+            const char *str = s->str[th_slot(w) % TH_STRINGS];
+            uint32_t    len = 0, maxc = th_dec(w), off = 0;
+            while (len < TH_TEXT_MAX && str[len]) {
+                len++;
+            }
+            if (!maxc || maxc > TH_TEXT_MAX) {
+                maxc = TH_TEXT_MAX;
+            }
+            if (len > maxc) {
+                uint32_t steps = len - maxc, phase = (s->ms / 300u) % (steps + 8u); // pause, scroll, pause
+                off            = phase < 4u ? 0u : phase < 4u + steps ? phase - 4u : steps;
+                len            = maxc;
+            }
+            for (uint32_t i = 0; i < len; i++) {
+                p[i] = str[off + i];
+            }
+            p[len] = 0;
+            break;
+        }
+        case TW_WEEK:
+            if (!s->year || s->month < 1 || s->month > 12 || s->day < 1) {
+                th_cat(th_cat(p, label, end - 2), "--", end);
+            } else {
+                th_num(th_cat(p, label, end - 2), th_iso_week(s->year, s->month, s->day, s->weekday), 2);
+            }
+            break;
         default:
             break;
     }
@@ -449,10 +591,40 @@ TH_CODE static void th_battery_icon(const uint8_t *w, const struct th_state *s, 
     }
 }
 
+TH_CODE static void th_bar(const uint8_t *w, const struct th_state *s, int hash_only, uint32_t *hash) {
+    uint32_t slot = th_slot(w) % TH_VALUES, bw = th_u16(w + 8), bh = th_u16(w + 10), x = th_u16(w + 4), y = th_u16(w + 6);
+    int32_t  v   = ((s->valid >> slot) & 1u) ? s->val[slot] : -1;
+    uint32_t pct = v < 0 ? 0u : v > 100 ? 100u : (uint32_t)v;
+    uint16_t col = th_u16(w + 12), track = th_u16(w + 14);
+    if (v >= 0 && th_crit(w) && v >= th_crit(w)) {
+        col = th_u16(w + 18);
+    } else if (v >= 0 && th_warn(w) && v >= th_warn(w)) {
+        col = th_u16(w + 16);
+    }
+    uint32_t fill = bw * pct / 100u;
+    *hash         = th_hash("", col | (uint32_t)track << 16, fill);
+    if (hash_only || !bw || !bh || x + bw > TH_W || y + bh > TH_H) {
+        return;
+    }
+    if (fill) {
+        TH_FILL(x, y, fill, bh, col);
+    }
+    if (fill < bw) {
+        TH_FILL(x + fill, y, bw - fill, bh, track);
+    }
+}
+
+TH_CODE static uint16_t th_page_bg(uint8_t page) {
+    return page == 0 || page >= th_pages ? th_bg : th_u16(th_widget_at((uint8_t)(th_page_at[page] - 1u)) + 12);
+}
+
 // Draws the widgets whose content changed (all of them after th_use or with all = 1). The caller fills the
 // screen with the theme's background first when all = 1.
-TH_CODE static void th_draw(const struct th_state *s, int all) {
-    for (uint8_t i = 0; i < th_count; i++) {
+TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
+    if (page >= th_pages) {
+        page = 0;
+    }
+    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
         const uint8_t *w = th_widget_at(i);
         uint32_t       hash;
         if (all) {
@@ -466,6 +638,14 @@ TH_CODE static void th_draw(const struct th_state *s, int all) {
                     TH_FILL(x, y, x + rw > TH_W ? TH_W - x : rw, y + rh > TH_H ? TH_H - y : rh, th_u16(w + 12));
                 }
                 th_drawn[i].hash = 1;
+            }
+            continue;
+        }
+        if (w[0] == TW_BAR) {
+            th_bar(w, s, 1, &hash);
+            if (hash != th_drawn[i].hash) {
+                th_bar(w, s, 0, &hash);
+                th_drawn[i].hash = hash;
             }
             continue;
         }

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "../font5x7.h"
 
 static uint16_t fb[172][320];
@@ -57,23 +58,48 @@ int main(int argc, char **argv) {
         fwrite(th_default, 1, sizeof th_default, stdout);
         return 0;
     }
-    struct th_state s = {0, 87, 1, 5, 1, 2, 13 * 3600 + 7 * 60 + 9, 2026, 12, 14, 1};
+    struct th_state s;
+    th_state_basic(&s, 0, 87, 1, 5, 1, 2, 13 * 3600 + 7 * 60 + 9, 2026, 12, 14, 1);
     if (argc >= 14) {
         int v[11];
         for (int i = 0; i < 11; i++) v[i] = atoi(argv[3 + i]);
-        struct th_state t = {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]};
-        s = t;
+        th_state_basic(&s, (uint8_t)v[0], (uint8_t)v[1], (uint8_t)v[2], (uint8_t)v[3], (uint8_t)v[4], (uint8_t)v[5], v[6],
+                       (uint16_t)v[7], (uint8_t)v[8], (uint8_t)v[9], (uint8_t)v[10]);
     }
     for (int y = 0; y < 172; y++)
         for (int x = 0; x < 320; x++) fb[y][x] = 0x1234; // never drawn: shows up in the comparison
-    host_fill(0, 0, 320, 172, th_bg);
+    // optional extras from the environment: TH_PAGE, TH_MS, TH_VALUES="slot=value,..." TH_STR="slot=text;slot=text"
+    uint8_t page = getenv("TH_PAGE") ? (uint8_t)atoi(getenv("TH_PAGE")) : 0;
+    if (getenv("TH_MS")) s.ms = (uint32_t)strtoul(getenv("TH_MS"), 0, 10);
+    if (getenv("TH_VALUES")) {
+        char *v = getenv("TH_VALUES"), *end;
+        while (*v) {
+            long slot = strtol(v, &end, 10);
+            long val  = strtol(end + 1, &end, 10);
+            s.val[slot] = (int16_t)val;
+            s.valid |= 1u << slot;
+            v = *end == ',' ? end + 1 : end;
+        }
+    }
+    if (getenv("TH_STR")) {
+        char *v = getenv("TH_STR"), *end;
+        while (*v) {
+            long slot = strtol(v, &end, 10);
+            char *t   = end + 1, *semi = strchr(t, ';');
+            size_t n  = semi ? (size_t)(semi - t) : strlen(t);
+            memcpy(s.str[slot], t, n > 31 ? 31 : n);
+            v = semi ? semi + 1 : t + n;
+        }
+    }
+    host_fill(0, 0, 320, 172, th_page_bg(page));
     (void)th_start_page;
     if (getenv("TH_BEFORE")) { // draw another state first, then only the changes: must equal a fresh drawing
-        struct th_state o = {2, 100, 2, 1, 4, 0, 9 * 3600 + 59 * 60 + 59, 2026, 1, 31, 6};
-        th_draw(&o, 1);
-        th_draw(&s, 0);
+        struct th_state o;
+        th_state_basic(&o, 2, 100, 2, 1, 4, 0, 9 * 3600 + 59 * 60 + 59, 2026, 1, 31, 6);
+        th_draw(&o, page, 1);
+        th_draw(&s, page, 0);
     } else {
-        th_draw(&s, 1);
+        th_draw(&s, page, 1);
     }
     // a second state, drawn over the first, must look the same as drawing it fresh (only changes are drawn)
     FILE *o = fopen(argv[1], "wb");

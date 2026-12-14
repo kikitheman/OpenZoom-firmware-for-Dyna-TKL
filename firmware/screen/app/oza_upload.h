@@ -11,6 +11,9 @@
 // theme_changed.
 #include <stdint.h>
 
+#define PAGE_UPLOAD 0xFFu // the page variable while an upload runs (0 status, 1 picture, 2 and up: the theme's pages)
+#define PAGE_IS_THEME(p) ((p) != 1u && (p) != PAGE_UPLOAD)
+
 #define SECTOR 0x1000UL
 #define OZA_ADDR 0xB40000UL  // after the largest animation the stock app stores (9 frames from 0xA4C000)
 #define OZA_AREA 0x470000UL  // up to 0xFB0000; themes and fonts follow (0xFB0000 to 0xFF0000)
@@ -157,7 +160,7 @@ static uint8_t upload_begin(const uint8_t *p, uint16_t n, uint32_t *value) {
     up.crc      = 0xFFFFFFFFu;
     up.last_len = 0;
     up.at       = ms_now;
-    page        = 2;
+    page        = PAGE_UPLOAD;
     page_change = 1;
     *value      = 0;
     return UP_OK;
@@ -277,7 +280,7 @@ static void upload_command(void) { // main loop only: never while the display is
         flash_protect(1);
         if (p[1] == 3) {
             theme_changed = 1;
-            page_change   = page == 0;
+            page_change   = PAGE_IS_THEME(page);
         } else {
             oza_ok      = 0;
             page_change = page == 1;

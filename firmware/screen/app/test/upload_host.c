@@ -90,7 +90,7 @@ static int run(const uint8_t *img, uint32_t total, uint32_t crc, int bad_crc) {
     memset(flash + 0xB40000u, 0x00, 0x2000); // an old animation is there
     p[0] = 0;
     put32(p + 1, total);
-    EXPECT(command(0x60, p, 5) == UP_OK && page == 2 && !protected_);
+    EXPECT(command(0x60, p, 5) == UP_OK && page == PAGE_UPLOAD && !protected_);
     EXPECT(flash[0xB40000u] == 0xFF); // the old header is gone at once
     uint32_t off = 0;
     int      n_chunks = 0;
@@ -138,7 +138,7 @@ static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     p[0]    = 0;
     put32(p + 1, total);
     p[5] = 1;
-    EXPECT(command(0x60, p, 6) == UP_OK && page == 2);
+    EXPECT(command(0x60, p, 6) == UP_OK && page == PAGE_UPLOAD);
     for (uint32_t off = 0; off < total;) {
         uint32_t len = total - off < CHUNK_MAX ? total - off : CHUNK_MAX;
         put32(p + 1, off);

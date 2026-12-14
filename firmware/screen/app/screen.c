@@ -346,6 +346,7 @@ static struct {
 } clk = {-1, 0, 0, 0, 0, 0};
 
 static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change, oza_ok, theme_changed;
+static uint32_t val_at; // ms_now when the PC last sent a value or string
 
 #define TH_W W
 #define TH_H H
@@ -359,6 +360,7 @@ static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_
 #define TH_CODE __attribute__((section(".xip.text")))
 #define TH_DATA __attribute__((section(".xip.rodata")))
 #include "theme.h"
+static struct th_state ths; // what the theme's widgets show: status, clock, and the values and strings from the PC
 
 static void send_ack(uint8_t cmd) {
     const uint8_t f[6] = {0xA5, cmd, 0x00, 0x02, 0xFE, 0x00};
@@ -523,8 +525,32 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         clk.weekday    = p[9];
         dirty_time = 1;
     } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2) && !up.active) {
-        page ^= 1;
-        page_change = 1;
+        uint8_t pages = (uint8_t)(th_pages + 1u); // status, picture, and the theme's other pages
+        page          = p[1] == 1 ? (uint8_t)((page + 1u) % pages) : (uint8_t)((page + pages - 1u) % pages);
+        page_change   = 1;
+    } else if (cmd == 0x70 && n >= 3) { // values from the PC: 00 first count, then count x i16 (0x8000 = no value)
+        for (uint32_t i = 0; i < p[2] && 3u + 2u * (i + 1u) <= n && p[1] + i < TH_VALUES; i++) {
+            int16_t v = (int16_t)(p[3 + 2 * i] | p[4 + 2 * i] << 8);
+            if (v == (int16_t)0x8000) {
+                ths.valid &= ~(1u << (p[1] + i));
+            } else {
+                ths.val[p[1] + i] = v;
+                ths.valid |= 1u << (p[1] + i);
+            }
+        }
+        val_at       = ms_now;
+        dirty_status = 1;
+    } else if (cmd == 0x71 && n >= 3 && p[1] < TH_STRINGS) { // a string from the PC: 00 slot length text
+        uint32_t len = p[2] < TH_TEXT_MAX ? p[2] : TH_TEXT_MAX;
+        for (uint32_t i = 0; i < len && 3u + i < n; i++) {
+            ths.str[p[1]][i] = (char)p[3 + i];
+            ths.str[p[1]][i + 1u] = 0;
+        }
+        if (len == 0 || n < 4) {
+            ths.str[p[1]][0] = 0;
+        }
+        val_at       = ms_now;
+        dirty_status = 1;
     } else if (cmd == 0x32 && n >= 2) {
         uint8_t on = p[1] == 1;
         if (on != power_on) {
@@ -589,10 +615,21 @@ TH_CODE static uint8_t month_days(uint16_t year, uint8_t month) {
 
 // The theme's widgets, with the keyboard's latest status and the clock moved on by the time since it was set.
 TH_CODE static void draw_status(int all) {
-    struct th_state t = {st.charge, st.battery, st.os, st.conn, st.layer, st.leds, -1, 0, 0, 0, 0};
+    struct th_state *t = &ths;
+    t->charge = st.charge;
+    t->battery = st.battery;
+    t->os = st.os;
+    t->conn = st.conn;
+    t->layer = st.layer;
+    t->leds = st.leds;
+    t->sod = -1;
+    t->year = 0;
+    t->month = t->day = t->weekday = 0;
+    t->ms = ms_now;
+    uint8_t tp = page == 0 ? 0 : (uint8_t)(page - 1u); // the theme page this page shows
     if (clk.sod >= 0) {
         uint32_t secs = (uint32_t)clk.sod + (ms_now - clk.ms_at_sync) / 1000u;
-        t.sod         = (int32_t)(secs % 86400u);
+        t->sod        = (int32_t)(secs % 86400u);
         if (clk.year) {
             uint16_t y = clk.year;
             uint8_t  m = clk.month, d = clk.day;
@@ -605,16 +642,16 @@ TH_CODE static void draw_status(int all) {
                     }
                 }
             }
-            t.year    = y;
-            t.month   = m;
-            t.day     = d;
-            t.weekday = (uint8_t)((clk.weekday + secs / 86400u) % 7u);
+            t->year    = y;
+            t->month   = m;
+            t->day     = d;
+            t->weekday = (uint8_t)((clk.weekday + secs / 86400u) % 7u);
         }
     }
     if (all) {
-        lcd_fill(0, 0, W, H, th_bg);
+        lcd_fill(0, 0, W, H, th_page_bg(tp));
     }
-    th_draw(&t, all);
+    th_draw(t, tp, all);
 }
 
 static void load_theme(void) {
@@ -701,7 +738,7 @@ static int oza_open(void) {
 
 static int oza_poll(void) {
     uart_rx_poll();
-    return page_change || power_change || up_cmd;
+    return page_change || power_change; // an upload-protocol query waits for the end of the frame (a status query must not restart the animation)
 }
 #define OZA_WINDOW(x, y, w, h) (lcd_window((x), (y), (w), (h)), lcd_begin(0x2C))
 #define OZA_PUT(c) (ssi_put((uint8_t)((c) >> 8)), ssi_put((uint8_t)(c)))
@@ -846,7 +883,7 @@ static void app(void) {
     load_theme();
     uart_putc('d');
     page = th_start_page();
-    lcd_fill(0, 0, W, H, page ? BLACK : th_bg);
+    lcd_fill(0, 0, W, H, page ? BLACK : th_page_bg(0));
     uart_putc('e');
     pa_write(PA4, 1);
     uart_puts("C\r\n");
@@ -856,7 +893,7 @@ static void app(void) {
         draw_status(1);
     }
 
-    uint32_t last_sec = 0xFFFFFFFFu;
+    uint32_t last_sec = 0xFFFFFFFFu, last_tick = 0;
     for (;;) {
         uart_rx_poll();
         if (up_cmd) {
@@ -881,21 +918,24 @@ static void app(void) {
         if (theme_changed) {
             theme_changed = 0;
             load_theme();
-            page_change = page == 0;
+            if (page > th_pages) {
+                page = 0; // the new theme has fewer pages
+            }
+            page_change = PAGE_IS_THEME(page);
         }
         if (page_change) {
             page_change = 0;
-            if (page == 0) {
+            if (PAGE_IS_THEME(page)) {
                 dirty_status = dirty_time = 0;
                 draw_status(1);
-            } else if (page == 2) {
+            } else if (page == PAGE_UPLOAD) {
                 draw_upload(1);
             } else {
                 picture_task(1);
             }
             continue;
         }
-        if (page == 2) {
+        if (page == PAGE_UPLOAD) {
             if (up_progress_dirty) {
                 up_progress_dirty = 0;
                 draw_upload(0);
@@ -907,10 +947,15 @@ static void app(void) {
             picture_task(0);
             continue;
         }
-        uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u;
-        if (dirty_status || dirty_time || (clk.sod >= 0 && sec != last_sec)) {
+        if (ths.valid && ms_now - val_at > 10000u) {
+            ths.valid    = 0; // the PC stopped sending: show "--" instead of stale numbers
+            dirty_status = 1;
+        }
+        uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u, tick = ms_now / 250u;
+        if (dirty_status || dirty_time || (clk.sod >= 0 && sec != last_sec) || tick != last_tick) {
             dirty_status = dirty_time = 0;
             last_sec                  = sec;
+            last_tick                 = tick;
             draw_status(0); // only the widgets whose text changed are drawn
         }
     }

@@ -301,9 +301,9 @@ def test_build_fit_loses_detail_only_when_needed():
     frames = noisy_frames(8)
     delays = [40] * 8
     lossless = oza.build(frames, delays)
-    img, how = oza.build_fit(frames, delays, limit=len(lossless) + 100, log=lambda m: None)
+    img, how = oza.build_fit(frames, delays, limit=len(lossless) + 100, log=lambda m: None, smooth=False)
     assert how == "lossless" and img == lossless
-    img, how = oza.build_fit(frames, delays, limit=len(lossless) * 2 // 3, log=lambda m: None)
+    img, how = oza.build_fit(frames, delays, limit=len(lossless) * 2 // 3, log=lambda m: None, smooth=False)
     assert len(img) <= len(lossless) * 2 // 3 and how != "lossless"
     info = oza.parse(img)
     assert sum(d for _, d in info["table"]) == sum(delays)   # same length, even with frames dropped
@@ -332,3 +332,39 @@ def test_firmware_theme_drawing_in_c(tmp_path):
         pic = a.read_bytes()
         assert pic == b.read_bytes(), st
         assert 0x1234 not in struct.unpack("<%dH" % (len(pic) // 2), pic)  # every pixel drawn
+
+
+def test_draw_time_estimate_counts_pixels_and_windows():
+    img = oza.build(synthetic_frames(4), [80] * 4)
+    info = oza.parse(img)
+    off = info["table"][1][0]
+    ms = oza.entry_cost_ms(img, off)
+    assert ms > 0
+    assert oza.entry_cost_ms(img, off, pixel_us=0, window_us=0) == 0
+    assert oza.entry_cost_ms(img, off, pixel_us=2 * oza.COST_PIXEL_US, window_us=2 * oza.COST_WINDOW_US) == pytest.approx(2 * ms)
+    assert oza.play_cost(oza.build(synthetic_frames(2), [50, 50]))[2] == 50   # average delay of the drawn entries
+
+
+def test_busy_frames_get_a_pixel_budget():
+    frames, delays = noisy_frames(8, amp=40), [40] * 8
+    plain = oza.build(frames, delays, tolerance=0)
+    budget = oza.build(frames, delays, tolerance=0, speed=0.5)
+    assert oza.play_cost(budget)[0] < oza.play_cost(plain)[0]
+    assert len(budget) < len(plain)
+    cap = int(0.5 * 40 * 1000 / oza.COST_PIXEL_US)
+    info = oza.parse(budget)
+    screen = bytearray(oza.PIXELS)
+    oza.decode_frame(budget[info["key"]:], screen)
+    for j in range(1, info["frames"]):
+        before = bytes(screen)
+        oza.decode_frame(budget[info["table"][j][0]:], screen)
+        assert sum(1 for a, b in zip(before, screen) if a != b) <= cap
+
+
+def test_build_fit_makes_a_busy_clip_playable_in_time():
+    frames, delays = noisy_frames(10, amp=40), [40] * 10
+    img, how = oza.build_fit(frames, delays, log=lambda m: None)
+    assert oza.plays_smoothly(img) or "every" in how
+    quiet, qd = synthetic_frames(4), [80] * 4
+    img2, how2 = oza.build_fit(quiet, qd, log=lambda m: None)
+    assert how2 == "lossless"

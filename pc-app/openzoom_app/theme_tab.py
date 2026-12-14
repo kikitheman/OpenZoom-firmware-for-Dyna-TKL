@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from . import oza, screentheme as T, settings, theme
+from . import oza, screenfeed, screentheme as T, settings, theme
 
 BUILTIN = "Built-in pixel font"
 QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
@@ -44,9 +44,13 @@ class ThemeTab(ttk.Frame):
         left.pack(side="left", fill="y", padx=(0, 14))
         right = ttk.Frame(self)
         right.pack(side="left", fill="both", expand=True)
+        self.page_v = tk.StringVar(value="Status page")
+        self.feeder = None
         self._build_options(left)
         self._build_preview(right)
         self._refresh_now()
+        if self.o.get("feed"):
+            self._feed_toggled()
 
     # ------------------------------------------------------------ layout of the controls
     def _card(self, parent, title):
@@ -139,9 +143,53 @@ class ThemeTab(ttk.Frame):
         qcb = ttk.Combobox(row, textvariable=self.q_var, state="readonly", width=24, values=list(QUALITY))
         qcb.pack(side="left", padx=4)
         qcb.bind("<<ComboboxSelected>>", lambda e: self._set("font_bpp", QUALITY[self.q_var.get()]))
+        self._build_live(parent)
+
+    def _build_live(self, parent):
+        c = self._card(parent, "Live PC data")
+        ttk.Checkbutton(c, text="Add a system monitor page (temperatures, loads, memory, fans, network, ping)",
+                        variable=self._var("page_system", "bool")).pack(anchor="w")
+        ttk.Checkbutton(c, text="Send live values to the screen once a second (needs the USB cable)",
+                        variable=self._var("feed", "bool"), command=self._feed_toggled).pack(anchor="w", pady=(4, 0))
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(4, 0))
+        ttk.Label(row, text="Ping target").pack(side="left")
+        ttk.Entry(row, textvariable=self._var("feed_host", "str"), width=22).pack(side="left", padx=8)
+        self.feed_msg = tk.StringVar(value="Off.")
+        ttk.Label(c, textvariable=self.feed_msg, foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(6, 0))
+
+    def _feed_toggled(self):
+        if self.o.get("feed"):
+            if self.feeder is None:
+                from . import sysinfo
+                col = screenfeed.Collector(monitor=sysinfo.Monitor(), host=self.o.get("feed_host") or "1.1.1.1")
+                self.feeder = screenfeed.Feeder(col, screenfeed.usb_sender())
+            self.feeder.collector.host = self.o.get("feed_host") or "1.1.1.1"
+            self.feeder.start()
+            self._feed_poll()
+        elif self.feeder:
+            self.feeder.stop()
+            self.feed_msg.set("Off.")
+
+    def _feed_poll(self):
+        if self.feeder and self.o.get("feed"):
+            self.feeder.collector.host = self.o.get("feed_host") or "1.1.1.1"
+            self.feed_msg.set(self.feeder.note)
+            self.after(1000, self._feed_poll)
+
+    def destroy(self):
+        if self.feeder:
+            self.feeder.stop()
+        super().destroy()
 
     def _build_preview(self, parent):
         c = self._card(parent, "Preview")
+        prow = ttk.Frame(c)
+        prow.pack(fill="x", pady=(0, 6))
+        ttk.Label(prow, text="Page").pack(side="left")
+        self.page_cb = ttk.Combobox(prow, textvariable=self.page_v, state="readonly", width=18, values=["Status page"])
+        self.page_cb.pack(side="left", padx=8)
+        self.page_cb.bind("<<ComboboxSelected>>", lambda e: self._schedule())
         self.canvas = tk.Label(c, borderwidth=0)
         self.canvas.pack(anchor="w")
         ttk.Label(c, textvariable=self.size_text, foreground="gray").pack(anchor="w", pady=(6, 0))
@@ -230,7 +278,7 @@ class ThemeTab(ttk.Frame):
         name = self.preset.get()
         if name not in T.PRESETS:
             return
-        keep = {k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp", "start_page", "label")}
+        keep = {k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp", "start_page", "label", "page_system", "feed", "feed_host")}
         self._applying = True
         try:
             self.o = T.options(name, **keep)
@@ -271,8 +319,11 @@ class ThemeTab(ttk.Frame):
             T.font_from_file = orig
 
     def _state(self):
+        sample = {"cpu_temp": 58, "gpu_temp": 71, "cpu_load": 34, "gpu_load": 82, "ram_pct": 61, "vram_pct": 47,
+                  "cpu_fan": 1180, "gpu_fan": 1650, "net_down": 124, "net_up": 18, "ping": 23, "disk_pct": 72}
         return T.State(charge=2 if self.state_v["charging"].get() else 0, battery=int(self.state_v["battery"].get()),
-                       conn=CONN.get(self.state_v["conn"].get(), 5), leds=2 if self.state_v["caps"].get() else 0)
+                       conn=CONN.get(self.state_v["conn"].get(), 5), leds=2 if self.state_v["caps"].get() else 0,
+                       values={T.SLOTS[k]: v for k, v in sample.items()})
 
     def _refresh_now(self):
         self._job = None
@@ -280,7 +331,11 @@ class ThemeTab(ttk.Frame):
             th = self._theme()
             img = th.build()
             from PIL import ImageTk
-            pic = T.to_image(T.render(img, self._state())).resize((640, 344))
+            names = ["Status page"] + (["System monitor"] if T.page_count(img) > 1 else [])
+            self.page_cb.config(values=names)
+            if self.page_v.get() not in names:
+                self.page_v.set(names[0])
+            pic = T.to_image(T.render(img, self._state(), names.index(self.page_v.get()))).resize((640, 344))
             self._photo = ImageTk.PhotoImage(pic)
             self.canvas.config(image=self._photo)
             self.size_text.set("Theme size %d KB of %d KB" % (max(1, len(img) // 1024), T.MAX_IMAGE // 1024))
@@ -343,6 +398,8 @@ class ThemeTab(ttk.Frame):
         if self._busy:
             return
         self._busy = True
+        if self.feeder:
+            self.feeder.paused.set()                    # the live values wait while the upload owns the link
         self.send_btn.config(state="disabled")
         self.set_status("Uploading", start_text)
         box = {}
@@ -364,6 +421,8 @@ class ThemeTab(ttk.Frame):
                 self.after(100, poll)
                 return
             self._busy = False
+            if self.feeder:
+                self.feeder.paused.clear()
             self.send_btn.config(state="normal" if self._img else "disabled")
             if "e" in box:
                 self.msg.set(str(box["e"]))
