@@ -48,6 +48,10 @@ static struct {
     bool     data_ok;       // a complete read reply with the right echo arrived
     bool     stay;          // keep the session open after a read (host reads more blocks)
     uint32_t open_at;       // last host request while open
+    uint8_t  pulse_mask;    // control pins held low for a pulse (0 = none)
+    uint16_t pulse_ms;
+    uint32_t pulse_at;
+    uint16_t greet_ms;      // ms from the start of the last pulse to the greeting (0xFFFF = none)
 } rom;
 
 bool zd_screen_rom_busy(void) {
@@ -61,7 +65,10 @@ static void set_step(uint8_t step, uint16_t want) {
     rom.want    = want;
 }
 
+static void pulse_end(void);
+
 static void finish(uint8_t err) {
+    pulse_end();
     rom.err         = err;
     rom.step        = err ? ZD_ROM_FAILED : ZD_ROM_DONE;
     rom.restart_due = true;
@@ -107,6 +114,10 @@ void zd_screen_rom_feed(uint8_t b) {
             rom.win[sizeof(rom.win) - 1] = b;
             if (rom.step == ZD_ROM_ARMED && window_matches(greeting, 8)) {
                 rom.greet_after_s = timer_elapsed32(rom.armed_at) / 1000;
+                if (rom.pulse_at) {
+                    uint32_t t   = timer_elapsed32(rom.pulse_at);
+                    rom.greet_ms = t > 0xFFFE ? 0xFFFE : (uint16_t)t;
+                }
                 if (!zd_screen_put_raw(answer, sizeof(answer))) {
                     finish(ZD_ROM_ERR_SEND);
                     return;
@@ -175,7 +186,17 @@ void zd_screen_rom_feed(uint8_t b) {
     }
 }
 
+static void pulse_end(void) {
+    if (rom.pulse_mask) {
+        rom.pulse_mask = 0;
+        zd_screen_pins_override(0);
+    }
+}
+
 void zd_screen_rom_task(void) {
+    if (rom.pulse_mask && timer_elapsed32(rom.pulse_at) >= rom.pulse_ms) {
+        pulse_end();
+    }
     if (rom.restart_due) {
         rom.restart_due = false;
         zd_screen_restart();
@@ -225,6 +246,9 @@ void zd_screen_rom_task(void) {
 //   sub 3 cancel
 //   sub 4 read:   only while open: [2..5] address, [6..7] length (as for arm); reply [2] = 1 if sent
 //   sub 5 leave:  only while open: leave the boot loader, the module starts its firmware
+//   sub 6 pulse:  only while armed: drive control pins [2] (bit 0 PA4, bit 1 PA11, bit 2 PC15) low for
+//                 [3..4] ms (1..2000), then back to their normal level; reply [2] = 1 if started.
+//                 Status [23..24] = ms from the start of the pulse to the greeting (0xFFFF = none).
 bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
     if (length < 32) {
         return false;
@@ -248,6 +272,8 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             rom.len      = len;
             rom.stay     = data[8] == 1;
             rom.armed_at = timer_read32();
+            rom.greet_ms = 0xFFFF;
+            zd_screen_pins_override(0);
             set_step(ZD_ROM_ARMED, 0);
             r[2] = 1;
             break;
@@ -270,6 +296,8 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             r[13] = rom.greet_after_s & 0xFF;
             r[14] = rom.greet_after_s >> 8;
             memcpy(&r[15], rom.win, sizeof(rom.win));
+            r[23] = rom.greet_ms & 0xFF;
+            r[24] = rom.greet_ms >> 8;
             break;
         case 2: {
             uint16_t off = data[2] | ((uint16_t)data[3] << 8);
@@ -311,6 +339,20 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
                 break;
             }
             set_step(ZD_ROM_WAIT_DATA, 7 + rom.len);
+            r[2] = 1;
+            break;
+        }
+        case 6: {
+            uint8_t  mask = data[2] & 0x7;
+            uint16_t ms   = data[3] | ((uint16_t)data[4] << 8);
+            if (rom.step != ZD_ROM_ARMED || rom.pulse_mask || !mask || ms == 0 || ms > 2000) {
+                r[2] = 0;
+                break;
+            }
+            rom.pulse_mask = mask;
+            rom.pulse_ms   = ms;
+            rom.pulse_at   = timer_read32();
+            zd_screen_pins_override(mask);
             r[2] = 1;
             break;
         }

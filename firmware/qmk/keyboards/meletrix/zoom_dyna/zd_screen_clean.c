@@ -125,6 +125,14 @@ static void apply_pin_set(uint8_t mask) {
     scr.pins = mask;
 }
 
+// For zd_screen_rom.c: drive the pins in low_mask low on top of the applied set (0 = back to the set).
+void zd_screen_pins_override(uint8_t low_mask) {
+    uint8_t m = scr.pins & (uint8_t)~low_mask;
+    palWriteLine(LINE_PA4, (m & 1) ? PAL_HIGH : PAL_LOW);
+    palWriteLine(LINE_PA11, (m & 2) ? PAL_HIGH : PAL_LOW);
+    palWriteLine(LINE_PC15, (m & 4) ? PAL_HIGH : PAL_LOW);
+}
+
 static uint8_t pin_set_for(bool usb) {
     return usb ? SCR_PINS_USB : ZD_CLEAN_BATTERY_PINS;
 }

@@ -16,6 +16,9 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen rombackup <start> <end> --out F [--compare F]
                                                      OpenZoom test: read flash start..end through the ROM
                                                      boot loader in one session (read only)
+  winhid.py screen rompin <PA4|PA11|PC15> [ms]       OpenZoom test: arm the read test, pull one screen
+                                                     control pin low for ms (default 200), and see whether
+                                                     the module restarts into its boot loader
 The info query is the same packet zoom-sync sends on connect
 (framing documented by zoom-sync, MIT).
 """
@@ -117,7 +120,7 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
-    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup'):  # OpenZoom: ROM boot-loader read test
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin'):  # OpenZoom: ROM boot-loader read test
         import queue
         args = sys.argv[3:]
         opt = {}
@@ -125,7 +128,14 @@ if __name__ == '__main__':
             if name in args:
                 i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
         backup = sys.argv[2] == 'rombackup'
-        if backup:
+        pin = None
+        if sys.argv[2] == 'rompin':
+            PINS = {'PA4': 1, 'PA11': 2, 'PC15': 4}
+            if not args or args[0].upper() not in PINS: sys.exit('usage: screen rompin <PA4|PA11|PC15> [ms]')
+            pin = PINS[args[0].upper()]; pulse_ms = int(args[1], 0) if len(args) > 1 else 200
+            if not 1 <= pulse_ms <= 2000: sys.exit('ms must be 1..2000')
+            addr, length = 0, 128
+        elif backup:
             if len(args) < 2 or '--out' not in opt: sys.exit('usage: screen rombackup <start> <end> --out FILE [--compare FILE]')
             addr, end = int(args[0], 0), int(args[1], 0)
             if end <= addr or addr % 256 or end % 256: sys.exit('start and end must be multiples of 256, end > start')
@@ -162,7 +172,13 @@ if __name__ == '__main__':
             return data
         r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup else 0]))
         if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
-        print('armed: read %d bytes at flash 0x%X. Reconnect the screen module cable now (2 minutes).' % (length, addr), flush=True)
+        if pin:
+            if ask(6, bytes([pin]) + pulse_ms.to_bytes(2, 'little'))[3] != 1:
+                ask(3); sys.exit('keyboard refused the pulse')
+            print('armed; pin %s pulled low for %d ms' % (args[0].upper(), pulse_ms), flush=True)
+            pin_deadline = time.time() + pulse_ms / 1000 + 3
+        else:
+            print('armed: read %d bytes at flash 0x%X. Reconnect the screen module cable now (2 minutes).' % (length, addr), flush=True)
         last = None
         try:
             while True:
@@ -170,7 +186,11 @@ if __name__ == '__main__':
                 if step != last:
                     print('step:', STEPS[step] if step < len(STEPS) else step, flush=True); last = step
                 if step >= 7 or (backup and step == 5): break
-                time.sleep(0.3)
+                if pin and step == 1 and time.time() > pin_deadline:
+                    ask(3)
+                    print('NO restart: no greeting within 3 s after the pulse (pin %s, %d ms)' % (args[0].upper(), pulse_ms))
+                    stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1); sys.exit(0)
+                time.sleep(0.05 if pin else 0.3)
         except KeyboardInterrupt:
             ask(3); sys.exit('cancelled')
         if backup and step == 5:
@@ -209,6 +229,9 @@ if __name__ == '__main__':
         print('result: %s; error: %s; data ok: %s; last reply byte 0x%02X; bytes from the ROM: %d; greeting after %d s'
               % (STEPS[step], ERRS[err] if err < len(ERRS) else err, bool(r[4] & 0x80), r[11], rx, greet_s))
         print('last bytes while waiting for text:', bytes(r[16:24]).hex(' '), bytes(r[16:24]))
+        if pin:
+            g = r[24] | r[25] << 8
+            print('RESTART: greeting %s ms after the start of the pulse' % ('none' if g == 0xFFFF else g))
         if r[4] & 0x80:
             data = fetch(length)
             for i in range(0, len(data), 16):

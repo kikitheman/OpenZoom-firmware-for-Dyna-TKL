@@ -49,3 +49,4 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length);
 // Provided by zd_screen_clean.c.
 bool zd_screen_put_raw(const uint8_t *data, uint16_t len); // queue bytes, all or nothing
 void zd_screen_restart(void);                              // rerun the normal start-up sequence
+void zd_screen_pins_override(uint8_t low_mask);          // bit 0 PA4, bit 1 PA11, bit 2 PC15 driven low; 0 = normal
