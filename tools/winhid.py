@@ -19,6 +19,8 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen romwrite                          OpenZoom test: through the boot loader, check that block
                                                      0x70000 (4 KB) is blank, erase it, write 512 bytes, read
                                                      back, erase again (firmware ZD_SCREEN_ROM=yes only)
+  winhid.py screen romstatus                         OpenZoom test: read the screen flash's ID and status
+                                                     register through the boot loader (read only)
   winhid.py screen romclear                          OpenZoom test: after a STUCK result, with the screen
                                                      cable out: let the keyboard talk to the screen again
   winhid.py screen rompin <PA4|PA11|PC15> [ms]       OpenZoom test: arm the read test, pull one screen
@@ -125,7 +127,7 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
-    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite', 'romclear'):  # OpenZoom: ROM boot-loader read test
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite', 'romclear', 'romstatus'):  # OpenZoom: ROM boot-loader read test
         import queue
         args = sys.argv[3:]
         opt = {}
@@ -134,6 +136,7 @@ if __name__ == '__main__':
                 i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
         backup = sys.argv[2] == 'rombackup'
         writetest = sys.argv[2] == 'romwrite'
+        statusq = sys.argv[2] == 'romstatus'
         pin = None
         if sys.argv[2] == 'rompin':
             PINS = {'PA4': 1, 'PA11': 2, 'PC15': 4}
@@ -141,6 +144,8 @@ if __name__ == '__main__':
             pin = PINS[args[0].upper()]; pulse_ms = int(args[1], 0) if len(args) > 1 else 200
             if not 1 <= pulse_ms <= 2000: sys.exit('ms must be 1..2000')
             addr, length = 0, 128
+        elif statusq:
+            addr, length = 0, 16
         elif writetest:
             addr, length = 0x70000, 256  # first read: start of the test block (must be blank)
         elif backup:
@@ -170,7 +175,7 @@ if __name__ == '__main__':
                  'read sent', 'session open', 'leaving the boot loader', 'done', 'failed',
                  'erase sent', 'write sent',
                  'STUCK: the module may still be in its boot loader; the keyboard stays silent. Disconnect the screen cable, '
-                 'then run "winhid.py screen romclear" and reconnect it']
+                 'then run "winhid.py screen romclear" and reconnect it', 'query sent']
         ERRS = ['none', 'no greeting within 2 minutes', 'no "ok" after our answer (too late?)',
                 'read enable refused or no reply', 'read refused, wrong echo or no reply',
                 'no reply to leave', 'cancelled', 'could not send on the UART',
@@ -187,7 +192,7 @@ if __name__ == '__main__':
             if r[3] != 11: sys.exit('nothing to clear (step: %s)' % (STEPS[r[3]] if r[3] < len(STEPS) else r[3]))
             ask(3); r = ask(1)
             sys.exit('cleared; the keyboard talks to the screen again (step: %s). Reconnect the screen cable.' % STEPS[r[3]])
-        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest else 0]))
+        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest or statusq else 0]))
         if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
         if pin:
             if ask(6, bytes([pin]) + pulse_ms.to_bytes(2, 'little'))[3] != 1:
@@ -202,7 +207,7 @@ if __name__ == '__main__':
                 r = ask(1); step, err = r[3], r[4] & 0x7F
                 if step != last:
                     print('step:', STEPS[step] if step < len(STEPS) else step, flush=True); last = step
-                if step >= 7 or ((backup or writetest) and step == 5): break
+                if step >= 7 or ((backup or writetest or statusq) and step == 5): break
                 if pin and step == 1 and time.time() > pin_deadline:
                     ask(3)
                     print('NO restart: no greeting within 3 s after the pulse (pin %s, %d ms)' % (args[0].upper(), pulse_ms))
@@ -210,6 +215,29 @@ if __name__ == '__main__':
                 time.sleep(0.05 if pin else 0.3)
         except KeyboardInterrupt:
             ask(3); sys.exit('cancelled')
+        if statusq and step == 5:
+            res = {}
+            for cmdq, name in ((0x23, 'id'), (0x1B, 'status')):
+                if ask(10, bytes([cmdq]))[3] != 1: ask(5); sys.exit('keyboard refused the query')
+                end = time.time() + 3
+                while time.time() < end:
+                    r = ask(1)
+                    if r[3] != 12: break
+                    time.sleep(0.01)
+                if r[3] != 5: sys.exit('query 0x%02X: session ended: step %d error %d' % (cmdq, r[3], r[4] & 0x7F))
+                res[name] = bytes(r[26:33])
+            ask(5); time.sleep(0.5); r = ask(1)
+            i, st = res['id'], res['status']
+            print('flash ID reply  :', i.hex(' '), '-> JEDEC id bytes', i[1:4].hex(' ') if i[0] == 0x24 else '(unexpected reply)')
+            sr1, sr2 = st[5], st[6]
+            print('status reply    :', st.hex(' '), '-> SR1 0x%02X, SR2 0x%02X' % (sr1, sr2) if st[0] == 0x1C else '(unexpected reply)')
+            if st[0] == 0x1C:
+                print('  common SPI NOR meaning (depends on the chip): WIP=%d WEL=%d BP0-2=%d%d%d BP3/TB=%d BP4/SEC=%d SRP0=%d | SR2: SRP1=%d QE=%d CMP=%d'
+                      % (sr1 & 1, sr1 >> 1 & 1, sr1 >> 2 & 1, sr1 >> 3 & 1, sr1 >> 4 & 1, sr1 >> 5 & 1, sr1 >> 6 & 1, sr1 >> 7, sr2 & 1, sr2 >> 1 & 1, sr2 >> 6 & 1))
+                print('  block protect bits set: %s' % ('YES' if sr1 & 0x7C else 'no'))
+            print('left the boot loader:', STEPS[r[3]] if r[3] < len(STEPS) else r[3])
+            stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
+            sys.exit(0)
         if writetest and step == 5:
             BLOCK = 0x70000
             def wait_open(busy_step, what):

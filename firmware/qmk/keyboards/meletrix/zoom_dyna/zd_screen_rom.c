@@ -28,6 +28,8 @@
 #define CMD_READ_FLASH 0x08
 #define CMD_LEAVE 0x10
 #define CMD_ERASE_BLOCK 0x0C
+#define CMD_READ_STATUS 0x1B // reply 0x1C, status register(s) at bytes 5..6
+#define CMD_READ_ID 0x23     // reply 0x24, flash ID at bytes 1..4
 #define CMD_WRITE_FLASH 0x02
 #define RSP_ERASE 0x0D
 #define RSP_WRITE 0x03
@@ -61,11 +63,12 @@ static struct {
     uint32_t pulse_at;
     uint16_t greet_ms;      // ms from the start of the last pulse to the greeting (0xFFFF = none)
     uint8_t  wbuf[ZD_SCREEN_ROM_MAX_READ]; // data staged by the host for the next write
+    uint8_t  info[7];        // last query reply, raw
 } rom;
 
 bool zd_screen_rom_busy(void) {
     return (rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE) || rom.step == ZD_ROM_WAIT_ERASE || rom.step == ZD_ROM_WAIT_WRITE ||
-           rom.step == ZD_ROM_STUCK;
+           rom.step == ZD_ROM_STUCK || rom.step == ZD_ROM_WAIT_INFO;
 }
 
 static bool in_test_window(uint32_t addr, uint32_t len) {
@@ -165,6 +168,7 @@ void zd_screen_rom_feed(uint8_t b) {
         case ZD_ROM_WAIT_LEAVE:
         case ZD_ROM_WAIT_ERASE:
         case ZD_ROM_WAIT_WRITE:
+        case ZD_ROM_WAIT_INFO:
             break;
         default: // includes ZD_ROM_OPEN: the ROM sends nothing unasked
             return;
@@ -220,6 +224,11 @@ void zd_screen_rom_feed(uint8_t b) {
             }
             break;
         }
+        case ZD_ROM_WAIT_INFO:
+            memcpy(rom.info, rom.reply, sizeof(rom.info));
+            set_step(ZD_ROM_OPEN, 0);
+            rom.open_at = timer_read32();
+            break;
         case ZD_ROM_WAIT_LEAVE:
             if (rom.reply[0] != RSP_LEAVE) {
                 finish_stuck(rom.err); // not a leave reply: the ROM's state is unknown
@@ -278,6 +287,9 @@ void zd_screen_rom_task(void) {
         case ZD_ROM_WAIT_WRITE:
             leave(ZD_ROM_ERR_WRITE);
             break;
+        case ZD_ROM_WAIT_INFO:
+            leave(ZD_ROM_ERR_READ);
+            break;
         case ZD_ROM_WAIT_LEAVE:
             finish_stuck(rom.err);
             break;
@@ -297,6 +309,8 @@ void zd_screen_rom_task(void) {
 //   sub 7 erase:  only while open: 4 KB block at [2..5] (4 KB aligned, inside the test window); reply [2] = 1 if sent
 //   sub 8 stage:  [2..3] offset, [4] count (1..26), [5..] bytes into the write buffer; reply [2] = 1 if taken
 //   sub 9 write:  only while open: write [6..7] staged bytes (1..256) at [2..5] (inside the test window); reply [2] = 1 if sent
+//   sub 10 query: only while open: [2] = 0x1B (flash status) or 0x23 (flash ID); reply [2] = 1 if sent.
+//                 The raw 7-byte answer is in the status report [25..31].
 //   sub 6 pulse:  only while armed: drive control pins [2] (bit 0 PA4, bit 1 PA11, bit 2 PC15) low for
 //                 [3..4] ms (1..2000), then back to their normal level; reply [2] = 1 if started.
 //                 Status [23..24] = ms from the start of the pulse to the greeting (0xFFFF = none).
@@ -349,6 +363,7 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             memcpy(&r[15], rom.win, sizeof(rom.win));
             r[23] = rom.greet_ms & 0xFF;
             r[24] = rom.greet_ms >> 8;
+            memcpy(&r[25], rom.info, sizeof(rom.info));
             break;
         case 2: {
             uint16_t off = data[2] | ((uint16_t)data[3] << 8);
@@ -445,6 +460,19 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             r[2] = 1;
             break;
         }
+        case 10:
+            r[2] = 0;
+            if (rom.step != ZD_ROM_OPEN || (data[2] != CMD_READ_STATUS && data[2] != CMD_READ_ID)) {
+                break;
+            }
+            memset(rom.info, 0, sizeof(rom.info));
+            if (!send_cmd(data[2], 0, 0, NULL, 0)) {
+                leave(ZD_ROM_ERR_SEND);
+                break;
+            }
+            set_step(ZD_ROM_WAIT_INFO, 7);
+            r[2] = 1;
+            break;
         case 6: {
             uint8_t  mask = data[2] & 0x7;
             uint16_t ms   = data[3] | ((uint16_t)data[4] << 8);

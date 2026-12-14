@@ -37,6 +37,7 @@ enum {
                         // loader and would read normal screen traffic as boot-loader data or commands, so the
                         // keyboard stays silent until the host clears this (sub 3) or re-arms, after the
                         // module was power-cycled (screen cable out and in).
+    ZD_ROM_WAIT_INFO,   // sent a read-only query (flash status register 0x1B or flash ID 0x23)
 };
 
 enum {
