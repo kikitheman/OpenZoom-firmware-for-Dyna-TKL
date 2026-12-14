@@ -9,7 +9,7 @@ than raw frames.
 Status: format, encoder, reference decoder and upload are tested on the PC (`pc-app/tests/test_oza.py`). The test
 also builds the firmware's own decoder (`oza_decode.h`) for the PC and checks every screen it draws, and the
 firmware's own upload commands (`oza_upload.h`) against a simulated flash with write protection (data arrives exactly,
-a bad checksum leaves no animation, nothing outside the area changes). **Not yet tested on the screen module.**
+a bad checksum leaves no animation, nothing outside the area changes). **Tested on the owner's screen module (2026-12-14):** a 90-frame test clip (147 KB) uploaded in 36 s and plays smoothly.
 
 ## Storage
 
