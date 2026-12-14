@@ -7,6 +7,7 @@
 
 #include "zd_screen_clean.h"
 #include "zd_screen_keep.h"
+#include "zd_screen_rom.h"
 
 #include <hal.h>
 #include <string.h>
@@ -169,7 +170,7 @@ static bool uart_running(void) {
 }
 
 static bool put_bytes(const uint8_t *data, uint16_t len) {
-    if (!uart_running()) {
+    if (!uart_running() || zd_screen_rom_busy()) { // no stray bytes inside the boot window
         return false;
     }
     osalSysLock();
@@ -177,6 +178,20 @@ static bool put_bytes(const uint8_t *data, uint16_t len) {
     osalSysUnlock();
     if (room < len) {
         return false; // never send half a frame
+    }
+    return sdWriteTimeout(&SCR_DRIVER, data, len, TIME_IMMEDIATE) == len;
+}
+
+// For zd_screen_rom.c only: queue bytes even while the boot-loader test holds the line.
+bool zd_screen_put_raw(const uint8_t *data, uint16_t len) {
+    if (!uart_running()) {
+        return false;
+    }
+    osalSysLock();
+    size_t room = oqGetEmptyI(&SCR_DRIVER.oqueue);
+    osalSysUnlock();
+    if (room < len) {
+        return false;
     }
     return sdWriteTimeout(&SCR_DRIVER, data, len, TIME_IMMEDIATE) == len;
 }
@@ -240,6 +255,12 @@ static void rx_feed(uint8_t b) {
             zd_screen_diag.boot_first_ms = t > 0xFFFE ? 0xFFFE : (uint16_t)t;
         }
         zd_screen_diag.boot_raw[zd_screen_diag.boot_raw_len++] = b;
+    }
+    if (zd_screen_rom_busy()) {
+        rx.have = 0;
+        rx.want = 0;
+        zd_screen_rom_feed(b);
+        return;
     }
     if (rx.have == 0) {
         if (b != 0xA5) {
@@ -394,6 +415,13 @@ static void begin_boot(void) {
     scr.status_valid = false;
 }
 
+// After the boot-loader test the module starts its firmware again: rerun the start-up commands.
+void zd_screen_restart(void) {
+    if (scr.phase != PH_STOPPED) {
+        begin_boot();
+    }
+}
+
 void zd_screen_init(void) {
     if (scr.phase != PH_STOPPED) {
         return; // already running (the keyboard code may call init twice)
@@ -478,6 +506,10 @@ void zd_screen_task(void) {
     }
     mute_error_irqs(); // cheap; guards against anything re-arming them
     rx_pump();
+    zd_screen_rom_task();
+    if (zd_screen_rom_busy()) {
+        return; // the boot-loader test owns the line
+    }
     zd_screen_diag.pb4_high = palReadLine(LINE_PB4) ? 1 : 0;
     zd_screen_diag.pb6_high = palReadLine(LINE_PB6) ? 1 : 0;
     zd_screen_diag.state    = scr.phase;

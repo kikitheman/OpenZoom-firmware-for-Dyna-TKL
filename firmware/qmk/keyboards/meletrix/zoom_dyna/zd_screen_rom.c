@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Read-only test of the screen module's ROM boot loader (FR8008HP) over the keyboard's screen UART.
+// Written from the protocol notes in docs/investigation-screen-firmware.md (greeting, answer, 7-byte
+// command header, read enable, read, leave). Independently written, no vendor code. Not tested on hardware.
+//
+// Use: arm it (tools/winhid.py screen rom), then reconnect the screen module's cable so the module
+// powers up. Its ROM sends "freqchip" and waits about 30 ms for "FR8000OK". We answer, enable reading,
+// read one block of flash, and tell the ROM to leave the boot loader, which then starts the module's
+// own firmware as on a normal power-up. Nothing on the module is erased or written.
+
+#include "zd_screen_rom.h"
+
+#include <string.h>
+
+#include "quantum.h"
+#include "raw_hid.h"
+#include "timer.h"
+
+#define ARM_TIMEOUT_MS 120000 // time the owner has to reconnect the screen
+#define STEP_TIMEOUT_MS 400   // per boot-loader reply (a 256-byte read takes about 23 ms at 115200)
+#define DEFAULT_READ 128
+
+#define CMD_READ_ENABLE 0x06
+#define CMD_READ_FLASH 0x08
+#define CMD_LEAVE 0x10
+#define RSP_READ_ENABLE_OK 0x07
+#define RSP_READ_FLASH 0x09
+#define RSP_LEAVE 0x11
+#define RSP_REFUSED 0x14
+
+static const uint8_t greeting[8] = {'f', 'r', 'e', 'q', 'c', 'h', 'i', 'p'};
+static const uint8_t answer[8]   = {'F', 'R', '8', '0', '0', '0', 'O', 'K'};
+
+static struct {
+    uint8_t  step, err;
+    uint32_t addr;
+    uint16_t len;
+    uint32_t step_at, armed_at;
+    uint16_t greet_after_s; // seconds from arming to the greeting
+    uint8_t  win[8];        // last bytes seen while matching text
+    uint16_t have;          // bytes collected for the current reply
+    uint16_t want;
+    uint8_t  reply[7 + ZD_SCREEN_ROM_MAX_READ];
+    uint16_t session_rx;    // bytes received since the greeting
+    uint8_t  last_rsp;      // first byte of the last reply
+    bool     restart_due;
+    bool     data_ok;       // a complete read reply with the right echo arrived
+} rom;
+
+bool zd_screen_rom_busy(void) {
+    return rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE;
+}
+
+static void set_step(uint8_t step, uint16_t want) {
+    rom.step    = step;
+    rom.step_at = timer_read32();
+    rom.have    = 0;
+    rom.want    = want;
+}
+
+static void finish(uint8_t err) {
+    rom.err         = err;
+    rom.step        = err ? ZD_ROM_FAILED : ZD_ROM_DONE;
+    rom.restart_due = true;
+}
+
+static bool send_cmd(uint8_t cmd, uint32_t addr, uint16_t len, const uint8_t *data, uint8_t data_len) {
+    uint8_t p[7 + 5];
+    p[0] = cmd;
+    p[1] = addr & 0xFF;
+    p[2] = (addr >> 8) & 0xFF;
+    p[3] = (addr >> 16) & 0xFF;
+    p[4] = (addr >> 24) & 0xFF;
+    p[5] = len & 0xFF;
+    p[6] = len >> 8;
+    if (data_len) {
+        memcpy(&p[7], data, data_len);
+    }
+    return zd_screen_put_raw(p, 7 + data_len);
+}
+
+static void leave(uint8_t err_if_no_reply) {
+    rom.err = err_if_no_reply; // kept if the leave reply also fails
+    // addr 1: the ROM returns from its command loop and starts the module's firmware (as after the window).
+    if (!send_cmd(CMD_LEAVE, 1, 0, NULL, 0)) {
+        finish(err_if_no_reply ? err_if_no_reply : ZD_ROM_ERR_SEND);
+        return;
+    }
+    set_step(ZD_ROM_WAIT_LEAVE, 7);
+}
+
+static bool window_matches(const uint8_t *text, uint8_t n) {
+    return memcmp(&rom.win[sizeof(rom.win) - n], text, n) == 0;
+}
+
+void zd_screen_rom_feed(uint8_t b) {
+    if (rom.step != ZD_ROM_ARMED) {
+        rom.session_rx++;
+    }
+    switch (rom.step) {
+        case ZD_ROM_ARMED:
+        case ZD_ROM_WAIT_OK:
+            memmove(rom.win, rom.win + 1, sizeof(rom.win) - 1);
+            rom.win[sizeof(rom.win) - 1] = b;
+            if (rom.step == ZD_ROM_ARMED && window_matches(greeting, 8)) {
+                rom.greet_after_s = timer_elapsed32(rom.armed_at) / 1000;
+                if (!zd_screen_put_raw(answer, sizeof(answer))) {
+                    finish(ZD_ROM_ERR_SEND);
+                    return;
+                }
+                memset(rom.win, 0, sizeof(rom.win));
+                set_step(ZD_ROM_WAIT_OK, 0);
+            } else if (rom.step == ZD_ROM_WAIT_OK && window_matches((const uint8_t *)"ok", 2)) {
+                if (!send_cmd(CMD_READ_ENABLE, 0, 5, (const uint8_t *)"MAGIC", 5)) {
+                    leave(ZD_ROM_ERR_SEND);
+                    return;
+                }
+                set_step(ZD_ROM_WAIT_ENABLE, 7);
+            }
+            return;
+        case ZD_ROM_WAIT_ENABLE:
+        case ZD_ROM_WAIT_DATA:
+        case ZD_ROM_WAIT_LEAVE:
+            break;
+        default:
+            return;
+    }
+
+    if (rom.have < sizeof(rom.reply)) {
+        rom.reply[rom.have] = b;
+    }
+    rom.have++;
+    if (rom.have == 1) {
+        rom.last_rsp = b;
+        if (b == RSP_REFUSED && rom.step == ZD_ROM_WAIT_DATA) {
+            rom.want = 7; // a refused read has no data part
+        }
+    }
+    if (rom.have < rom.want) {
+        return;
+    }
+
+    switch (rom.step) {
+        case ZD_ROM_WAIT_ENABLE:
+            if (rom.reply[0] != RSP_READ_ENABLE_OK) {
+                leave(ZD_ROM_ERR_ENABLE);
+            } else if (!send_cmd(CMD_READ_FLASH, rom.addr, rom.len, NULL, 0)) {
+                leave(ZD_ROM_ERR_SEND);
+            } else {
+                set_step(ZD_ROM_WAIT_DATA, 7 + rom.len);
+            }
+            break;
+        case ZD_ROM_WAIT_DATA: {
+            uint32_t a = rom.reply[1] | ((uint32_t)rom.reply[2] << 8) | ((uint32_t)rom.reply[3] << 16) | ((uint32_t)rom.reply[4] << 24);
+            uint16_t n = rom.reply[5] | ((uint16_t)rom.reply[6] << 8);
+            bool     ok = rom.reply[0] == RSP_READ_FLASH && a == rom.addr && n == rom.len && rom.have == 7u + rom.len;
+            rom.data_ok = ok;
+            leave(ok ? ZD_ROM_ERR_NONE : ZD_ROM_ERR_READ);
+            break;
+        }
+        case ZD_ROM_WAIT_LEAVE:
+            if (rom.reply[0] != RSP_LEAVE && !rom.err) {
+                rom.err = ZD_ROM_ERR_LEAVE;
+            }
+            finish(rom.err);
+            break;
+    }
+}
+
+void zd_screen_rom_task(void) {
+    if (rom.restart_due) {
+        rom.restart_due = false;
+        zd_screen_restart();
+    }
+    if (!zd_screen_rom_busy()) {
+        return;
+    }
+    if (rom.step == ZD_ROM_ARMED) {
+        if (timer_elapsed32(rom.armed_at) >= ARM_TIMEOUT_MS) {
+            finish(ZD_ROM_ERR_NO_GREETING);
+        }
+        return;
+    }
+    if (timer_elapsed32(rom.step_at) < STEP_TIMEOUT_MS) {
+        return;
+    }
+    switch (rom.step) {
+        case ZD_ROM_WAIT_OK:
+            // The ROM did not take our answer; it has already started the module's firmware.
+            finish(ZD_ROM_ERR_NO_OK);
+            break;
+        case ZD_ROM_WAIT_ENABLE:
+            leave(ZD_ROM_ERR_ENABLE);
+            break;
+        case ZD_ROM_WAIT_DATA:
+            leave(ZD_ROM_ERR_READ);
+            break;
+        case ZD_ROM_WAIT_LEAVE:
+            finish(rom.err ? rom.err : ZD_ROM_ERR_LEAVE);
+            break;
+    }
+}
+
+// Raw HID: [0]=0x2C [1]=sub
+//   sub 0 arm:    [2..5] flash address LE, [6..7] length LE (0 = 128, at most 256)
+//   sub 1 status: reply [2]=step [3]=error (bit 7: data read OK) [4..5]=length [6..9]=address [10]=first byte of the last reply
+//                       [11..12]=bytes received since the greeting [13..14]=seconds from arming to the greeting
+//                       [15..22]=last 8 bytes seen while waiting for text
+//   sub 2 data:   [2..3] offset LE; reply [2..3]=offset [4]=count [5..31]=data
+//   sub 3 cancel
+bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
+    if (length < 32) {
+        return false;
+    }
+    uint8_t r[32] = {ZD_SCREEN_ROM_HID_ID, data[1]};
+    switch (data[1]) {
+        case 0: {
+            if (zd_screen_rom_busy()) {
+                r[2] = 0; // already armed or running
+                break;
+            }
+            uint16_t len = data[6] | ((uint16_t)data[7] << 8);
+            if (len == 0) {
+                len = DEFAULT_READ;
+            }
+            if (len > ZD_SCREEN_ROM_MAX_READ) {
+                len = ZD_SCREEN_ROM_MAX_READ;
+            }
+            memset(&rom, 0, sizeof(rom));
+            rom.addr     = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
+            rom.len      = len;
+            rom.armed_at = timer_read32();
+            set_step(ZD_ROM_ARMED, 0);
+            r[2] = 1;
+            break;
+        }
+        case 1:
+            r[2]  = rom.step;
+            r[3]  = rom.err | (rom.data_ok ? 0x80 : 0);
+            r[4]  = rom.len & 0xFF;
+            r[5]  = rom.len >> 8;
+            r[6]  = rom.addr & 0xFF;
+            r[7]  = (rom.addr >> 8) & 0xFF;
+            r[8]  = (rom.addr >> 16) & 0xFF;
+            r[9]  = (rom.addr >> 24) & 0xFF;
+            r[10] = rom.last_rsp;
+            r[11] = rom.session_rx & 0xFF;
+            r[12] = rom.session_rx >> 8;
+            r[13] = rom.greet_after_s & 0xFF;
+            r[14] = rom.greet_after_s >> 8;
+            memcpy(&r[15], rom.win, sizeof(rom.win));
+            break;
+        case 2: {
+            uint16_t off = data[2] | ((uint16_t)data[3] << 8);
+            uint8_t  n   = 0;
+            if (rom.data_ok && !zd_screen_rom_busy() && off < rom.len) {
+                n = rom.len - off > 27 ? 27 : (uint8_t)(rom.len - off);
+                memcpy(&r[5], &rom.reply[7 + off], n);
+            }
+            r[2] = off & 0xFF;
+            r[3] = off >> 8;
+            r[4] = n;
+            break;
+        }
+        case 3:
+            if (rom.step == ZD_ROM_ARMED) {
+                finish(ZD_ROM_ERR_CANCELLED);
+            } else if (rom.step == ZD_ROM_WAIT_ENABLE || rom.step == ZD_ROM_WAIT_DATA) {
+                leave(ZD_ROM_ERR_CANCELLED);
+            }
+            r[2] = rom.step;
+            break;
+        default:
+            return false;
+    }
+    raw_hid_send(r, sizeof(r));
+    return true;
+}

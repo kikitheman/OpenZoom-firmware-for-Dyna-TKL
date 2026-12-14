@@ -9,6 +9,10 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen [last]                            OpenZoom: screen link counters (or last frame)
   winhid.py trace                                    OpenZoom: reset log (how the last runs ended)
   winhid.py flog                                     OpenZoom: screen link events while the screen was off
+  winhid.py screen rom [addr] [len] [--compare F] [--out F]
+                                                     OpenZoom test: read one block of the screen module's
+                                                     flash through its ROM boot loader (read only; arm,
+                                                     then reconnect the screen cable within 2 minutes)
 The info query is the same packet zoom-sync sends on connect
 (framing documented by zoom-sync, MIT).
 """
@@ -110,6 +114,69 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] == 'rom':  # OpenZoom: ROM boot-loader read test
+        import queue
+        args = sys.argv[3:]
+        opt = {}
+        for name in ('--compare', '--out'):
+            if name in args:
+                i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
+        addr = int(args[0], 0) if args else 0
+        length = int(args[1], 0) if len(args) > 1 else 128
+        if not 1 <= length <= 256: sys.exit('length must be 1..256')
+        h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
+        q = queue.Queue(); stop = threading.Event()
+        t = threading.Thread(target=reader, args=(h, caps.InLen, q.put, stop), daemon=True); t.start()
+        def ask(sub, extra=b''):
+            pkt = bytes([0, 0x2C, sub]) + extra
+            pkt += bytes(33 - len(pkt))
+            while not q.empty(): q.get_nowait()
+            k32.WriteFile(W.HANDLE(wh), pkt, len(pkt), C.byref(W.DWORD()), None)
+            end = time.time() + 1.0
+            while time.time() < end:
+                try: r = q.get(timeout=0.2)
+                except queue.Empty: continue
+                if r[1] == 0x2C and r[2] == sub: return r
+            sys.exit('no reply from the keyboard (firmware without the boot-loader test?)')
+        STEPS = ['idle', 'armed: reconnect the screen cable now', 'waiting for ok', 'read enable sent',
+                 'read sent', 'leaving the boot loader', 'done', 'failed']
+        ERRS = ['none', 'no greeting within 2 minutes', 'no "ok" after our answer (too late?)',
+                'read enable refused or no reply', 'read refused, wrong echo or no reply',
+                'no reply to leave', 'cancelled', 'could not send on the UART']
+        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little'))
+        if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
+        print('armed: read %d bytes at flash 0x%X. Reconnect the screen module cable now (2 minutes).' % (length, addr), flush=True)
+        last = None
+        try:
+            while True:
+                r = ask(1); step, err = r[3], r[4] & 0x7F
+                if step != last:
+                    print('step:', STEPS[step] if step < len(STEPS) else step, flush=True); last = step
+                if step >= 6: break
+                time.sleep(0.3)
+        except KeyboardInterrupt:
+            ask(3); sys.exit('cancelled')
+        rx = r[12] | r[13] << 8; greet_s = r[14] | r[15] << 8
+        print('result: %s; error: %s; data ok: %s; last reply byte 0x%02X; bytes from the ROM: %d; greeting after %d s'
+              % (STEPS[step], ERRS[err] if err < len(ERRS) else err, bool(r[4] & 0x80), r[11], rx, greet_s))
+        print('last bytes while waiting for text:', bytes(r[16:24]).hex(' '), bytes(r[16:24]))
+        if r[4] & 0x80:
+            data = b''
+            while len(data) < length:
+                c = ask(2, len(data).to_bytes(2, 'little'))
+                n = c[5]
+                if n == 0: break
+                data += bytes(c[6:6 + n])
+            for i in range(0, len(data), 16):
+                print('%08X  %s' % (addr + i, data[i:i + 16].hex(' ')))
+            if '--out' in opt:
+                open(opt['--out'], 'wb').write(data); print('saved', opt['--out'])
+            if '--compare' in opt:
+                with open(opt['--compare'], 'rb') as f:
+                    f.seek(addr); ref = f.read(len(data))
+                print('MATCHES the backup' if ref == data else 'DIFFERS from the backup (%d of %d bytes differ)'
+                      % (sum(x != y for x, y in zip(ref, data)) + abs(len(ref) - len(data)), len(data)))
+        stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
     elif cmd == 'screen':  # OpenZoom diagnostic: screen link state
         h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
         replies = []; stop = threading.Event()
