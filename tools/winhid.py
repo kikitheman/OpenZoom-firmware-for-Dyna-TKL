@@ -26,6 +26,9 @@ Commands (keyboard VID 5542 / PID C987 by default):
   winhid.py screen romrestore --image BACKUP.bin     OpenZoom test (restore build only): rewrite the screen
                                                      module's firmware area 0x0-0x26000 from a backup image,
                                                      block 0 last, each block read back and compared
+  winhid.py screen romverify --compare BACKUP.bin [start end]
+                                                     OpenZoom test: the module hashes its flash (MD5, 1 MB
+                                                     pieces) and the PC compares with the backup (read only)
   winhid.py screen romclear                          OpenZoom test: after a STUCK result, with the screen
                                                      cable out: let the keyboard talk to the screen again
   winhid.py screen rompin <PA4|PA11|PC15> [ms]       OpenZoom test: arm the read test, pull one screen
@@ -132,7 +135,7 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
-    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite', 'romclear', 'romstatus', 'romrestore'):  # OpenZoom: ROM boot-loader read test
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite', 'romclear', 'romstatus', 'romrestore', 'romverify'):  # OpenZoom: ROM boot-loader read test
         import queue
         args = sys.argv[3:]
         opt = {}
@@ -147,6 +150,7 @@ if __name__ == '__main__':
         writetest = sys.argv[2] == 'romwrite'
         statusq = sys.argv[2] == 'romstatus'
         restore = sys.argv[2] == 'romrestore'
+        verify = sys.argv[2] == 'romverify'
         FW_END = 0x26000
         pin = None
         if sys.argv[2] == 'rompin':
@@ -158,7 +162,8 @@ if __name__ == '__main__':
         elif restore:
             if '--image' not in opt: sys.exit('usage: screen romrestore --image BACKUP.bin')
             addr, length = 0, 256
-        elif statusq:
+        elif statusq or verify:
+            if verify and '--compare' not in opt: sys.exit('usage: screen romverify --compare BACKUP.bin [start end]')
             addr, length = 0, 16
         elif writetest:
             addr, length = 0x70000, 256  # first read: start of the test block (must be blank)
@@ -189,7 +194,7 @@ if __name__ == '__main__':
                  'read sent', 'session open', 'leaving the boot loader', 'done', 'failed',
                  'erase sent', 'write sent',
                  'STUCK: the module may still be in its boot loader; the keyboard stays silent. Disconnect the screen cable, '
-                 'then run "winhid.py screen romclear" and reconnect it', 'query sent', 'status write sent']
+                 'then run "winhid.py screen romclear" and reconnect it', 'query sent', 'status write sent', 'hashing on the module']
         ERRS = ['none', 'no greeting within 2 minutes', 'no "ok" after our answer (too late?)',
                 'read enable refused or no reply', 'read refused, wrong echo or no reply',
                 'no reply to leave', 'cancelled', 'could not send on the UART',
@@ -206,7 +211,7 @@ if __name__ == '__main__':
             if r[3] != 11: sys.exit('nothing to clear (step: %s)' % (STEPS[r[3]] if r[3] < len(STEPS) else r[3]))
             ask(3); r = ask(1)
             sys.exit('cleared; the keyboard talks to the screen again (step: %s). Reconnect the screen cable.' % STEPS[r[3]])
-        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest or statusq or restore else 0]) + (b'\x5a\xa5' if restore else b''))
+        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest or statusq or restore or verify else 0]) + (b'\x5a\xa5' if restore else b''))
         if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
         if pin:
             if ask(6, bytes([pin]) + pulse_ms.to_bytes(2, 'little'))[3] != 1:
@@ -221,7 +226,7 @@ if __name__ == '__main__':
                 r = ask(1); step, err = r[3], r[4] & 0x3F
                 if step != last:
                     print('step:', STEPS[step] if step < len(STEPS) else step, flush=True); last = step
-                if step >= 7 or ((backup or writetest or statusq or restore) and step == 5): break
+                if step >= 7 or ((backup or writetest or statusq or restore or verify) and step == 5): break
                 if pin and step == 1 and time.time() > pin_deadline:
                     ask(3)
                     print('NO restart: no greeting within 3 s after the pulse (pin %s, %d ms)' % (args[0].upper(), pulse_ms))
@@ -229,6 +234,35 @@ if __name__ == '__main__':
                 time.sleep(0.05 if pin else 0.3)
         except KeyboardInterrupt:
             ask(3); sys.exit('cancelled')
+        if verify and step == 5:
+            import hashlib
+            ref = open(opt['--compare'], 'rb').read()
+            vstart = int(args[0], 0) if args else 0
+            vend = int(args[1], 0) if len(args) > 1 else len(ref)
+            if not 0 <= vstart < vend <= min(len(ref), 0x1000000): ask(5); sys.exit('range outside the backup file or the 16 MB flash')
+            CH = 0x100000
+            bad = []; t0 = time.time()
+            try:
+                for a in range(vstart, vend, CH):
+                    n = min(CH, vend - a)
+                    if ask(12, a.to_bytes(4, 'little') + n.to_bytes(4, 'little'))[3] != 1: ask(5); sys.exit('keyboard refused the MD5 request at 0x%X' % a)
+                    end = time.time() + 12
+                    while time.time() < end:
+                        r = ask(1)
+                        if r[3] != 14: break
+                        time.sleep(0.05)
+                    if r[3] != 5 or not r[4] & 0x80: sys.exit('MD5 at 0x%X: session ended: step %s, error %d' % (a, STEPS[r[3]] if r[3] < len(STEPS) else r[3], r[4] & 0x3F))
+                    got = fetch(16); want = hashlib.md5(ref[a:a + n]).digest()
+                    same = got == want
+                    if not same: bad.append(a)
+                    print('0x%06X-0x%06X: %s (%.0f s)' % (a, a + n, 'same' if same else 'DIFFERS (module %s, backup %s)' % (got.hex(), want.hex()), time.time() - t0), flush=True)
+            except KeyboardInterrupt:
+                ask(5); sys.exit('cancelled, left the boot loader')
+            ask(5); time.sleep(0.5); r = ask(1)
+            print('left the boot loader:', STEPS[r[3]] if r[3] < len(STEPS) else r[3])
+            print('VERIFY: 0x%X-0x%X %s' % (vstart, vend, 'IDENTICAL to the backup' if not bad else 'DIFFERS in %d MB piece(s) starting at %s' % (len(bad), ', '.join('0x%X' % b for b in bad))))
+            stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
+            sys.exit(0)
         if statusq and step == 5:
             res = {}
             for cmdq, name in ((0x23, 'id'), (0x1B, 'status')):

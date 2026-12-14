@@ -7,7 +7,7 @@
 // the block erase therefore sends length 0, which the ROM treats as one 4 KB block.
 //
 // Boot-loader commands sent, all fixed in this file: read enable (6), read flash (8), leave (0x10), read
-// flash ID (0x23) and status register (0x1B); for the write test only: block erase (12) and write flash (2),
+// flash ID (0x23), status register (0x1B) and MD5 of a flash range (0x1F, read only); for the write test only: block erase (12) and write flash (2),
 // refused by this code outside ZD_SCREEN_ROM_TEST_START..END (a range that is blank on the stock module) or,
 // in a restore build and restore session only, 0..ZD_SCREEN_ROM_FW_END (the firmware area),
 // and a status-register write (0x1D) in its volatile form only (lost at power-off), with exactly two
@@ -48,6 +48,7 @@ enum {
                         // module was power-cycled (screen cable out and in).
     ZD_ROM_WAIT_INFO,   // sent a read-only query (flash status register 0x1B or flash ID 0x23)
     ZD_ROM_WAIT_SR,     // sent a volatile status-register write (protection off or back on)
+    ZD_ROM_WAIT_HASH,   // sent an MD5 request (0x1F): the module hashes a flash range itself
 };
 
 enum {

@@ -30,6 +30,8 @@
 #define CMD_ERASE_BLOCK 0x0C
 #define CMD_READ_STATUS 0x1B // reply 0x1C, status register(s) at bytes 5..6
 #define CMD_READ_ID 0x23     // reply 0x24, flash ID at bytes 1..4
+#define CMD_MD5 0x1F         // address = memory address, 4 data bytes = length; reply 0x20, digest at 7..22
+#define RSP_MD5 0x20
 #define CMD_WRITE_SR 0x1D    // address bit 17 = permanent (never used here), bit 16 = write SR1 and SR2
 #define RSP_WRITE_SR 0x1E
 // Volatile writes only (bit 17 clear): SR1 in bits 0..7, SR2 in bits 8..15, bit 16 = both registers.
@@ -39,6 +41,10 @@
 #define RSP_ERASE 0x0D
 #define RSP_WRITE 0x03
 #define ERASE_TIMEOUT_MS 1500 // a 4 KB erase is far shorter; generous margin
+#define HASH_TIMEOUT_MS 10000 // MD5 of up to 1 MB on the module
+#define HASH_MAX_LEN 0x100000UL
+#define FLASH_SIZE 0x1000000UL
+#define FLASH_XIP_BASE 0x10000000UL // the ROM hashes memory: the flash as mapped for execution
 #define RSP_READ_ENABLE_OK 0x07
 #define RSP_READ_FLASH 0x09
 #define RSP_LEAVE 0x11
@@ -74,7 +80,7 @@ static struct {
 
 bool zd_screen_rom_busy(void) {
     return (rom.step >= ZD_ROM_ARMED && rom.step <= ZD_ROM_WAIT_LEAVE) || rom.step == ZD_ROM_WAIT_ERASE || rom.step == ZD_ROM_WAIT_WRITE ||
-           rom.step == ZD_ROM_STUCK || rom.step == ZD_ROM_WAIT_INFO || rom.step == ZD_ROM_WAIT_SR;
+           rom.step == ZD_ROM_STUCK || rom.step == ZD_ROM_WAIT_INFO || rom.step == ZD_ROM_WAIT_SR || rom.step == ZD_ROM_WAIT_HASH;
 }
 
 static bool in_test_window(uint32_t addr, uint32_t len) {
@@ -191,6 +197,7 @@ void zd_screen_rom_feed(uint8_t b) {
         case ZD_ROM_WAIT_WRITE:
         case ZD_ROM_WAIT_INFO:
         case ZD_ROM_WAIT_SR:
+        case ZD_ROM_WAIT_HASH:
             break;
         default: // includes ZD_ROM_OPEN: the ROM sends nothing unasked
             return;
@@ -251,6 +258,15 @@ void zd_screen_rom_feed(uint8_t b) {
             set_step(ZD_ROM_OPEN, 0);
             rom.open_at = timer_read32();
             break;
+        case ZD_ROM_WAIT_HASH:
+            rom.data_ok = rom.reply[0] == RSP_MD5;
+            if (rom.data_ok) {
+                set_step(ZD_ROM_OPEN, 0);
+                rom.open_at = timer_read32();
+            } else {
+                leave(ZD_ROM_ERR_READ);
+            }
+            break;
         case ZD_ROM_WAIT_SR:
             if (rom.reply[0] == RSP_WRITE_SR) {
                 set_step(ZD_ROM_OPEN, 0);
@@ -305,7 +321,8 @@ void zd_screen_rom_task(void) {
         }
         return;
     }
-    if (timer_elapsed32(rom.step_at) < (rom.step == ZD_ROM_WAIT_ERASE ? ERASE_TIMEOUT_MS : STEP_TIMEOUT_MS)) {
+    uint32_t limit = rom.step == ZD_ROM_WAIT_ERASE ? ERASE_TIMEOUT_MS : rom.step == ZD_ROM_WAIT_HASH ? HASH_TIMEOUT_MS : STEP_TIMEOUT_MS;
+    if (timer_elapsed32(rom.step_at) < limit) {
         return;
     }
     switch (rom.step) {
@@ -324,6 +341,7 @@ void zd_screen_rom_task(void) {
             leave(ZD_ROM_ERR_WRITE);
             break;
         case ZD_ROM_WAIT_INFO:
+        case ZD_ROM_WAIT_HASH:
             leave(ZD_ROM_ERR_READ);
             break;
         case ZD_ROM_WAIT_SR:
@@ -354,6 +372,8 @@ void zd_screen_rom_task(void) {
 //                 The raw 7-byte answer is in the status report [25..31].
 //   sub 11 sr:    only while open: volatile status-register write, [2] = 0: protection off, 1: back on
 //                 (fixed values, see SR_VOLATILE_*); reply [2] = 1 if sent
+//   sub 12 md5:   only while open: [2..5] flash offset, [6..9] length (1 byte .. 1 MB); reply [2] = 1 if sent.
+//                 When the session is open again with data ok, sub 2 fetches the 16-byte digest.
 //   sub 6 pulse:  only while armed: drive control pins [2] (bit 0 PA4, bit 1 PA11, bit 2 PC15) low for
 //                 [3..4] ms (1..2000), then back to their normal level; reply [2] = 1 if started.
 //                 Status [23..24] = ms from the start of the pulse to the greeting (0xFFFF = none).
@@ -519,6 +539,24 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             set_step(ZD_ROM_WAIT_INFO, 7);
             r[2] = 1;
             break;
+        case 12: {
+            r[2]         = 0;
+            uint32_t off = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
+            uint32_t n   = data[6] | ((uint32_t)data[7] << 8) | ((uint32_t)data[8] << 16) | ((uint32_t)data[9] << 24);
+            if (rom.step != ZD_ROM_OPEN || n == 0 || n > HASH_MAX_LEN || off >= FLASH_SIZE || n > FLASH_SIZE - off) {
+                break;
+            }
+            uint8_t len_le[4] = {n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF, n >> 24};
+            rom.len           = 16; // the digest, for sub 2
+            rom.data_ok       = false;
+            if (!send_cmd(CMD_MD5, FLASH_XIP_BASE + off, sizeof(len_le), len_le, sizeof(len_le))) {
+                leave(ZD_ROM_ERR_SEND);
+                break;
+            }
+            set_step(ZD_ROM_WAIT_HASH, 7 + 16);
+            r[2] = 1;
+            break;
+        }
         case 11: {
             r[2] = 0;
             if (rom.step != ZD_ROM_OPEN || data[2] > 1) {

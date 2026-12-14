@@ -426,6 +426,7 @@ static void begin_boot(void) {
 // After the boot-loader test the module starts its firmware again: rerun the start-up commands.
 void zd_screen_restart(void) {
     if (scr.phase != PH_STOPPED) {
+        boot_capture_start(); // `winhid.py screen boot` then shows the first bytes the module sends after it
         begin_boot();
     }
 }
