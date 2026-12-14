@@ -615,8 +615,20 @@ def delete_theme(link: UsbLink) -> bool:
     return st[0] == 0
 
 
-def upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print, fast: bool = True,
-           target: int = 0):
+UPLOAD_ACTIVE = threading.Event()   # set while an upload runs: the live value feed (screenfeed) waits
+
+
+def upload(*args, **kwargs):
+    """Upload an OZA1 image to the OpenZoom screen firmware (see _upload); marks UPLOAD_ACTIVE meanwhile."""
+    UPLOAD_ACTIVE.set()
+    try:
+        return _upload(*args, **kwargs)
+    finally:
+        UPLOAD_ACTIVE.clear()
+
+
+def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print, fast: bool = True,
+            target: int = 0):
     """Upload an OZA1 image to the OpenZoom screen firmware. progress(fraction) is called after every chunk.
     While the screen writes one chunk, the next one is already passed to the keyboard (all but its last fragment)."""
     total = len(img)

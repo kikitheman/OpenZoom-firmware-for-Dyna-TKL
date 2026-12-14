@@ -125,3 +125,26 @@ def test_gpu_load_is_the_busiest_engine_not_the_sum_of_engines():
     assert F.busiest_engine(samples) == 20.0
     assert F.busiest_engine([]) is None and F.busiest_engine([("x", 1.0)]) is None
     assert F.busiest_engine([(a % (1, 0, "3D"), 80.0), (a % (2, 0, "3D"), 70.0)]) == 100.0
+
+
+def test_feed_waits_while_an_upload_runs():
+    sent = []
+
+    class C:
+        def values(self): return {0: 1}
+    f = F.Feeder(C(), lambda frames: sent.append(frames), sleep=lambda s: None)
+    oza.UPLOAD_ACTIVE.set()
+    try:
+        n = {"i": 0}
+
+        def stepper(s):
+            n["i"] += 1
+            if n["i"] == 3:
+                oza.UPLOAD_ACTIVE.clear()
+            if n["i"] == 5:
+                f.stop()
+        f._sleep = stepper
+        f.run()
+    finally:
+        oza.UPLOAD_ACTIVE.clear()
+    assert 0 < len(sent) < 5 and n["i"] == 5

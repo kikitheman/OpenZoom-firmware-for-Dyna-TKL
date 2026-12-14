@@ -240,6 +240,8 @@ def usb_sender():
     state = {"checked": -1e9, "ok": False}
 
     def send(frames):
+        if not state["ok"] and time.monotonic() - state["checked"] < 30:
+            raise oza.OzaError("The screen does not run the OpenZoom screen firmware (checked again every 30 s).")
         with weather._send_lock:
             path = hidt.find_raw_path()
             if not path:
@@ -285,7 +287,7 @@ class Feeder:
     def run(self):
         while not self._stop.is_set():
             t0 = time.monotonic()
-            if self.paused.is_set():
+            if self.paused.is_set() or oza.UPLOAD_ACTIVE.is_set():
                 self.note = "Paused during the upload."
                 self._sleep(0.2)
                 continue
