@@ -110,6 +110,25 @@ An Opus 5.5 pass over the full dump and the boot ROM named most of the stock fir
 
 Still open: the exact display controller, which checksum the ROM compares at the end of a delta update, and about 270 unnamed functions (mostly Bluetooth stack internals and small drawing helpers).
 
+### Screen board photos (owner, 2026-12-14)
+
+Component side of the screen board, photographed in the case. V = read from the photo, I = inference.
+
+| Fact | Tag |
+|---|---|
+| Main chip **FR8008HP**, marking `UQS107`, date code `2429` (likely 2024, week 29), QFN package | V (marking), I (date) |
+| **24.000 MHz crystal** next to it | V |
+| **No separate flash chip on this side.** The 16 MB read over Bluetooth and through the boot loader is most likely inside the FR8008HP package; the back of the board has not been photographed | I |
+| **Four labelled through-hole pads at the bottom edge: GND, VCC, RX, TX.** Very likely the chip's download UART (PA0/PA1, the boot-loader pins), the same signals the keyboard reaches. A 3.3 V USB-serial adapter on these pads would be a second recovery route, independent of the keyboard. Not measured: which pad goes to which chip pin, and VCC's voltage. Do not power the board from an adapter while the keyboard also powers it | V (labels), I (role) |
+| **Eight spring (pogo) pins on the right edge**: the connection to the keyboard's main board (power, UART, control pins) | V (pins), I (count of signals in use) |
+| **13-pin flex connector for the display panel**; the panel's flex is marked 1 to 13 and has two larger pads at its end, likely the backlight LED | V, I |
+| A SOT-23 part marked `34K` near the flex connector: role unknown (backlight switch or regulator are guesses) | V (marking) |
+| Two unlabelled ring pads near the round sticker: possibly SWD (PC6/PC7) test points, not checked | V (pads), I (role) |
+| The round white sticker with a 1 to 12 dial is a factory date or inspection sticker, not a component | I |
+| No reset button | V |
+
+**Display controller: Jadard JD9853 (strong inference).** The stock firmware's display start-up sequence (private decompile) opens with the register-unlock command `DF 98 53`, which is the JD9853's documented password sequence, and it drives the panel over quad SPI with the instruction-plus-address framing (`0x32`, address `0x00 cmd 00`) that the JD9853 and similar QSPI controllers use. JD9853 panels of 1.47" with 172 x 320 pixels are a common part, which matches the 320 x 172 window with a 34-line offset seen in the firmware. Not verified on the panel itself (no marking visible on the flex). The same start-up code first pulses one module pin high, low, high with 120 ms steps, a panel reset; which pin this is (PA4, which the earlier pass named as the backlight switch, or another) is not settled.
+
 ## Assessment
 
 **Further along than first thought, and recovery now looks solvable.** The module can be read over the air without any lock, a full verified backup exists, the exact SDK and its ROM are known, and the ROM's boot path is understood. What is left:
