@@ -27,6 +27,10 @@ RGB_MATRIX_CUSTOM_KB = yes
 ifeq ($(strip $(ZD_SCREEN_ROM)), yes)
     SRC += zd_screen_rom.c
     OPT_DEFS += -DZD_SCREEN_ROM=1
+    # Also allow rewriting the module's firmware area (winhid.py screen romrestore). Research only.
+    ifeq ($(strip $(ZD_SCREEN_ROM_RESTORE)), yes)
+        OPT_DEFS += -DZD_SCREEN_ROM_RESTORE=1
+    endif
 endif
 
 # Release build: "make <keyboard>:default ZD_RELEASE=yes" leaves the debug logs out (ZD_DIAG 0, config.h).

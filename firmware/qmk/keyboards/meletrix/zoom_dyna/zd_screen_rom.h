@@ -8,7 +8,8 @@
 //
 // Boot-loader commands sent, all fixed in this file: read enable (6), read flash (8), leave (0x10), read
 // flash ID (0x23) and status register (0x1B); for the write test only: block erase (12) and write flash (2),
-// refused by this code outside ZD_SCREEN_ROM_TEST_START..END (a range that is blank on the stock module),
+// refused by this code outside ZD_SCREEN_ROM_TEST_START..END (a range that is blank on the stock module) or,
+// in a restore build and restore session only, 0..ZD_SCREEN_ROM_FW_END (the firmware area),
 // and a status-register write (0x1D) in its volatile form only (lost at power-off), with exactly two
 // values: protection off (SR1 0x00) or back on (SR1 0x7C as found), SR2 always 0x02 (quad mode kept on).
 // There is no run command, no chip erase and no permanent status-register write here.
@@ -21,6 +22,12 @@
 #define ZD_SCREEN_ROM_MAX_READ 256
 #define ZD_SCREEN_ROM_TEST_START 0x70000UL // erase/write test window, inclusive
 #define ZD_SCREEN_ROM_TEST_END 0x80000UL   // exclusive
+// Restore build only (ZD_SCREEN_ROM_RESTORE=yes) and only in a session armed for restore: the module's
+// firmware area, the 4 KB blocks in use on the stock module (docs/investigation-screen-firmware.md).
+#define ZD_SCREEN_ROM_FW_END 0x26000UL
+#ifndef ZD_SCREEN_ROM_RESTORE
+#    define ZD_SCREEN_ROM_RESTORE 0
+#endif
 
 // Steps; the status report gives the step reached and the result.
 enum {
@@ -53,6 +60,7 @@ enum {
     ZD_ROM_ERR_CANCELLED,
     ZD_ROM_ERR_SEND,        // could not queue bytes on the UART
     ZD_ROM_ERR_WRITE,       // erase or write refused, wrong echo or no reply
+    ZD_ROM_ERR_IDLE,        // restore session idle: left in the boot loader on purpose (not left)
 };
 
 // True while armed or talking to the boot loader: the normal screen driver must not send

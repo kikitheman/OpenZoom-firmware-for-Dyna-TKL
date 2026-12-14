@@ -23,6 +23,9 @@ Commands (keyboard VID 5542 / PID C987 by default):
                                                      test (volatile) and put it back afterwards
   winhid.py screen romstatus                         OpenZoom test: read the screen flash's ID and status
                                                      register through the boot loader (read only)
+  winhid.py screen romrestore --image BACKUP.bin     OpenZoom test (restore build only): rewrite the screen
+                                                     module's firmware area 0x0-0x26000 from a backup image,
+                                                     block 0 last, each block read back and compared
   winhid.py screen romclear                          OpenZoom test: after a STUCK result, with the screen
                                                      cable out: let the keyboard talk to the screen again
   winhid.py screen rompin <PA4|PA11|PC15> [ms]       OpenZoom test: arm the read test, pull one screen
@@ -129,18 +132,22 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
-    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite', 'romclear', 'romstatus'):  # OpenZoom: ROM boot-loader read test
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup', 'rompin', 'romwrite', 'romclear', 'romstatus', 'romrestore'):  # OpenZoom: ROM boot-loader read test
         import queue
         args = sys.argv[3:]
         opt = {}
-        for name in ('--compare', '--out'):
+        for name in ('--compare', '--out', '--image'):
             if name in args:
                 i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
         unprotect = '--unprotect' in args
         if unprotect: args.remove('--unprotect')
+        force = '--force' in args
+        if force: args.remove('--force')
         backup = sys.argv[2] == 'rombackup'
         writetest = sys.argv[2] == 'romwrite'
         statusq = sys.argv[2] == 'romstatus'
+        restore = sys.argv[2] == 'romrestore'
+        FW_END = 0x26000
         pin = None
         if sys.argv[2] == 'rompin':
             PINS = {'PA4': 1, 'PA11': 2, 'PC15': 4}
@@ -148,6 +155,9 @@ if __name__ == '__main__':
             pin = PINS[args[0].upper()]; pulse_ms = int(args[1], 0) if len(args) > 1 else 200
             if not 1 <= pulse_ms <= 2000: sys.exit('ms must be 1..2000')
             addr, length = 0, 128
+        elif restore:
+            if '--image' not in opt: sys.exit('usage: screen romrestore --image BACKUP.bin')
+            addr, length = 0, 256
         elif statusq:
             addr, length = 0, 16
         elif writetest:
@@ -196,7 +206,7 @@ if __name__ == '__main__':
             if r[3] != 11: sys.exit('nothing to clear (step: %s)' % (STEPS[r[3]] if r[3] < len(STEPS) else r[3]))
             ask(3); r = ask(1)
             sys.exit('cleared; the keyboard talks to the screen again (step: %s). Reconnect the screen cable.' % STEPS[r[3]])
-        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest or statusq else 0]))
+        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup or writetest or statusq or restore else 0]) + (b'\x5a\xa5' if restore else b''))
         if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
         if pin:
             if ask(6, bytes([pin]) + pulse_ms.to_bytes(2, 'little'))[3] != 1:
@@ -208,10 +218,10 @@ if __name__ == '__main__':
         last = None
         try:
             while True:
-                r = ask(1); step, err = r[3], r[4] & 0x7F
+                r = ask(1); step, err = r[3], r[4] & 0x3F
                 if step != last:
                     print('step:', STEPS[step] if step < len(STEPS) else step, flush=True); last = step
-                if step >= 7 or ((backup or writetest or statusq) and step == 5): break
+                if step >= 7 or ((backup or writetest or statusq or restore) and step == 5): break
                 if pin and step == 1 and time.time() > pin_deadline:
                     ask(3)
                     print('NO restart: no greeting within 3 s after the pulse (pin %s, %d ms)' % (args[0].upper(), pulse_ms))
@@ -228,7 +238,7 @@ if __name__ == '__main__':
                     r = ask(1)
                     if r[3] != 12: break
                     time.sleep(0.01)
-                if r[3] != 5: sys.exit('query 0x%02X: session ended: step %d error %d' % (cmdq, r[3], r[4] & 0x7F))
+                if r[3] != 5: sys.exit('query 0x%02X: session ended: step %d error %d' % (cmdq, r[3], r[4] & 0x3F))
                 res[name] = bytes(r[26:33])
             ask(5); time.sleep(0.5); r = ask(1)
             i, st = res['id'], res['status']
@@ -242,8 +252,15 @@ if __name__ == '__main__':
             print('left the boot loader:', STEPS[r[3]] if r[3] < len(STEPS) else r[3])
             stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
             sys.exit(0)
-        if writetest and step == 5:
+        if (writetest or restore) and step == 5:
             BLOCK = 0x70000
+            state = {'modified': False}
+            def bail(msg):
+                if restore and state['modified']:  # never start a possibly half-written firmware: stay in the boot loader
+                    stop.set(); k32.CancelIoEx(W.HANDLE(h), None)
+                    sys.exit(msg + '\nThe module stays in its boot loader and the keyboard stays silent. Run the same '
+                             'restore again: disconnect the screen cable, start the command, reconnect the cable.')
+                bail(msg)
             def wait_open(busy_step, what):
                 end = time.time() + 3
                 while time.time() < end:
@@ -251,36 +268,74 @@ if __name__ == '__main__':
                     if r[3] != busy_step: break
                     time.sleep(0.01)
                 if r[3] != 5:
-                    sys.exit('%s: session ended: %s (error %d, last reply byte 0x%02X)' % (what, STEPS[r[3]] if r[3] < len(STEPS) else r[3], r[4] & 0x7F, r[11]))
+                    bail('%s: session ended: %s (error %d, last reply byte 0x%02X)' % (what, STEPS[r[3]] if r[3] < len(STEPS) else r[3], r[4] & 0x3F, r[11]))
                 return r
             def read(a):
-                if ask(4, a.to_bytes(4, 'little') + (256).to_bytes(2, 'little'))[3] != 1: ask(5); sys.exit('read refused at 0x%X' % a)
+                if ask(4, a.to_bytes(4, 'little') + (256).to_bytes(2, 'little'))[3] != 1: bail('read refused at 0x%X' % a)
                 r = wait_open(4, 'read 0x%X' % a)
-                if not r[4] & 0x80: ask(5); sys.exit('read failed at 0x%X' % a)
+                if not r[4] & 0x80: bail('read failed at 0x%X' % a)
                 return fetch(256)
-            def read_block():
-                return b''.join(read(BLOCK + i) for i in range(0, 0x1000, 256))
-            def erase():
-                if ask(7, BLOCK.to_bytes(4, 'little'))[3] != 1: ask(5); sys.exit('keyboard refused the erase')
+            def read_block(at=BLOCK):
+                return b''.join(read(at + i) for i in range(0, 0x1000, 256))
+            def erase(at=BLOCK):
+                if ask(7, at.to_bytes(4, 'little'))[3] != 1: bail('keyboard refused the erase at 0x%X' % at)
                 wait_open(9, 'erase')
             def write(a, data):
                 for o in range(0, len(data), 26):
                     c = data[o:o + 26]
-                    if ask(8, o.to_bytes(2, 'little') + bytes([len(c)]) + c)[3] != 1: ask(5); sys.exit('staging refused')
-                if ask(9, a.to_bytes(4, 'little') + len(data).to_bytes(2, 'little'))[3] != 1: ask(5); sys.exit('keyboard refused the write')
+                    if ask(8, o.to_bytes(2, 'little') + bytes([len(c)]) + c)[3] != 1: bail('staging refused')
+                if ask(9, a.to_bytes(4, 'little') + len(data).to_bytes(2, 'little'))[3] != 1: bail('keyboard refused the write')
                 wait_open(10, 'write 0x%X' % a)
             def query_sr():
-                if ask(10, bytes([0x1B]))[3] != 1: ask(5); sys.exit('keyboard refused the status query')
+                if ask(10, bytes([0x1B]))[3] != 1: bail('keyboard refused the status query')
                 end = time.time() + 3
                 while time.time() < end:
                     r = ask(1)
                     if r[3] != 12: break
                     time.sleep(0.01)
-                if r[3] != 5 or r[26] != 0x1C: sys.exit('status query failed: step %d error %d' % (r[3], r[4] & 0x7F))
+                if r[3] != 5 or r[26] != 0x1C: bail('status query failed: step %d error %d' % (r[3], r[4] & 0x3F))
                 return r[31], r[32]
             def set_sr(on):
-                if ask(11, bytes([1 if on else 0]))[3] != 1: ask(5); sys.exit('keyboard refused the status write')
+                if ask(11, bytes([1 if on else 0]))[3] != 1: bail('keyboard refused the status write')
                 wait_open(13, 'status write')
+            if restore:
+                img = open(opt['--image'], 'rb').read()[:FW_END]
+                if len(img) != FW_END: bail('image file too short')
+                if not r[4] & 0x40: bail('the keyboard firmware is not a restore build (ZD_SCREEN_ROM_RESTORE=yes)')
+                t0 = time.time()
+                cur = b''.join(read_block(a) for a in range(0, FW_END, 0x1000))
+                diff = sum(x != y for x, y in zip(cur, img))
+                print('1. read the firmware area (%.0f s): %s' % (time.time() - t0, 'identical to the image' if not diff else '%d bytes differ from the image' % diff), flush=True)
+                if diff and not force: bail('the module differs from the image: nothing written, left the boot loader (use --force to write it anyway)')
+                sr1, sr2 = query_sr(); print('2. status: SR1 0x%02X SR2 0x%02X' % (sr1, sr2), flush=True)
+                if sr2 != 0x02: bail('SR2 is not 0x02; nothing written')
+                set_sr(False)
+                sr1, sr2 = query_sr(); print('   protection off (volatile): SR1 0x%02X SR2 0x%02X' % (sr1, sr2), flush=True)
+                if sr1 & 0x7C or sr2 != 0x02: set_sr(True); bail('the flash did not take the volatile status write; nothing written')
+                order = list(range(0x1000, FW_END, 0x1000)) + [0]  # block 0 (image header) last
+                state['modified'] = True
+                t0 = time.time()
+                for n, a in enumerate(order):
+                    want = img[a:a + 0x1000]
+                    for attempt in (1, 2):
+                        erase(a)
+                        for p_ in range(0, 0x1000, 256):
+                            page = want[p_:p_ + 256]
+                            if page != b'\xff' * 256: write(a + p_, page)
+                        got = read_block(a)
+                        if got == want: break
+                        print('   block 0x%05X: read-back differs (%d bytes), attempt %d' % (a, sum(x != y for x, y in zip(got, want)), attempt), flush=True)
+                    else:
+                        bail('block 0x%05X could not be written correctly' % a)
+                    if n % 8 == 7 or a == 0:
+                        print('3. rewritten %d of %d blocks (%.0f s), last 0x%05X' % (n + 1, len(order), time.time() - t0, a), flush=True)
+                set_sr(True)
+                sr1, sr2 = query_sr(); print('4. protection back on: SR1 0x%02X SR2 0x%02X' % (sr1, sr2), flush=True)
+                ask(5); time.sleep(0.5); r = ask(1)
+                print('5. left the boot loader:', STEPS[r[3]] if r[3] < len(STEPS) else r[3])
+                print('RESTORE DONE: all %d blocks rewritten and read back identical to the image' % len(order))
+                stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
+                sys.exit(0)
             unprotected = False
             try:
                 if unprotect:
@@ -331,7 +386,7 @@ if __name__ == '__main__':
                         r = ask(1); step = r[3]
                         if step != 4: break
                     if step != 5:
-                        sys.exit('session ended at 0x%X: step %s, error %d' % (a, STEPS[step] if step < len(STEPS) else step, r[4] & 0x7F))
+                        sys.exit('session ended at 0x%X: step %s, error %d' % (a, STEPS[step] if step < len(STEPS) else step, r[4] & 0x3F))
             except KeyboardInterrupt:
                 ask(3); sys.exit('cancelled')
             ask(5)

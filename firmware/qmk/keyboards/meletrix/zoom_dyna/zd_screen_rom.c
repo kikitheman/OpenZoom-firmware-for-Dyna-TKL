@@ -69,6 +69,7 @@ static struct {
     uint16_t greet_ms;      // ms from the start of the last pulse to the greeting (0xFFFF = none)
     uint8_t  wbuf[ZD_SCREEN_ROM_MAX_READ]; // data staged by the host for the next write
     uint8_t  info[7];        // last query reply, raw
+    bool     restore;        // session armed for a firmware-area restore (restore build only)
 } rom;
 
 bool zd_screen_rom_busy(void) {
@@ -77,7 +78,18 @@ bool zd_screen_rom_busy(void) {
 }
 
 static bool in_test_window(uint32_t addr, uint32_t len) {
-    return len && addr >= ZD_SCREEN_ROM_TEST_START && addr < ZD_SCREEN_ROM_TEST_END && len <= ZD_SCREEN_ROM_TEST_END - addr;
+    if (!len) {
+        return false;
+    }
+    if (addr >= ZD_SCREEN_ROM_TEST_START && addr < ZD_SCREEN_ROM_TEST_END && len <= ZD_SCREEN_ROM_TEST_END - addr) {
+        return true;
+    }
+#if ZD_SCREEN_ROM_RESTORE
+    if (rom.restore && addr < ZD_SCREEN_ROM_FW_END && len <= ZD_SCREEN_ROM_FW_END - addr) {
+        return true;
+    }
+#endif
+    return false;
 }
 
 static void set_step(uint8_t step, uint16_t want) {
@@ -283,7 +295,13 @@ void zd_screen_rom_task(void) {
     }
     if (rom.step == ZD_ROM_OPEN) {
         if (timer_elapsed32(rom.open_at) >= OPEN_IDLE_MS) {
-            leave(ZD_ROM_ERR_NONE); // host went away: let the module start
+            if (rom.restore) {
+                // The firmware area may be half written: do not start it. The module stays in its boot
+                // loader (where a new restore can reach it after a cable reconnect), the keyboard stays silent.
+                finish_stuck(ZD_ROM_ERR_IDLE);
+            } else {
+                leave(ZD_ROM_ERR_NONE); // host went away: let the module start
+            }
         }
         return;
     }
@@ -320,6 +338,8 @@ void zd_screen_rom_task(void) {
 // Raw HID: [0]=0x2C [1]=sub
 //   sub 0 arm:    [2..5] flash address LE, [6..7] length LE (0 = 128, at most 256),
 //                 [8] = 1: keep the session open after the read (then sub 4 / sub 5)
+//                 [9..10] = 5A A5 with [8] = 1, restore build only: allow erase/write of the firmware area
+//                 status [3] bit 6 = restore session
 //   sub 1 status: reply [2]=step [3]=error (bit 7: data read OK) [4..5]=length [6..9]=address [10]=first byte of the last reply
 //                       [11..12]=bytes received since the greeting [13..14]=seconds from arming to the greeting
 //                       [15..22]=last 8 bytes seen while waiting for text
@@ -359,6 +379,9 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             rom.addr     = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
             rom.len      = len;
             rom.stay     = data[8] == 1;
+#if ZD_SCREEN_ROM_RESTORE
+            rom.restore = rom.stay && data[9] == 0x5A && data[10] == 0xA5; // explicit restore request
+#endif
             rom.armed_at = timer_read32();
             rom.greet_ms = 0xFFFF;
             zd_screen_pins_override(0);
@@ -371,7 +394,7 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
                 rom.open_at = timer_read32();
             }
             r[2]  = rom.step;
-            r[3]  = rom.err | (rom.data_ok ? 0x80 : 0);
+            r[3]  = rom.err | (rom.data_ok ? 0x80 : 0) | (rom.restore ? 0x40 : 0);
             r[4]  = rom.len & 0xFF;
             r[5]  = rom.len >> 8;
             r[6]  = rom.addr & 0xFF;
