@@ -19,6 +19,7 @@ enum {
     ZD_ROM_WAIT_OK,     // answered the greeting, waiting for "ok"
     ZD_ROM_WAIT_ENABLE, // sent read enable
     ZD_ROM_WAIT_DATA,   // sent the flash read
+    ZD_ROM_OPEN,        // session kept open: the host may ask for more reads, or leave
     ZD_ROM_WAIT_LEAVE,  // sent "leave boot loader"
     ZD_ROM_DONE,        // data read and boot loader left
     ZD_ROM_FAILED,      // see the error code

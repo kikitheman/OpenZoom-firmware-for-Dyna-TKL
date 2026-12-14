@@ -19,6 +19,7 @@
 #define ARM_TIMEOUT_MS 120000 // time the owner has to reconnect the screen
 #define STEP_TIMEOUT_MS 400   // per boot-loader reply (a 256-byte read takes about 23 ms at 115200)
 #define DEFAULT_READ 128
+#define OPEN_IDLE_MS 10000 // an open session with no host request for this long is left
 
 #define CMD_READ_ENABLE 0x06
 #define CMD_READ_FLASH 0x08
@@ -45,6 +46,8 @@ static struct {
     uint8_t  last_rsp;      // first byte of the last reply
     bool     restart_due;
     bool     data_ok;       // a complete read reply with the right echo arrived
+    bool     stay;          // keep the session open after a read (host reads more blocks)
+    uint32_t open_at;       // last host request while open
 } rom;
 
 bool zd_screen_rom_busy(void) {
@@ -122,7 +125,7 @@ void zd_screen_rom_feed(uint8_t b) {
         case ZD_ROM_WAIT_DATA:
         case ZD_ROM_WAIT_LEAVE:
             break;
-        default:
+        default: // includes ZD_ROM_OPEN: the ROM sends nothing unasked
             return;
     }
 
@@ -155,7 +158,12 @@ void zd_screen_rom_feed(uint8_t b) {
             uint16_t n = rom.reply[5] | ((uint16_t)rom.reply[6] << 8);
             bool     ok = rom.reply[0] == RSP_READ_FLASH && a == rom.addr && n == rom.len && rom.have == 7u + rom.len;
             rom.data_ok = ok;
-            leave(ok ? ZD_ROM_ERR_NONE : ZD_ROM_ERR_READ);
+            if (ok && rom.stay) {
+                set_step(ZD_ROM_OPEN, 0);
+                rom.open_at = timer_read32();
+            } else {
+                leave(ok ? ZD_ROM_ERR_NONE : ZD_ROM_ERR_READ);
+            }
             break;
         }
         case ZD_ROM_WAIT_LEAVE:
@@ -181,6 +189,12 @@ void zd_screen_rom_task(void) {
         }
         return;
     }
+    if (rom.step == ZD_ROM_OPEN) {
+        if (timer_elapsed32(rom.open_at) >= OPEN_IDLE_MS) {
+            leave(ZD_ROM_ERR_NONE); // host went away: let the module start
+        }
+        return;
+    }
     if (timer_elapsed32(rom.step_at) < STEP_TIMEOUT_MS) {
         return;
     }
@@ -202,12 +216,15 @@ void zd_screen_rom_task(void) {
 }
 
 // Raw HID: [0]=0x2C [1]=sub
-//   sub 0 arm:    [2..5] flash address LE, [6..7] length LE (0 = 128, at most 256)
+//   sub 0 arm:    [2..5] flash address LE, [6..7] length LE (0 = 128, at most 256),
+//                 [8] = 1: keep the session open after the read (then sub 4 / sub 5)
 //   sub 1 status: reply [2]=step [3]=error (bit 7: data read OK) [4..5]=length [6..9]=address [10]=first byte of the last reply
 //                       [11..12]=bytes received since the greeting [13..14]=seconds from arming to the greeting
 //                       [15..22]=last 8 bytes seen while waiting for text
 //   sub 2 data:   [2..3] offset LE; reply [2..3]=offset [4]=count [5..31]=data
 //   sub 3 cancel
+//   sub 4 read:   only while open: [2..5] address, [6..7] length (as for arm); reply [2] = 1 if sent
+//   sub 5 leave:  only while open: leave the boot loader, the module starts its firmware
 bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
     if (length < 32) {
         return false;
@@ -229,12 +246,16 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             memset(&rom, 0, sizeof(rom));
             rom.addr     = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
             rom.len      = len;
+            rom.stay     = data[8] == 1;
             rom.armed_at = timer_read32();
             set_step(ZD_ROM_ARMED, 0);
             r[2] = 1;
             break;
         }
         case 1:
+            if (rom.step == ZD_ROM_OPEN) {
+                rom.open_at = timer_read32();
+            }
             r[2]  = rom.step;
             r[3]  = rom.err | (rom.data_ok ? 0x80 : 0);
             r[4]  = rom.len & 0xFF;
@@ -253,7 +274,8 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
         case 2: {
             uint16_t off = data[2] | ((uint16_t)data[3] << 8);
             uint8_t  n   = 0;
-            if (rom.data_ok && !zd_screen_rom_busy() && off < rom.len) {
+            if (rom.data_ok && (rom.step == ZD_ROM_OPEN || !zd_screen_rom_busy()) && off < rom.len) {
+                rom.open_at = timer_read32();
                 n = rom.len - off > 27 ? 27 : (uint8_t)(rom.len - off);
                 memcpy(&r[5], &rom.reply[7 + off], n);
             }
@@ -265,10 +287,38 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
         case 3:
             if (rom.step == ZD_ROM_ARMED) {
                 finish(ZD_ROM_ERR_CANCELLED);
-            } else if (rom.step == ZD_ROM_WAIT_ENABLE || rom.step == ZD_ROM_WAIT_DATA) {
+            } else if (rom.step == ZD_ROM_WAIT_ENABLE || rom.step == ZD_ROM_WAIT_DATA || rom.step == ZD_ROM_OPEN) {
                 leave(ZD_ROM_ERR_CANCELLED);
             }
             r[2] = rom.step;
+            break;
+        case 4: {
+            if (rom.step != ZD_ROM_OPEN) {
+                r[2] = 0;
+                break;
+            }
+            uint16_t len = data[6] | ((uint16_t)data[7] << 8);
+            if (len == 0 || len > ZD_SCREEN_ROM_MAX_READ) {
+                r[2] = 0;
+                break;
+            }
+            rom.addr    = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);
+            rom.len     = len;
+            rom.data_ok = false;
+            if (!send_cmd(CMD_READ_FLASH, rom.addr, rom.len, NULL, 0)) {
+                leave(ZD_ROM_ERR_SEND);
+                r[2] = 0;
+                break;
+            }
+            set_step(ZD_ROM_WAIT_DATA, 7 + rom.len);
+            r[2] = 1;
+            break;
+        }
+        case 5:
+            if (rom.step == ZD_ROM_OPEN) {
+                leave(ZD_ROM_ERR_NONE);
+                r[2] = 1;
+            }
             break;
         default:
             return false;

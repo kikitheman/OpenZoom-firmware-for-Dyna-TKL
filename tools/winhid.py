@@ -13,6 +13,9 @@ Commands (keyboard VID 5542 / PID C987 by default):
                                                      OpenZoom test: read one block of the screen module's
                                                      flash through its ROM boot loader (read only; arm,
                                                      then reconnect the screen cable within 2 minutes)
+  winhid.py screen rombackup <start> <end> --out F [--compare F]
+                                                     OpenZoom test: read flash start..end through the ROM
+                                                     boot loader in one session (read only)
 The info query is the same packet zoom-sync sends on connect
 (framing documented by zoom-sync, MIT).
 """
@@ -114,16 +117,23 @@ if __name__ == '__main__':
             txt = b[1:].rstrip(b'\0')
             print(repr(txt.decode('latin-1')) if all(32 <= x < 127 or x in (9, 10, 13) for x in txt) else b.hex(' '), flush=True)
         run_reader(h, caps.InLen, secs, sink)
-    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] == 'rom':  # OpenZoom: ROM boot-loader read test
+    elif cmd == 'screen' and len(sys.argv) > 2 and sys.argv[2] in ('rom', 'rombackup'):  # OpenZoom: ROM boot-loader read test
         import queue
         args = sys.argv[3:]
         opt = {}
         for name in ('--compare', '--out'):
             if name in args:
                 i = args.index(name); opt[name] = args[i + 1]; del args[i:i + 2]
-        addr = int(args[0], 0) if args else 0
-        length = int(args[1], 0) if len(args) > 1 else 128
-        if not 1 <= length <= 256: sys.exit('length must be 1..256')
+        backup = sys.argv[2] == 'rombackup'
+        if backup:
+            if len(args) < 2 or '--out' not in opt: sys.exit('usage: screen rombackup <start> <end> --out FILE [--compare FILE]')
+            addr, end = int(args[0], 0), int(args[1], 0)
+            if end <= addr or addr % 256 or end % 256: sys.exit('start and end must be multiples of 256, end > start')
+            length = 256
+        else:
+            addr = int(args[0], 0) if args else 0
+            length = int(args[1], 0) if len(args) > 1 else 128
+            if not 1 <= length <= 256: sys.exit('length must be 1..256')
         h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
         q = queue.Queue(); stop = threading.Event()
         t = threading.Thread(target=reader, args=(h, caps.InLen, q.put, stop), daemon=True); t.start()
@@ -139,11 +149,18 @@ if __name__ == '__main__':
                 if r[1] == 0x2C and r[2] == sub: return r
             sys.exit('no reply from the keyboard (firmware without the boot-loader test?)')
         STEPS = ['idle', 'armed: reconnect the screen cable now', 'waiting for ok', 'read enable sent',
-                 'read sent', 'leaving the boot loader', 'done', 'failed']
+                 'read sent', 'session open', 'leaving the boot loader', 'done', 'failed']
         ERRS = ['none', 'no greeting within 2 minutes', 'no "ok" after our answer (too late?)',
                 'read enable refused or no reply', 'read refused, wrong echo or no reply',
                 'no reply to leave', 'cancelled', 'could not send on the UART']
-        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little'))
+        def fetch(n):
+            data = b''
+            while len(data) < n:
+                c = ask(2, len(data).to_bytes(2, 'little'))
+                if c[5] == 0: break
+                data += bytes(c[6:6 + c[5]])
+            return data
+        r = ask(0, addr.to_bytes(4, 'little') + length.to_bytes(2, 'little') + bytes([1 if backup else 0]))
         if r[3] != 1: sys.exit('keyboard says a test is already running; wait or unplug to reset')
         print('armed: read %d bytes at flash 0x%X. Reconnect the screen module cable now (2 minutes).' % (length, addr), flush=True)
         last = None
@@ -152,21 +169,48 @@ if __name__ == '__main__':
                 r = ask(1); step, err = r[3], r[4] & 0x7F
                 if step != last:
                     print('step:', STEPS[step] if step < len(STEPS) else step, flush=True); last = step
-                if step >= 6: break
+                if step >= 7 or (backup and step == 5): break
                 time.sleep(0.3)
         except KeyboardInterrupt:
             ask(3); sys.exit('cancelled')
+        if backup and step == 5:
+            out = bytearray(); a = addr; t0 = time.time()
+            try:
+                while True:
+                    if not r[4] & 0x80: sys.exit('read at 0x%X failed' % a)
+                    block = fetch(256)
+                    if len(block) != 256: ask(5); sys.exit('short block at 0x%X' % a)
+                    out += block; a += 256
+                    if a >= end: break
+                    if (a - addr) % 0x4000 == 0:
+                        print('  0x%X  (%.0f s)' % (a, time.time() - t0), flush=True)
+                    if ask(4, a.to_bytes(4, 'little') + (256).to_bytes(2, 'little'))[3] != 1:
+                        sys.exit('keyboard refused the read at 0x%X' % a)
+                    while True:
+                        r = ask(1); step = r[3]
+                        if step != 4: break
+                    if step != 5:
+                        sys.exit('session ended at 0x%X: step %s, error %d' % (a, STEPS[step] if step < len(STEPS) else step, r[4] & 0x7F))
+            except KeyboardInterrupt:
+                ask(3); sys.exit('cancelled')
+            ask(5)
+            time.sleep(0.5); r = ask(1)
+            print('read %d bytes in %.0f s; leave: %s' % (len(out), time.time() - t0, STEPS[r[3]] if r[3] < len(STEPS) else r[3]))
+            open(opt['--out'], 'wb').write(out); print('saved', opt['--out'])
+            import hashlib; print('sha256', hashlib.sha256(out).hexdigest())
+            if '--compare' in opt:
+                with open(opt['--compare'], 'rb') as f:
+                    f.seek(addr); ref = f.read(len(out))
+                bad = [i for i in range(len(out)) if i >= len(ref) or ref[i] != out[i]]
+                print('MATCHES the backup' if not bad else 'DIFFERS from the backup: %d bytes, first at 0x%X' % (len(bad), addr + bad[0]))
+            stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
+            sys.exit(0)
         rx = r[12] | r[13] << 8; greet_s = r[14] | r[15] << 8
         print('result: %s; error: %s; data ok: %s; last reply byte 0x%02X; bytes from the ROM: %d; greeting after %d s'
               % (STEPS[step], ERRS[err] if err < len(ERRS) else err, bool(r[4] & 0x80), r[11], rx, greet_s))
         print('last bytes while waiting for text:', bytes(r[16:24]).hex(' '), bytes(r[16:24]))
         if r[4] & 0x80:
-            data = b''
-            while len(data) < length:
-                c = ask(2, len(data).to_bytes(2, 'little'))
-                n = c[5]
-                if n == 0: break
-                data += bytes(c[6:6 + n])
+            data = fetch(length)
             for i in range(0, len(data), 16):
                 print('%08X  %s' % (addr + i, data[i:i + 16].hex(' ')))
             if '--out' in opt:
