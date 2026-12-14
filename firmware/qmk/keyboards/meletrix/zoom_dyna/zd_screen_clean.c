@@ -105,6 +105,15 @@ __attribute__((weak)) void zd_screen_status_user(uint8_t status[ZD_SCREEN_STATUS
 #define LINE_PB6 PAL_LINE(GPIOB, 6) // MCU TX, UART5 TX, mux 8
 #define LINE_PB4 PAL_LINE(GPIOB, 4) // MCU RX, UART5 RX, mux 10
 
+static uint32_t boot_capture_at;
+
+static void boot_capture_start(void) {
+    zd_screen_diag.boot_raw_len  = 0;
+    zd_screen_diag.boot_first_ms = 0xFFFF;
+    zd_screen_diag.boot_pins     = scr.pins;
+    boot_capture_at              = timer_read32();
+}
+
 static void apply_pin_set(uint8_t mask) {
     palSetLineMode(LINE_PA4, PAL_MODE_OUTPUT_PUSHPULL);
     palSetLineMode(LINE_PA11, PAL_MODE_OUTPUT_PUSHPULL);
@@ -225,6 +234,13 @@ static void frame_done(void) {
 
 static void rx_feed(uint8_t b) {
     zd_screen_diag.rx_bytes++;
+    if (zd_screen_diag.boot_raw_len < sizeof(zd_screen_diag.boot_raw)) {
+        if (zd_screen_diag.boot_raw_len == 0) {
+            uint32_t t = timer_elapsed32(boot_capture_at);
+            zd_screen_diag.boot_first_ms = t > 0xFFFE ? 0xFFFE : (uint16_t)t;
+        }
+        zd_screen_diag.boot_raw[zd_screen_diag.boot_raw_len++] = b;
+    }
     if (rx.have == 0) {
         if (b != 0xA5) {
             return; // noise, including the zero bytes of a break
@@ -384,6 +400,7 @@ void zd_screen_init(void) {
     }
     scr.usb = zw_usb_power();
     apply_pin_set(pin_set_for(scr.usb));
+    boot_capture_start();
     uart_open();
     memset(&rx, 0, sizeof(rx));
     begin_boot();
@@ -427,6 +444,7 @@ static void power_source_task(void) {
     uint8_t want = pin_set_for(usb);
     if (want != scr.pins) {
         apply_pin_set(want);
+        boot_capture_start();
         begin_boot(); // a changed pin set restarts the boot sequence
         return;
     }

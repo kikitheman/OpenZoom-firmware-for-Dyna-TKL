@@ -41,6 +41,11 @@ typedef struct {
     uint8_t  last[24];
     uint8_t  tog_presses, last_kb_key, off_calls, blank_count, vbus_edges; // written by the keyboard code too
     uint8_t  keepalives;                                                   // always 0 here: no keep-alive pulses
+    // First raw bytes heard after the UART opened or the pin set changed, before any frame filtering
+    // (docs/investigation-screen-firmware.md: is the screen's ROM boot handshake "freqchip" visible here?).
+    uint8_t  boot_raw_len, boot_pins;
+    uint16_t boot_first_ms; // ms from the (re)start to the first byte, 0xFFFF if none yet
+    uint8_t  boot_raw[24];
 } zd_screen_diag_t;
 extern zd_screen_diag_t zd_screen_diag;
 

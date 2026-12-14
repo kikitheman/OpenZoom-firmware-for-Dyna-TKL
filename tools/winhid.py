@@ -114,10 +114,15 @@ if __name__ == '__main__':
         h, caps = open_dev(find(1)); wh, _ = open_dev(find(1))
         replies = []; stop = threading.Event()
         t = threading.Thread(target=reader, args=(h, caps.InLen, replies.append, stop), daemon=True); t.start()
-        pkt = bytes([0, 0x1E if len(sys.argv) > 2 else 0x1D]) + bytes(31)
+        sub = sys.argv[2] if len(sys.argv) > 2 else ''
+        pkt = bytes([0, 0x1F if sub == 'boot' else 0x1E if sub else 0x1D]) + bytes(31)
         k32.WriteFile(W.HANDLE(wh), pkt, len(pkt), C.byref(W.DWORD()), None)
         time.sleep(1.0); stop.set(); k32.CancelIoEx(W.HANDLE(h), None); t.join(1)
         for r in replies:
+            if r[1] == 0x1F:  # `screen boot`: first raw bytes after start; b'freqchip' = the screen's ROM boot handshake
+                raw = bytes(r[6:6 + r[2]]); ms = r[3] | r[4] << 8
+                print('boot capture: %d bytes, first after %s ms, pins=%d: %s %r' % (r[2], 'none' if ms == 0xFFFF else ms, r[5], raw.hex(' '), raw))
+                print('ROM handshake seen' if b'freqchip' in raw else 'no ROM handshake in the captured bytes')
             if r[1] == 0x1E:
                 print('last frame:', bytes(r[3:3 + r[2]]).hex(' '))
             if r[1] == 0x1D:

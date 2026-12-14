@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- Diagnostic: `python tools/winhid.py screen boot` shows the first raw bytes the screen module sends after start-up, to check whether its boot loader handshake reaches the keyboard (docs/investigation-screen-firmware.md).
 - **[built]** [Program profiles](docs/program-profiles.md): the PC app detects the program in front (Windows) and sends per-program key replacements to the keyboard (RAM only, up to 24 keys, base layer). Settings > Program profiles. VIA custom value id 7.
 - **[built]** Firmware: RGB effect **Snow** (white and ice-blue flakes fall down the keys and fade; no per-key RAM), and two audio-reactive effects, **Audio pulse** (all keys with the sound level) and **Audio bars** (columns rise from the bottom). Built, not hardware-tested. See [docs/lighting.md](docs/lighting.md).
 - **[built]** PC app: **Send system audio level** checkbox on the Lighting page (Raw HID report 0x2B). Needs the optional `sounddevice` package; without it the app runs and the checkbox says why it is off. Not hardware-tested.

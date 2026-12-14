@@ -37,7 +37,7 @@ async def find(address):
     raise SystemExit("Screen module not found. Is the keyboard on, and the phone app closed?")
 
 
-async def main(out, end, address):
+async def main(out, end, address, op=6):
     from bleak import BleakClient
     have = os.path.getsize(out) if os.path.exists(out) else 0
     have -= have % CHUNK
@@ -53,10 +53,10 @@ async def main(out, end, address):
                 n = min(CHUNK, end - addr)
                 while not q.empty():
                     q.get_nowait()
-                await c.write_gatt_char(CH_WRITE, bytes([6, 6, 0]) + struct.pack("<IH", addr, n), response=True)
+                await c.write_gatt_char(CH_WRITE, bytes([op, 6, 0]) + struct.pack("<IH", addr, n), response=True)
                 head = await asyncio.wait_for(q.get(), 5)
                 data = bytes(await c.read_gatt_char(CH_READ))
-                if len(data) != n or head[:2] != b"\x00\x06":
+                if len(data) != n or head[:2] != bytes([0, op]):
                     raise SystemExit("Unexpected reply at 0x%X (got %d bytes, header %s). Stopping; run again to resume." % (addr, len(data), head.hex()))
                 f.write(data)
                 addr += n
@@ -73,5 +73,10 @@ if __name__ == "__main__":
     ap.add_argument("out")
     ap.add_argument("--end", type=lambda s: int(s, 0), default=0x1000000)
     ap.add_argument("--address")
+    ap.add_argument("--rom", action="store_true",
+                    help="read the 128 KB boot ROM at 0x0 with opcode 8 (READ_MEM); only this range: other addresses can hard-fault")
     a = ap.parse_args()
-    asyncio.run(main(a.out, a.end, a.address))
+    if a.rom:
+        asyncio.run(main(a.out, 0x20000, a.address, op=8))
+    else:
+        asyncio.run(main(a.out, a.end, a.address))

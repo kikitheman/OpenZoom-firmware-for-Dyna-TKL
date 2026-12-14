@@ -92,6 +92,13 @@ bool via_command_kb(uint8_t *data, uint8_t length) {
     if (data[0] == ZD_PERKEY_HID_ID && zd_perkey_hid(data, length)) return true; // per-LED colours (zd_perkey.c)
     if (data[0] == ZD_AUDIO_HID_ID && zd_audio_hid(data, length)) return true;   // audio level for the RGB effects (zd_audio.c)
     // Diagnostic (tools/winhid.py screen): 1D -> pin levels and receive counters.
+    if (length == HID_LEN && data[0] == 0x1F) { // first raw bytes after start (boot handshake probe)
+        uint8_t r[HID_LEN] = {0x1F, zd_screen_diag.boot_raw_len, zd_screen_diag.boot_first_ms & 0xFF,
+                              zd_screen_diag.boot_first_ms >> 8, zd_screen_diag.boot_pins};
+        memcpy(&r[5], zd_screen_diag.boot_raw, sizeof(zd_screen_diag.boot_raw));
+        raw_hid_send(r, HID_LEN);
+        return true;
+    }
     if (length == HID_LEN && data[0] == 0x1E) { // last frame heard from the screen
         uint8_t r[HID_LEN] = {0x1E, zd_screen_diag.last_len};
         memcpy(&r[2], zd_screen_diag.last, sizeof(zd_screen_diag.last));
