@@ -209,7 +209,8 @@ class ScreenUpdate:
                 bar["value"] = 1000
                 percent.set("100%")
                 show_step(len(self.STEPS))
-                text.set("%s\n\nThe screen restarts with the new firmware. Press \"Send theme to screen\" to put your look "
+                same = "already has" in r                                    # nothing was written: no restart, no theme to send again
+                text.set(r if same else "%s\n\nThe screen restarts with the new firmware. Press \"Send theme to screen\" to put your look "
                          "on it again if the screen shows its built-in one." % r)
                 tab.set_status("Done", "Screen firmware %s written" % tag)
             top.attributes("-topmost", False)
