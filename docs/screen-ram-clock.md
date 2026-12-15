@@ -118,6 +118,8 @@ with the three images it was run on (`selftest1`, `weather1`, `fast96`); there i
 
 ## 5. First use of the RAM: the album cover (image `cover1`, 2026-12-15, runs on the owner's module)
 
-0x11005C00 to 0x11005DFF holds the clock code (it was at 0x11006000), 0x11005E00 to 0x1100BF0F the cover (24,848 bytes).
+0x11005C00 to 0x11005D4F holds the clock code (it was at 0x11006000), 0x11005D50 to 0x1100BE5F the cover (24,848 bytes) and
+0x1100BE60 to 0x1100BFFF the now-playing page from the PC (416 bytes; image `page1`, built, not yet run. In `cover1` the
+cover began at 0x11005E00).
 It is only written after the RAM test passed; running the test again drops the cover and the PC sends it once more.
 On the module: 15 of 15 covers of random data arrived with the right sum, 2.2 s each at 921600 baud; the ring lost nothing.

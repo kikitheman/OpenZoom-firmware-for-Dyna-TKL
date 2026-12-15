@@ -3,7 +3,7 @@
 MEMORY {
     FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 0x26000
     RAM (rwx)  : ORIGIN = 0x11003000, LENGTH = 0x2400   /* below the stack at 0x11005C00 */
-    HIRAM (rwx) : ORIGIN = 0x11005C00, LENGTH = 0x200   /* above the stack: only after its RAM test; the album cover follows (screen.c COVER_RAM) */
+    HIRAM (rwx) : ORIGIN = 0x11005C00, LENGTH = 0x150   /* above the stack: only after its RAM test; the album cover follows (screen.c COVER_RAM) */
 }
 SECTIONS {
     .header : { KEEP(*(.header)) } > FLASH

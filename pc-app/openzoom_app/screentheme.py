@@ -754,6 +754,89 @@ class BandState:
             self.last = ms | 1
 
 
+MEDIA_PAGE_MAX = 416                    # bytes the screen keeps for the now-playing page (screen.c MEDIA_MAX)
+
+
+def wrap(text: str, chars: int):
+    """-> (rows of at most `chars` letters, True if a word had to be cut in two)."""
+    rows, cut = [], False
+    for word in text.split():
+        if rows and len(rows[-1]) + 1 + len(word) <= chars:
+            rows[-1] += " " + word
+            continue
+        while len(word) > chars:
+            rows.append(word[:chars])
+            word, cut = word[chars:], True
+        rows.append(word)
+    return rows, cut
+
+
+def _cut(rows, n, chars):
+    """At most n rows; what does not fit ends in "..."."""
+    if len(rows) <= n:
+        return rows
+    last = rows[n - 1]
+    return rows[:n - 1] + [(last if len(last) <= chars - 3 else last[:chars - 3]).rstrip() + "..."]
+
+
+def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
+    """The now-playing page for the np_ options and this track. The song name is static text in rows that the PC breaks,
+    in large letters when it fits two rows, else in small ones."""
+    o = {**DEFAULT_OPTIONS, **o}
+    c_artist, c_title, c_time, c_line = (hex565(o["np_c%d" % i]) for i in (1, 2, 3, 4))
+    x, width = 6, (COVER_X - 12 if o["np_cover"] else WIDTH - 12)
+    fit = lambda sc: min(TEXT_MAX, (width + sc) // (6 * sc))
+    ws = []
+    nothing = not (artist or title)
+    bottom = HEIGHT - 8
+    if o["np_bar"] and not nothing:
+        ws.append(Widget(T_BAR, x, bottom - 18, w=width, h=18, fg=c_line, bg=_TRACK, alt=c_line, alt2=c_line, slot=SLOTS["media_progress"]))
+        bottom -= 18 + 8
+    sc = max(2, min(4, int(o["np_time_size"])))
+    times = [s for s, k in (("media_pos", "np_elapsed"), ("media_left", "np_left")) if o[k] and not nothing]
+    side = len(times) == 2 and 12 * 6 * sc <= width + sc        # "12:34 -12:34" in one row
+    for i, s in enumerate(times if side else reversed(times)):
+        right = side and i == 1
+        ws.append(Widget(T_VALUE, x + width if right else x, bottom - 7 * sc, 0, sc, RIGHT if right else LEFT, fg=c_time, bg=BLACK,
+                         slot=SLOTS[s], flags=1))
+        if not side or right:
+            bottom -= 7 * sc + 6
+    y = 10
+    if nothing:
+        title = "Nothing playing"
+    scroll = not o["np_rows"] and not nothing
+    if o["np_artist"] and artist:
+        if scroll:
+            ws.append(Widget(T_STRING, x, y, 0, 2, LEFT, fg=c_artist, bg=BLACK, slot=STR_ARTIST, dec=fit(2)))
+            y += 18
+        else:
+            for r in _cut(wrap(artist, fit(2))[0], 2, fit(2)):
+                ws.append(Widget(T_TEXT, x, y, 0, 2, LEFT, fg=c_artist, bg=BLACK, text=r))
+                y += 18
+        y += 6
+    if scroll:
+        ws.append(Widget(T_STRING, x, y, 0, 3, LEFT, fg=c_title, bg=BLACK, slot=STR_TITLE, dec=fit(3)))
+        return ws
+    for sc in (3, 2):
+        n = min(title_rows, 2 if sc == 3 else 4, max(1, (bottom - y + 2 * sc) // (9 * sc)))
+        rows, cut = wrap(title, fit(sc))
+        if sc == 2 or (len(rows) <= n and not cut):
+            break
+    for r in _cut(rows, n, fit(sc)):
+        ws.append(Widget(T_TEXT, x, y, 0, sc, LEFT, fg=c_title, bg=BLACK, text=r))
+        y += 9 * sc
+    return ws
+
+
+def now_playing_page(o, artist="", title="") -> bytes:
+    """The page as the image command 0x7A carries; a very long name loses a row rather than not fitting."""
+    for rows in (4, 3, 2, 1):
+        img = Theme(BLACK, 0, now_playing_widgets(o, artist, title, rows)).build()
+        if len(img) <= MEDIA_PAGE_MAX:
+            break
+    return img
+
+
 def split_pages(widgets, bg):
     """-> [(background, [widgets])]: widgets before the first page marker are page 0."""
     pages = [(bg, [])]
@@ -856,13 +939,14 @@ def page_count(theme, mask: int = BUILTIN_ALL) -> int:
     return len(split_pages(parsed[2], parsed[0])) + len(builtin_indexes(parsed[2], mask))
 
 
-def render(theme, state=None, page=0, mask=BUILTIN_ALL):
-    """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page."""
+def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None):
+    """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page. media: the
+    now-playing page from the PC (now_playing_page), instead of the built-in one."""
     bg, _, all_widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
     s = state or State()
     pages = split_pages(all_widgets, bg)
     for k in builtin_indexes(all_widgets, mask):
-        pages.append((BLACK, _builtin_widgets(k)))                 # the firmware's own pages, last
+        pages.append((BLACK, parse(media)[2] if media and k == 3 else _builtin_widgets(k)))                 # the firmware's own pages, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
     back = next(((w.flags, w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
     cv = _Canvas(bg, back)
@@ -928,6 +1012,8 @@ DEFAULT_OPTIONS = {
     "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False,     # built-in screen pages (the spectrum only when asked for)
     "x_weather": True, "x_notif": True, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
     "sp_c1": "#00ff00", "sp_c2": "#ffff00", "sp_c3": "#ff0000",      # spectrum page: low, middle and top of the bars
+    "np_artist": True, "np_rows": True, "np_elapsed": True, "np_left": False, "np_time_size": 2, "np_bar": True, "np_cover": True,
+    "np_c1": "#00ffff", "np_c2": "#ffffff", "np_c3": "#ffffff", "np_c4": "#00ff00",     # now playing: artist, song, time, line
     "opt_ver": 2,            # set by versions whose options column scrolls (theme_tab)
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour

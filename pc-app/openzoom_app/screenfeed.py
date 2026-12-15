@@ -259,6 +259,13 @@ class Collector:
                 return src.cover()
         return None
 
+    def page(self):
+        """The now-playing page (screentheme.now_playing_page) for the track and the options, or None."""
+        for src in self.extras:
+            if hasattr(src, "page"):
+                return src.page()
+        return None
+
     def strings(self) -> dict:
         out = {}
         for src in self.extras:
@@ -306,6 +313,7 @@ def usb_sender():
             finally:
                 t.close()
     send.cover = lambda cover: connected(lambda link: oza.put_cover(link, cover, before=lambda: fast.tick(link)))
+    send.page = lambda img: connected(lambda link: oza.put_media_page(link, img))
     return send
 
 
@@ -322,6 +330,7 @@ class Feeder:
         self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
         self._strings, self._strings_at, self._periodic_at, self._art_at = {}, -1e9, -1e9, -1e9
         self._cover_id, self._cover_at, self._cover_kept = 0, -1e9, False
+        self._page_img, self._page_at = None, -1e9
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -333,6 +342,17 @@ class Feeder:
     def stop(self):
         self._stop.set()
         self.note = "Off."
+
+    def _page(self):
+        """Keep the now-playing page the PC designs in place; asked again every few seconds, the screen may have restarted."""
+        put, get = getattr(self.send, "page", None), getattr(self.collector, "page", None)
+        img = get() if put and get else None
+        now = time.monotonic()
+        if img is None or now < self._page_at or (img == self._page_img and now - self._page_at < COVER_CHECK_S):
+            return
+        self._page_img, self._page_at = img, now
+        if put(img) is None:
+            self._page_at = now + 30.0                         # an older screen firmware: it has its own page only
 
     def _cover(self):
         """Keep the screen's album cover right. Screens that cannot keep one get the small picture again and again."""
@@ -372,6 +392,7 @@ class Feeder:
                 self._strings_at = time.monotonic() if frames and strs else self._strings_at
                 self._strings = dict(strs)
                 self.send(frames)
+                self._page()
                 self._cover()
                 self.sent += 1
                 self.note = "Sending every %g s (%d sent)." % (self.interval, self.sent)

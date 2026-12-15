@@ -11,7 +11,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
-- **Now playing page** **[built]**: cover 156 x 156 instead of 64 x 64, kept by the screen and sent once per track; artist and title on two rows; elapsed time, time left and the line move every second (Windows only reports the position at start, pause and seek, so the app counts on from there). Needs the new screen firmware and PC app.
+- **Options for the now playing page** **[built]**: Theme tab, "Now playing page": cover, artist, elapsed time, time left and progress line on or off, time size, colours, and the song name on rows (large letters if it fits two, small ones on up to four) or scrolling. New defaults: small elapsed time, no time left, no scrolling. The PC designs the page and the screen keeps it (command `0x7A`). Needs the new screen firmware and PC app. The preview lists the built-in pages by name.
+- **Now playing page** **[HW]**: cover 156 x 156 instead of 64 x 64, kept by the screen and sent once per track; artist and title on two rows; elapsed time, time left and the line move every second (Windows only reports the position at start, pause and seek, so the app counts on from there). Needs the new screen firmware and PC app.
 - **Screen CPU at 96 MHz by itself** **[HW]**: 1.5 s after the start, after a RAM, speed and flash self-test; 48 MHz if the test fails, while flash is written and while the display is off.
 - **Spectrum bar colours** **[HW]**: six colour sets or three own colours (low, middle, top) in the "Audio spectrum" card. Picking a theme preset no longer resets the page, data and spectrum choices.
 - **Fixed: now playing stayed off** **[HW]** (Tidal and foobar2000) for settings saved by an earlier development build; a playing player is preferred over a paused one; the helper process ends with the app and is restarted if it stops. The screen no longer redraws its page every 30 s.

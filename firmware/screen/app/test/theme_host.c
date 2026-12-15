@@ -76,6 +76,18 @@ int main(int argc, char **argv) {
         th_bmask = (uint8_t)atoi(getenv("TH_BMASK"));
         th_builtin_rebuild();
     }
+    if (getenv("TH_MEDIA")) { // the now-playing page from the PC (command 0x7A)
+        static uint8_t page_img[416];
+        FILE          *f = fopen(getenv("TH_MEDIA"), "rb");
+        if (!f) return 1;
+        size_t n = fread(page_img, 1, sizeof page_img, f);
+        fclose(f);
+        if (!th_valid(page_img, (uint32_t)n)) {
+            fprintf(stderr, "the now-playing page is not valid\n");
+            return 3;
+        }
+        th_media_img = page_img;
+    }
     if (argc > 2 && argv[2][0] == '-' && argv[2][1] == 'd') { // dump the built-in theme
         fwrite(th_default, 1, sizeof th_default, stdout);
         return 0;

@@ -26,6 +26,7 @@ def attach(tab, collector):
     """Give the live feed its extra sources, driven by the card's checkboxes (read every second)."""
     city = lambda: tab.o.get("x_city") or settings.load().get("weather_city", "")
     tab.x_sources = {"weather": X.WeatherSource(city), "notif": X.NotificationSource(), "media": X.MediaSource()}
+    tab.x_sources["media"].options = lambda: tab.o
 
     class Live(list):                                   # the enabled sources only
         def __iter__(self):

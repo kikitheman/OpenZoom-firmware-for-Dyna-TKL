@@ -496,3 +496,35 @@ def test_now_playing_page_matches_the_firmware_and_leaves_the_cover_free(c_rende
     box = {c[y * 320 + x] for y in range(T.COVER_Y, T.COVER_Y + T.COVER) for x in range(T.COVER_X, T.COVER_X + T.COVER)}
     assert box == {T.BLACK}
     assert any(c[y * 320 + x] != T.BLACK for y in range(112, 133) for x in range(6, 24))      # the minus sign of -2:31
+
+
+TRACKS = (("Ulver", "I Troldskog Faren Vild"), ("", "Hi"), ("Artist", ""), ("", ""), ("A Very Long Artist Name Of Many Words", "x" * 60),
+          ("Godspeed You! Black Emperor", "Storm: Lift Yr. Skinny Fists, Like Antennas to Heaven, Gathering Storm, and more words"))
+
+
+@pytest.mark.parametrize("opts", [{}, {"np_left": True}, {"np_left": True, "np_time_size": 4}, {"np_cover": False, "np_left": True, "np_time_size": 3},
+                                  {"np_rows": False}, {"np_artist": False, "np_bar": False, "np_elapsed": False, "np_c2": "#ff8000"}])
+def test_now_playing_page_from_the_pc(c_renderer, tmp_path, opts):
+    """Every page fits the screen's 416 bytes, passes the firmware's own check, is drawn the same and leaves the cover free."""
+    S = T.SLOTS
+    for artist, title in TRACKS:
+        page_img = T.now_playing_page(opts, artist, title)
+        assert len(page_img) <= T.MEDIA_PAGE_MAX
+        (tmp_path / "np.ozt").write_bytes(page_img)
+        st = T.State(values={S["media_pos"]: 754, S["media_left"]: -3599, S["media_progress"]: 25}, strings=["", "", "", "", artist, title])
+        page = SPECTRUM_PAGE - 3
+        c = c_picture(c_renderer, tmp_path, _plain_theme(), st, page, mask=0x7F, extra_env={"TH_MEDIA": str(tmp_path / "np.ozt")})
+        assert c == list(T.render(_plain_theme(), st, page, mask=0x7F, media=page_img))
+        if opts.get("np_cover", True):
+            assert {c[y * 320 + x] for y in range(T.COVER_Y, T.COVER_Y + T.COVER) for x in range(T.COVER_X, 320)} == {T.BLACK}
+        # no text row may run into another one
+        boxes = sorted((w.y, w.y + (w.h or 7 * w.scale)) for w in T.parse(page_img)[2] if w.align != T.RIGHT)
+        assert all(a[1] <= b[0] for a, b in zip(boxes, boxes[1:])) and all(b[1] <= 172 for b in boxes)
+
+
+def test_song_name_rows():
+    texts = lambda title, **o: [(w.scale, w.text) for w in T.now_playing_widgets(o, "", title) if w.type == T.T_TEXT]
+    assert texts("Faren Vild") == [(3, "Faren"), (3, "Vild")]                              # two rows in large letters
+    assert texts("I Troldskog Faren Vild") == [(2, "I Troldskog"), (2, "Faren Vild")]      # too long for that: small ones
+    assert len(texts("word " * 40)) == 4 and texts("word " * 40)[-1][1].endswith("...")
+    assert not any(w.slot == T.SLOTS["media_left"] for w in T.now_playing_widgets({}, "A", "B") if w.type == T.T_VALUE)

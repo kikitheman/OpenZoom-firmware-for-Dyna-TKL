@@ -290,6 +290,8 @@ class MediaSource:
         self._art_frames, self._art_src = [], None
         self._cover, self._cover_src = (0, b""), ""
         self.track = TrackClock()
+        self.options = lambda: T.DEFAULT_OPTIONS        # the np_ options of the page
+        self._page = (None, None)
         self._proc = None
         self._closed = False
         self._tried = -1e9
@@ -373,12 +375,25 @@ class MediaSource:
         """(sum, pixels) for oza.put_cover: the current track's picture (made once), (0, b"") without one."""
         import base64
         from . import oza
+        if not self.options().get("np_cover", True):
+            return 0, b""
         with self._lock:
             art = self.art
         if art != self._cover_src:
             px = cover_data(base64.b64decode(art)) if art else b""
             self._cover, self._cover_src = (oza.cover_sum(px) if px else 0, px), art
         return self._cover
+
+    def page(self) -> bytes:
+        """The now-playing page for this track and the options (made again only when one of them changed)."""
+        with self._lock:
+            m = self.info
+        names = (screen_text(m["artist"]), screen_text(m["title"])) if m else ("", "")
+        o = {k: v for k, v in dict(self.options()).items() if k.startswith("np_")}
+        key = (names, tuple(sorted(o.items())))
+        if key != self._page[0]:
+            self._page = (key, T.now_playing_page(o, *names))
+        return self._page[1]
 
     def frames(self):
         """The album art frames of the current track (built once per picture)."""

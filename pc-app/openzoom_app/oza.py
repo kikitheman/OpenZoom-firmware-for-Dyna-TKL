@@ -742,6 +742,35 @@ def put_cover(link: UsbLink, cover, before=None) -> bool:
     raise OzaError("The album cover did not arrive whole; trying again.")
 
 
+CMD_MEDIA_PAGE = 0x7A
+
+
+def page_sum(img: bytes) -> int:
+    """What the screen answers for a now-playing page in place (screen.c media_page_command). Never 0."""
+    s = 0
+    for b in img:
+        s = ((s << 1 | s >> 31) + b) & 0xFFFFFFFF
+    return s or 1
+
+
+def put_media_page(link: UsbLink, img: bytes):
+    """Makes img (screentheme.now_playing_page) the screen's now-playing page, if it is not yet. -> True; False: the screen
+    cannot keep one now; None: no answer (a screen firmware without the command)."""
+    st = _status(link.request(CMD_MEDIA_PAGE, b"\0", timeout=0.8))
+    if not st:
+        return None
+    if st[0]:
+        return False
+    want = page_sum(img)
+    for _ in range(3):
+        if st and st[0] == 0 and st[1] == want:
+            return True
+        st = _status(link.request(CMD_MEDIA_PAGE, b"\0" + img, timeout=0.8))
+    if st and st[0] == 0 and st[1] == want:
+        return True
+    raise OzaError("The screen did not take the now playing page.")
+
+
 class FastLink:
     """Keeps the keyboard-to-screen link at 921600 baud while live data flows (both ends drop back to 115200 3 s
     after the last upload command, 0x60-0x64). tick(link) every frame: it switches once, then sends a harmless

@@ -312,3 +312,49 @@ def test_the_apps_own_feed_can_send_the_large_cover(monkeypatch):
     except oza.OzaError:
         pass
     assert f._cover_kept                                     # no small picture just because one transfer failed
+
+
+def test_the_feed_sends_the_page_when_the_song_or_an_option_changes(monkeypatch):
+    from types import SimpleNamespace as NS
+    from openzoom_app import extras_card, screenbright
+    monkeypatch.setattr(X.MediaSource, "start", lambda self: None)
+    send = screenbright.sync().wrap(F.usb_sender())
+    assert callable(getattr(send, "page", None))
+    tab = NS(o=dict(T.DEFAULT_OPTIONS))
+    col = F.Collector()
+    extras_card.attach(tab, col)
+    sent, answer = [], [True]
+    send.page = lambda img: sent.append(img) or answer[0]
+    f = F.Feeder(col, send)
+    f._page(); f._page()
+    assert len(sent) == 1                                    # "Nothing playing"
+    tab.x_sources["media"].info = _media(1, 0)
+    f._page(); f._page()
+    assert len(sent) == 2
+    tab.o["np_left"] = True
+    f._page()
+    assert len(sent) == 3 and sent[2] == T.now_playing_page({"np_left": True}, "A", "B")
+    tab.o["np_cover"] = False
+    tab.x_sources["media"].art = "abc"
+    assert col.cover() == (0, b"")
+    answer[0] = None                                         # an older screen firmware: left alone for a while
+    f._page()
+    tab.o["np_bar"] = False
+    f._page()
+    assert len(sent) == 4
+
+
+def test_put_media_page_sends_only_when_needed():
+    import struct
+    from openzoom_app import oza
+
+    class Link:
+        def __init__(self, status=0): self.id, self.status, self.n = 0, status, 0
+        def request(self, cmd, p, timeout=1):
+            assert cmd == 0x7A
+            if len(p) > 1 and not self.status:
+                self.id, self.n = oza.page_sum(p[1:]), self.n + 1
+            return None if self.status is None else bytes((0xFE, self.status)) + struct.pack("<I", self.id)
+    l, img = Link(), T.now_playing_page({}, "A", "B")
+    assert oza.put_media_page(l, img) and oza.put_media_page(l, img) and l.n == 1
+    assert oza.put_media_page(Link(1), img) is False and oza.put_media_page(Link(None), img) is None

@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from . import brightness_card, extras_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme
+from . import brightness_card, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme
 
 BUILTIN = "Built-in pixel font"
 QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
@@ -209,6 +209,7 @@ class ThemeTab(ttk.Frame):
         qcb.bind("<<ComboboxSelected>>", lambda e: self._set("font_bpp", QUALITY[self.q_var.get()]))
         self._build_live(parent)
         extras_card.build(self, parent)
+        nowplaying_card.build(self, parent)
         spectrum_card.build(self, parent)
         brightness_card.build(self, parent)
 
@@ -357,7 +358,7 @@ class ThemeTab(ttk.Frame):
         if name not in T.PRESETS:
             return
         keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "page_system", "live_feed", "feed_host")}
-        keep.update({k: v for k, v in self.o.items() if k.startswith(("bp_", "x_", "toast_", "sp_"))})   # not part of a look
+        keep.update({k: v for k, v in self.o.items() if k.startswith(("bp_", "x_", "toast_", "sp_", "np_"))})   # not part of a look
         if not any(T.PRESETS[name].get(k) for k in ("clock_font_try", "text_font_try")):     # a preset with its own fonts brings them
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
         self._applying = True
@@ -366,7 +367,7 @@ class ThemeTab(ttk.Frame):
             for key, var in self.v.items():
                 if key in self.o:
                     var.set(self.o[key])
-            for key, _ in COLOURS + EXTRA_COLOURS:
+            for key in self.swatch:
                 self._paint(key)
             for key, names in (("back_kind", T.B_NAMES), ("clock_anim", T.A_NAMES), ("text_anim", T.A_NAMES), ("bars_anim", T.A_NAMES)):
                 self.v[key + "_label"].set(names[int(self.o[key]) % len(names)])
@@ -415,15 +416,18 @@ class ThemeTab(ttk.Frame):
             img = th.build()
             from PIL import ImageTk
             n_pages = T.page_count(img)
-            has_own = T.has_live_widgets(T.parse(img)[2])
-            names = ["Status page"] + ["Theme page %d" % i for i in range(1, n_pages - (0 if has_own else 1))]
-            names += ["System monitor"] if has_own else ["System monitor (built into the screen)"]
-            if has_own and len(names) > 2:
-                names[-1] = "System monitor"
+            widgets = T.parse(img)[2]
+            builtin = [T.BUILTIN_NAMES[k] for k in T.builtin_indexes(widgets, T.BUILTIN_ALL)]
+            names = ["Status page"] + ["Theme page %d" % i for i in range(1, n_pages - len(builtin))] + builtin
             self.page_cb.config(values=names)
             if self.page_v.get() not in names:
                 self.page_v.set(names[0])
-            pic = T.to_image(T.render(img, self._state(), names.index(self.page_v.get()))).resize((640, 344))
+            page = self.page_v.get()
+            if page == "Now playing":
+                px = nowplaying_card.preview(self, img, names.index(page))
+            else:
+                px = T.render(img, self._state(), names.index(page))
+            pic = T.to_image(px).resize((640, 344))
             self._photo = ImageTk.PhotoImage(pic)
             self.canvas.config(image=self._photo)
             self.size_text.set("Theme size %d KB of %d KB" % (max(1, len(img) // 1024), T.MAX_IMAGE // 1024))
@@ -459,7 +463,7 @@ class ThemeTab(ttk.Frame):
                     var.set(o[key])
             for key in ("clock", "text"):
                 self.v[key + "_font_label"].set(self._font_label(o[key + "_font"]))
-            for key, _ in COLOURS + EXTRA_COLOURS:
+            for key in self.swatch:
                 self._paint(key)
             for key, names in (("back_kind", T.B_NAMES), ("clock_anim", T.A_NAMES), ("text_anim", T.A_NAMES), ("bars_anim", T.A_NAMES)):
                 self.v[key + "_label"].set(names[int(self.o[key]) % len(names)])

@@ -775,9 +775,11 @@ TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
 #define COVER 156u
 #define COVER_X 158u // the page's free box: screentheme.COVER_X, COVER_Y
 #define COVER_Y 8u
-#define COVER_RAM 0x11005E00UL
+#define COVER_RAM 0x11005D50UL // after the clock code (screen.ld HIRAM)
 #define COVER_WORDS (256u + COVER * COVER / 2u)
-_Static_assert(COVER_RAM + 2u * COVER_WORDS <= 0x1100C000UL && !(COVER_WORDS & 1u), "the cover must fit the tested RAM");
+#define MEDIA_RAM (COVER_RAM + 2u * COVER_WORDS) // the now-playing page from the PC (media_page_command)
+#define MEDIA_MAX 416u                           // Python: screentheme.MEDIA_PAGE_MAX
+_Static_assert(MEDIA_RAM + MEDIA_MAX == 0x1100C000UL && !(COVER_WORDS & 1u), "cover and page fill the tested RAM");
 static uint32_t hi_ram_ok(void);
 static uint32_t cover_id;    // sum of the cover in place, 0 = none
 static uint8_t  cover_dirty; // draw it at the next turn of the main loop
@@ -821,6 +823,49 @@ TH_CODE static uint32_t cover_sum(void) { // never 0; Python: oza.cover_sum
         sum = (sum << 1 | sum >> 31) + REG(COVER_RAM + 4u * i);
     }
     return sum ? sum : 1u;
+}
+
+// 0x7A: `00 image...` makes a small one-page theme (OZT1, checked like an uploaded one) the now-playing page; `00` alone
+// asks. Answer: the sum of the page in place, 0 = the built-in one; status 1: this screen cannot (RAM not tested), 4: not
+// a valid page. From the main loop only, so the page is never changed while it is being drawn.
+static uint32_t media_id;
+TH_CODE static void media_page_command(const uint8_t *p, uint32_t n) {
+    uint8_t status = 0;
+    up_cmd         = 0;
+    if (!hi_ram_ok()) {
+        status = 1;
+    } else if (n > 1u) {
+        uint8_t *d   = (uint8_t *)MEDIA_RAM;
+        uint32_t sum = 0;
+        th_media_img = 0;
+        media_id     = 0;
+        n--;
+        for (uint32_t i = 0; i < n && n <= MEDIA_MAX; i++) {
+            d[i] = p[i + 1u];
+            sum  = (sum << 1 | sum >> 31) + d[i];
+        }
+        if (n <= MEDIA_MAX && n >= THEME_HEADER && th_valid(d, n)) {
+            th_media_img = d;
+            media_id     = sum ? sum : 1u;
+        } else {
+            status = 4;
+        }
+        if (cover_page()) {
+            page_change = 1;
+        }
+    }
+    send_reply(0x7A, status, media_id);
+}
+
+TH_CODE static void pc_gone(void) { // the PC stopped sending: "--" instead of stale numbers, and no track
+    ths.valid &= ~FAST_SLOTS;
+    ths.str[0][0] = ths.str[4][0] = ths.str[5][0] = 0;
+    cover_id = media_id = 0;
+    th_media_img        = 0;
+    dirty_status        = 1;
+    if (cover_page()) {
+        page_change = 1;
+    }
 }
 
 // Spectrum levels from the PC (docs/screen-spectrum.md): 00 count b0..b(count-1), one byte (0-255) a band. No answer is
@@ -929,7 +974,7 @@ TH_CODE static void handle_values(uint8_t cmd, const uint8_t *p, uint16_t n) {
 static void handle_fast(const uint8_t *p, uint16_t n);
 
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
-    if (cmd >= 0x60 && cmd <= 0x64) {
+    if ((cmd >= 0x60 && cmd <= 0x64) || cmd == 0x7A) {
         if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
             uint8_t *b = (uint8_t *)up_buf;
             for (uint16_t i = 0; i < n; i++) {
@@ -1248,7 +1293,8 @@ static uint32_t clk_at;       // not before this time (ms_now)
 
 TH_CODE static void self_test(void) {
     clk_normal();
-    cover_id = 0; // the test writes over it
+    cover_id = media_id = 0; // the test writes over them
+    th_media_img = 0;
     uint32_t words = (HI_RAM_END - HI_RAM) / 4u, bad = ram_test(words);
     test_result = bad == words ? 3u : 1u | (bad / 256u) << 24;
     if (bad != words) {
@@ -1644,6 +1690,10 @@ static void app(void) {
         uart_rx_poll();
         if (up_cmd) {
             const uint8_t *q = (const uint8_t *)up_buf;
+            if (up_cmd == 0x7A) {
+                media_page_command(q, up_len);
+                continue;
+            }
             if (up_cmd == 0x60 || (up_cmd == 0x63 && (q[1] == 2 || q[1] == 3))) {
                 clk_normal(); // flash is erased and written at the proven clock only
                 clk_at = ms_now + 1000u;
@@ -1708,9 +1758,7 @@ static void app(void) {
             continue;
         }
         if ((ths.valid & FAST_SLOTS) && ms_now - val_at > 10000u) {
-            ths.valid &= ~FAST_SLOTS; // the PC stopped sending: show "--" instead of stale numbers
-            ths.str[0][0] = ths.str[4][0] = ths.str[5][0] = 0; // the player
-            dirty_status  = 1;
+            pc_gone();
         }
         timer_task();
         if (menu_on) {
