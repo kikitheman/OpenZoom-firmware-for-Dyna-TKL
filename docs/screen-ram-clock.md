@@ -144,7 +144,10 @@ the start-up code run from flash already: removing a page such as the typing pet
 **In use now, out of 56 KB (57,344 bytes):** main window 9,068 + stack 2,048 + clock code, cover and two pages 25,460 =
 36,576 bytes (64 %). The boot ROM's data needs the lowest 4 KB. Free: 16 KB never touched by us, and about 0.4 KB in between.
 
-## 7. The rest of the 56 KB (test built, not yet run on the module)
+## 7. The rest of the 56 KB (image `design1`)
+
+**Result on the owner's module [HW], 2026-12-15:** the pattern test passed over all 16 KB, and the pattern was still there a few
+seconds later. Still to do: `rest-kept` after a theme upload and some hours of use.
 
 The ROM routines we call (flash erase and write, clock) keep their variables in the lowest 4 KB, so at most 52 KB can be ours.
 `python -m openzoom_app.oza --self-test rest` (`0x78 00 F7`) runs the pattern test over 0x11001000 to 0x11002FFF and
