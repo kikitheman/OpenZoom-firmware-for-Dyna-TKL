@@ -113,5 +113,5 @@ At the owner's request. 1.5 s after the start, with the page already up, the fir
 `--self-test stop` keeps 48 MHz until the next start.
 
 Risk: if a module stopped at 96 MHz it would do so at every start, so replugging would no longer help; the way back is a
-screen write through the ROM boot loader, which does not depend on this firmware. The owner's module passed the test on
-three runs and ran at 96 MHz between them. Battery use at 96 MHz is not measured.
+screen write through the ROM boot loader, which does not depend on this firmware. The owner's module passed the test
+with both images it was run on (`selftest1`, `weather1`); there is no long-term test yet. Battery use at 96 MHz is not measured.
