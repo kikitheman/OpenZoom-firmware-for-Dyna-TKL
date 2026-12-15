@@ -55,7 +55,7 @@ spectrum (only the changes), and after a sequence of frames with the fall-off an
 The screen's RAM is nearly full. Before: 9144 of 9216 bytes used (`.ram` 6548 + `.bss` 2596); after: **9204**
 (`.ram` 6564 + `.bss` 2640), **12 bytes free**. The state sits last in `.bss` (`TH_BSS`, section `.bss.zz_spectrum`) because
 putting it among the other variables pushed their offsets out of the short Thumb load range and grew the RAM-resident
-code by 48 bytes. The code runs from flash (`TH_CODE`). Anything else that needs RAM will have to make room first.
+code by 48 bytes. The code runs from flash (`TH_CODE`). Anything else that needs RAM will have to make room first. (Later, start-up code, the font and other cold code moved to flash: see [screen-themes.md](screen-themes.md#ram).)
 
 ## The PC side (`pc-app/openzoom_app/spectrum.py`)
 

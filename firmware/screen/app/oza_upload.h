@@ -31,7 +31,7 @@ static uint32_t get32(const uint8_t *p) {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static void flash_protect(int on) {
+__attribute__((noinline)) static void flash_protect(int on) {
     FL_BEGIN();
     FL_STATUS(on ? SR_PROTECT : SR_UNPROTECT);
     FL_DONE();
@@ -49,7 +49,7 @@ static int same(const uint8_t *flash, const uint8_t *ram, uint32_t n) {
 // Erases sectors from *erased_to (a sector-aligned flash offset, advanced here) up to the end of the write, then
 // writes and reads back. offset and buf are 8-byte aligned, n is a multiple of 8. Runs from RAM: the
 // flash cannot be read while it erases or writes, so the cache is off meanwhile and invalidated afterwards.
-static int flash_store(uint32_t offset, const uint8_t *buf, uint32_t n, uint32_t *erased_to) {
+__attribute__((noinline)) static int flash_store(uint32_t offset, const uint8_t *buf, uint32_t n, uint32_t *erased_to) {
     if (offset < OZA_ADDR || n > THEME_ADDR + THEME_AREA - OZA_ADDR || offset + n > THEME_ADDR + THEME_AREA ||
         (erased_to && (*erased_to < OZA_ADDR || *erased_to > THEME_ADDR + THEME_AREA || (*erased_to & (SECTOR - 1u))))) {
         return 0; // only the animation and theme areas are ever erased or written
@@ -131,7 +131,7 @@ static void upload_stop(uint8_t back_to_page) {
 }
 
 // begin: 00 total(4) [target]; an older PC app sends no target (animation).
-static uint8_t upload_begin(const uint8_t *p, uint16_t n, uint32_t *value) {
+__attribute__((noinline)) static uint8_t upload_begin(const uint8_t *p, uint16_t n, uint32_t *value) {
     uint32_t total  = get32(p + 1);
     uint8_t  target = n >= 6 ? p[5] : 0;
     uint32_t base = target == 1 ? THEME_ADDR : OZA_ADDR, area = target == 1 ? THEME_AREA : OZA_AREA;
@@ -166,7 +166,7 @@ static uint8_t upload_begin(const uint8_t *p, uint16_t n, uint32_t *value) {
     return UP_OK;
 }
 
-static uint8_t upload_write(const uint8_t *p, uint32_t n, uint32_t *value) {
+__attribute__((noinline)) static uint8_t upload_write(const uint8_t *p, uint32_t n, uint32_t *value) {
     *value = up.next;
     if (!up.active) {
         return UP_NO_SESSION;
@@ -209,7 +209,7 @@ static uint8_t upload_write(const uint8_t *p, uint32_t n, uint32_t *value) {
     return UP_OK;
 }
 
-static uint8_t upload_end(const uint8_t *p, uint32_t *value) {
+__attribute__((noinline)) static uint8_t upload_end(const uint8_t *p, uint32_t *value) {
     *value = up.next;
     if (!up.active) {
         return UP_NO_SESSION;
@@ -233,7 +233,7 @@ static uint8_t upload_end(const uint8_t *p, uint32_t *value) {
     return ok ? UP_OK : UP_FLASH_FAILED;
 }
 
-static void upload_command(void) { // main loop only: never while the display is being drawn
+__attribute__((noinline)) static void upload_command(void) { // main loop only: never while the display is being drawn
     const uint8_t *p     = (const uint8_t *)up_buf;
     uint8_t        cmd   = up_cmd;
     uint32_t       value = 0;

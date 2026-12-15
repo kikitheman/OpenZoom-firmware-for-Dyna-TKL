@@ -153,3 +153,21 @@ Slots 0-23 and 32-34 show `--` ten seconds after the PC stops sending; the rest 
 byte 19 = WPM, byte 20 bit 0 = Windows key locked (OpenZoom keyboard firmware only).
 New widgets: `T_TIMER` (18, flags 2 = mode name), `T_LOCK` (19, `dec` 0 Num / 1 Caps / 2 Scroll / 3 Win), `T_PET` (20, a 16 x 14 unit cat, WPM in `slot`; the page mask gained bit 5 "typing pet"), `T_LAYER` flag 1
 (names list `BASE|GAME|FN`), `T_VALUE` flag 1 (seconds as m:ss), `T_SPECTRUM` (21, `dec` bars in a w x h box, `scale` = gap, colours by height; see [screen-spectrum.md](screen-spectrum.md)).
+
+## RAM
+
+The module has 9216 bytes of RAM for the firmware (code that runs from RAM plus variables), below a 2 KB stack.
+Code that must never read flash, the upload and flash routines in `oza_upload.h` and everything they call, runs from
+RAM, and so does the hot drawing path (display transfer, keyboard receive, animation decoder). Theme code, the
+start-up (clock, pins, display set-up and its command table), the 5 x 7 font, the upload progress page and the picture
+page's checks run from flash through the cache (`TH_CODE` / `TH_DATA`, `noinline` so the compiler cannot pull them back
+into RAM code). The flash routines are `noinline` too, so they stay separate RAM functions.
+
+| Build | `.ram` | `.bss` | Used of 9216 | Free |
+|---|---|---|---|---|
+| Before (spectrum merge) | 6772 | 2432 | 9204 | 12 |
+| Cold code moved to flash (2026-12-15) | 5252 | 2432 | 7684 | 1532 |
+
+Checked on the disassembly: every function that holds a flash or cache ROM address, and everything it calls, is in
+RAM and calls no flash code. Not yet run on the module: start-up, uploads and the picture page need checking there.
+

@@ -62,6 +62,9 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ### Fixed
 - The RGB audio effect on Windows used a loopback call the stock `sounddevice` does not have; it now uses the spectrum module's capture back ends (pyaudiowpatch, soundcard or Stereo Mix). Not tried with real audio yet.
 
+### Changed
+- Screen firmware RAM: start-up code, the font, the upload page and other cold code now run from flash, which frees 1520 bytes of RAM (12 free before, 1532 now). The flash routines stay in RAM (checked on the disassembly). **[built]**, not yet run on the module.
+
 ## v1.0.0-rc.5 (release candidate, 2026-12-08)
 
 New typing tools in the firmware and the PC app. Flash the new firmware and use the new app together. Tested on the owner's keyboard (basic use) unless marked [built].

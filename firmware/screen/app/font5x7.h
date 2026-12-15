@@ -3,8 +3,12 @@
 #pragma once
 #include <stdint.h>
 
-static const char font_chars[] = " 0123456789:.%+-/ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-static const uint8_t font_rows[][7] = {
+#ifndef FONT_DATA
+#define FONT_DATA // the firmware puts the font in flash (read through the cache)
+#endif
+
+FONT_DATA static const char font_chars[] = " 0123456789:.%+-/ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+FONT_DATA static const uint8_t font_rows[][7] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, // ' '
     {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}, // '0'
     {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}, // '1'

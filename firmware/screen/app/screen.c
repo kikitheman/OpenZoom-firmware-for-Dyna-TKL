@@ -27,6 +27,11 @@
 // Hardware facts used: docs/investigation-screen-firmware.md (boot ROM image format, GPIO, pin mux, SSI,
 // display command framing), all from our own analysis of the stock module. Code is our own.
 #include <stdint.h>
+// Code and data for flash (mapped at 0x10000000, read through the cache). Only for what never runs while the flash
+// is erased or written: the upload and flash code (oza_upload.h) and everything it calls stay in RAM.
+#define TH_CODE __attribute__((section(".xip.text"), noinline))
+#define TH_DATA __attribute__((section(".xip.rodata")))
+#define FONT_DATA TH_DATA
 #include "font5x7.h"
 
 #define REG(a) (*(volatile uint32_t *)(a))
@@ -121,7 +126,7 @@ static void pa_write(uint32_t mask, int high) {
     }
 }
 
-static void clock_setup(void) {
+TH_CODE static void clock_setup(void) {
     REG(SYS_BASE) = (REG(SYS_BASE) & ~7u) | CLOCK_SELECT_48MHZ;
     REG(SYST_RVR) = CPU_HZ / 1000u - 1u;
     REG(SYST_CVR) = 0;
@@ -137,7 +142,7 @@ static void tick_poll(void) {
 
 #include "bright.h"
 
-static void gpio_setup(void) {
+TH_CODE static void gpio_setup(void) {
     REG(SYS_BASE + 0x04) |= 0x20u | 0x1000u; // clock enables as the stock firmware sets them
     REG(SYS_BASE + 0x10) |= 0x04000000u | 0x00080000u;
     REG(SYS_BASE + 0x00) |= 0x40u;
@@ -161,7 +166,7 @@ static void gpio_setup(void) {
 
 // ---------------------------------------------------------------- display
 
-static void ssi_setup(void) {
+TH_CODE static void ssi_setup(void) {
     REG(SSI_BASE + 0x08) = 0;
     uint32_t c = REG(SSI_BASE + 0x00);
     c &= ~(0xFu | 0xC0u | 0x300u | 0x600000u | 0x1000000u);
@@ -207,7 +212,7 @@ static void lcd_cmd1(uint8_t cmd, uint8_t v) {
 }
 
 // JD9853 initialisation as used on this module (see firmware/screen/v1/v1.c). Length 0xFF = delay x 10 ms.
-static const uint8_t init_table[] = {
+TH_DATA static const uint8_t init_table[] = {
     0xDF, 2, 0x98, 0x53, 0xB2, 1, 0x23, 0xB7, 4, 0x00, 0x47, 0x00, 0x6F,
     0xBB, 6, 0x1C, 0x1A, 0x55, 0x73, 0x63, 0xF0, 0xC0, 2, 0x44, 0xA4, 0xC1, 1, 0x12,
     0xC3, 8, 0x7D, 0x07, 0x14, 0x06, 0xCF, 0x71, 0x72, 0x77,
@@ -224,7 +229,7 @@ static const uint8_t init_table[] = {
 
 static uint32_t win_cols, win_rows;
 
-static void lcd_init(void) {
+TH_CODE static void lcd_init(void) {
     win_cols = win_rows = 0xFFFFFFFFu; // the reset clears the display's window
     pa_write(PA2, 1);
     delay_ms(120);
@@ -294,7 +299,7 @@ static void lcd_power(int on) {
 
 // ---------------------------------------------------------------- text
 
-static const uint8_t *glyph(char c) {
+TH_CODE static const uint8_t *glyph(char c) {
     if (c >= 'a' && c <= 'z') {
         c = (char)(c - 'a' + 'A');
     }
@@ -307,7 +312,7 @@ static const uint8_t *glyph(char c) {
 }
 
 // One character cell is 6 x 8 font pixels (glyph plus one column and one row of space), each scale x scale.
-static void draw_char(uint16_t x, uint16_t y, char c, uint8_t scale, uint16_t fg, uint16_t bg) {
+TH_CODE static void draw_char(uint16_t x, uint16_t y, char c, uint8_t scale, uint16_t fg, uint16_t bg) {
     const uint8_t *g = glyph(c);
     lcd_window(x, y, 6u * scale, 8u * scale);
     lcd_begin(0x2C);
@@ -327,7 +332,7 @@ static void draw_char(uint16_t x, uint16_t y, char c, uint8_t scale, uint16_t fg
     uart_rx_poll(); // keep up with the keyboard between characters
 }
 
-static void draw_text(uint16_t x, uint16_t y, const char *s, uint8_t scale, uint16_t fg, uint16_t bg) {
+TH_CODE static void draw_text(uint16_t x, uint16_t y, const char *s, uint8_t scale, uint16_t fg, uint16_t bg) {
     for (; *s; s++, x += 6u * scale) {
         draw_char(x, y, *s, scale, fg, bg);
     }
@@ -360,8 +365,6 @@ static uint32_t val_at; // ms_now when the PC last sent a value or string
 #define TH_POLL() uart_rx_poll()
 // Theme code runs from flash through the cache (never while the flash is written: uploads run in the main loop
 // only, between draws), leaving the RAM for the code that must not read flash.
-#define TH_CODE __attribute__((section(".xip.text"), noinline))
-#define TH_DATA __attribute__((section(".xip.rodata")))
 #define TH_BSS __attribute__((section(".bss.zz_spectrum"))) // after the other variables: they keep their short offsets
 #include "theme.h"
 static struct th_state ths; // what the theme's widgets show: status, clock, and the values and strings from the PC
@@ -432,7 +435,7 @@ static void uart_divider(uint32_t div, uint32_t frac) {
     REG(UART0_BASE + 0x0C) &= ~0x80u;
 }
 
-static void uart_keep_slow_divider(void) {
+TH_CODE static void uart_keep_slow_divider(void) {
     REG(UART0_BASE + 0x0C) |= 0x80u;
     uart_slow_div  = (REG(UART0_BASE + 0x00) & 0xFFu) | (REG(UART0_BASE + 0x04) & 0xFFu) << 8;
     uart_slow_frac = REG(UART0_BASE + 0xC0) & 0xFu;
@@ -474,7 +477,7 @@ static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
     }
 }
 
-static void send_info(void) { // answer to 0xFB: same length as the stock answer, "OZSCR" instead of an address
+TH_CODE static void send_info(void) { // answer to 0xFB: same length as the stock answer, "OZSCR" instead of an address
     const uint8_t f[14] = {0xA5, 0xFB, 0x00, 0x0A, 0xFE, 0x07, 'O', 'Z', 'S', 'C', 'R', 0x00, 0x00, 5};
     uint8_t       sum = 0;
     for (int i = 1; i < 14; i++) {
@@ -930,7 +933,7 @@ TH_CODE static void draw_status(int all) {
     th_draw(t, tp, all);
 }
 
-static void load_theme(void) {
+TH_CODE static void load_theme(void) {
     th_use(FL_PTR(THEME_ADDR), THEME_AREA);
 }
 
@@ -941,7 +944,7 @@ static void load_theme(void) {
 #define ANIM_AREA 0x5A4000UL
 #define FRAME_BYTES (W * H * 2u)
 
-static const uint8_t *anim_frame(uint32_t n, uint32_t *count) { // NULL if there is no animation
+TH_CODE static const uint8_t *anim_frame(uint32_t n, uint32_t *count) { // NULL if there is no animation
     const uint8_t *h      = (const uint8_t *)(XIP + ANIM_ADDR);
     uint32_t       offset = h[0x168] | (uint32_t)h[0x169] << 8 | (uint32_t)h[0x16A] << 16 | (uint32_t)h[0x16B] << 24;
     uint32_t       frames = h[0x193];
@@ -952,7 +955,7 @@ static const uint8_t *anim_frame(uint32_t n, uint32_t *count) { // NULL if there
     return h + offset + (n % frames) * FRAME_BYTES;
 }
 
-static int still_present(void) {
+TH_CODE static int still_present(void) {
     const uint32_t *w = (const uint32_t *)(XIP + STILL_ADDR);
     for (int i = 0; i < 64; i++) {
         if (w[i] != 0xFFFFFFFFu) {
@@ -994,7 +997,7 @@ static struct {
     uint32_t       frames, cur, next_at;
 } oza;
 
-static int oza_open(void) {
+TH_CODE static int oza_open(void) {
     const struct oza_header *h = (const struct oza_header *)(XIP + OZA_ADDR);
     if (h->magic != OZA_MAGIC || h->header_size != 64 || h->width != W || h->height != H || h->frames == 0 ||
         h->colours == 0 || h->colours > 256 || h->total < 64 || h->total > OZA_AREA || h->palette > h->total ||
@@ -1128,7 +1131,7 @@ static void picture_task(int first) {
 
 static uint16_t up_bar; // pixels of the progress bar drawn
 
-static void draw_upload(int first) {
+TH_CODE static void draw_upload(int first) {
     if (first) {
         lcd_fill(0, 0, W, H, BLACK);
         draw_text(52, 40, "UPLOADING", 4, CYAN, BLACK);
