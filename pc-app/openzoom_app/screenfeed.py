@@ -146,6 +146,7 @@ class Collector:
         self.disk_path = disk_path
         self._net = self._disk = None
         self._gpu_counter = None
+        self.extras = []                 # screenextras sources: poll(), values(), strings()
         self._gpu = (-1e9, None)
         self._ping = (-1e9, None)
 
@@ -230,7 +231,23 @@ class Collector:
             if self._gpu_counter:
                 v[S["gpu_load"]] = self._gpu_counter.load()
         v[S["ping"]] = self._ping[1]
-        return {k: (None if x is None else int(round(x))) for k, x in v.items()}
+        out = {k: (None if x is None else int(round(x))) for k, x in v.items()}
+        for src in self.extras:
+            try:
+                src.poll()
+                out.update(src.values())
+            except Exception:
+                pass                                 # one broken source must not stop the others
+        return out
+
+    def strings(self) -> dict:
+        out = {}
+        for src in self.extras:
+            try:
+                out.update(src.strings())
+            except Exception:
+                pass
+        return out
 
 
 def usb_sender():
@@ -272,6 +289,7 @@ class Feeder:
         self.sent = 0
         self._sleep = sleep or self._stop.wait
         self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
+        self._strings, self._strings_at, self._periodic_at = {}, -1e9, -1e9
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -292,7 +310,18 @@ class Feeder:
                 self._sleep(0.2)
                 continue
             try:
-                self.send(value_frames(self.collector.values()))
+                frames = value_frames(self.collector.values())
+                strs = self.collector.strings() if hasattr(self.collector, "strings") else {}
+                for slot, text in strs.items():
+                    if self._strings.get(slot) != text or time.monotonic() - self._strings_at >= 5.0:
+                        frames.append(string_frame(slot, text))
+                periodic = getattr(self.collector, "periodic", None)    # settings the screen forgets at power-off, resent
+                if periodic and time.monotonic() - self._periodic_at >= 30.0:
+                    frames += periodic()
+                    self._periodic_at = time.monotonic()
+                self._strings_at = time.monotonic() if frames and strs else self._strings_at
+                self._strings = dict(strs)
+                self.send(frames)
                 self.sent += 1
                 self.note = "Sending every %g s (%d sent)." % (self.interval, self.sent)
             except Exception as e:                     # the keyboard is often just not connected

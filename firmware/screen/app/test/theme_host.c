@@ -77,10 +77,15 @@ int main(int argc, char **argv) {
             long slot = strtol(v, &end, 10);
             long val  = strtol(end + 1, &end, 10);
             s.val[slot] = (int16_t)val;
-            s.valid |= 1u << slot;
+            s.valid |= 1ull << slot;
             v = *end == ',' ? end + 1 : end;
         }
     }
+    if (getenv("TH_TIMER")) { // "mode,seconds"
+        s.tmode  = (uint8_t)atoi(getenv("TH_TIMER"));
+        s.tsecs = (uint32_t)atoi(strchr(getenv("TH_TIMER"), ',') + 1);
+    }
+    if (getenv("TH_FLAGS")) s.flags = (uint8_t)atoi(getenv("TH_FLAGS"));
     if (getenv("TH_STR")) {
         char *v = getenv("TH_STR"), *end;
         while (*v) {

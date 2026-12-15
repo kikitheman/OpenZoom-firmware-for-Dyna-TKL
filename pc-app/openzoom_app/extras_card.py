@@ -1,0 +1,98 @@
+"""The "Screen extras" card of the Theme tab: built-in pages, weather, notification counts, now playing, timer, banners.
+
+Kept out of theme_tab.py so that file stays small.  `tab` is the ThemeTab (it has o, _card, _var, feeder, feed_msg)."""
+import tkinter as tk
+from tkinter import ttk
+
+from . import screenextras as X, screenfeed, settings, weather
+
+PAGES = (("bp_system", "System monitor"), ("bp_weather", "Weather"), ("bp_notif", "Notifications"),
+         ("bp_media", "Now playing"), ("bp_timer", "Timer"))
+
+
+def page_mask(o) -> int:
+    return sum(1 << i for i, (k, _) in enumerate(PAGES) if o.get(k))
+
+
+def toast_flags(o) -> int:
+    return (1 if o.get("toast_layer") else 0) | (2 if o.get("toast_battery") else 0)
+
+
+def attach(tab, collector):
+    """Give the live feed its extra sources, driven by the card's checkboxes (read every second)."""
+    city = lambda: tab.o.get("x_city") or settings.load().get("weather_city", "")
+    tab.x_sources = {"weather": X.WeatherSource(city), "notif": X.NotificationSource(), "media": X.MediaSource()}
+
+    class Live(list):                                   # the enabled sources only
+        def __iter__(self):
+            return iter([src for key, src in tab.x_sources.items() if tab.o.get("x_" + key)])
+    collector.extras = Live()
+    collector.periodic = lambda: [X.pages_frame(page_mask(tab.o), toast_flags(tab.o))]
+
+
+def send(tab, frames):
+    """Send frames through the feeder's sender, in the background (the keyboard may not be connected)."""
+    import threading
+
+    def run():
+        try:
+            if tab.feeder is None:
+                tab.feeder = screenfeed.Feeder(screenfeed.Collector(), screenfeed.usb_sender())
+            tab.feeder.send(frames)
+            tab.x_msg.set("Sent.")
+        except Exception as e:
+            tab.x_msg.set(str(e))
+    threading.Thread(target=run, daemon=True).start()
+
+
+def build(tab, parent):
+    tab.x_msg = tk.StringVar(value="")
+    c = tab._card(parent, "Screen extras")
+    ttk.Label(c, text="Pages the screen firmware adds after the theme's own (cycle with the knob or Fn key):",
+              wraplength=360, justify="left").pack(anchor="w")
+    grid = ttk.Frame(c)
+    grid.pack(fill="x", pady=(2, 6))
+    for i, (key, label) in enumerate(PAGES):
+        ttk.Checkbutton(grid, text=label, variable=tab._var(key, "bool"), command=lambda: _pages(tab)).grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 10))
+    ttk.Label(c, text="Data for those pages (needs the live feed)").pack(anchor="w")
+    row = ttk.Frame(c)
+    row.pack(fill="x", pady=(2, 0))
+    ttk.Checkbutton(row, text="Weather for", variable=tab._var("x_weather", "bool")).pack(side="left")
+    ttk.Entry(row, textvariable=tab._var("x_city", "str"), width=18).pack(side="left", padx=6)
+    ttk.Label(row, text="(blank = the Screen tab's city)", foreground="gray").pack(side="left")
+    ttk.Checkbutton(c, text="Notification counts (unread badges in chat and mail window titles)", variable=tab._var("x_notif", "bool")).pack(anchor="w", pady=(2, 0))
+    ttk.Checkbutton(c, text="Now playing (Windows media session; starts a small PowerShell helper)", variable=tab._var("x_media", "bool")).pack(anchor="w")
+    ttk.Label(c, text="Banners the screen shows by itself").pack(anchor="w", pady=(6, 0))
+    ttk.Checkbutton(c, text="Layer change", variable=tab._var("toast_layer", "bool"), command=lambda: _pages(tab)).pack(anchor="w")
+    ttk.Checkbutton(c, text="Low battery", variable=tab._var("toast_battery", "bool"), command=lambda: _pages(tab)).pack(anchor="w")
+    ttk.Label(c, text="Timer on the screen").pack(anchor="w", pady=(6, 0))
+    row = ttk.Frame(c)
+    row.pack(fill="x", pady=(2, 0))
+    tab.x_minutes = tk.StringVar(value="5")
+    ttk.Button(row, text="Stopwatch", command=lambda: send(tab, [X.timer_frame(X.TIMER_STOPWATCH)])).pack(side="left")
+    ttk.Button(row, text="Pause / resume", command=lambda: send(tab, [X.timer_frame(X.TIMER_PAUSE)])).pack(side="left", padx=4)
+    ttk.Button(row, text="Stop", command=lambda: send(tab, [X.timer_frame(X.TIMER_RESET)])).pack(side="left")
+    row = ttk.Frame(c)
+    row.pack(fill="x", pady=(4, 0))
+    ttk.Entry(row, textvariable=tab.x_minutes, width=5).pack(side="left")
+    ttk.Button(row, text="Minute countdown", command=lambda: _countdown(tab)).pack(side="left", padx=4)
+    ttk.Button(row, text="Pomodoro 25/5", command=lambda: send(tab, [X.timer_frame(X.TIMER_POMODORO, 25, 5)])).pack(side="left")
+    row = ttk.Frame(c)
+    row.pack(fill="x", pady=(6, 0))
+    tab.x_toast = tk.StringVar(value="Hello from the PC")
+    ttk.Entry(row, textvariable=tab.x_toast, width=26).pack(side="left")
+    ttk.Button(row, text="Show banner", command=lambda: send(tab, [X.toast_frame(tab.x_toast.get(), 5)])).pack(side="left", padx=4)
+    ttk.Label(c, textvariable=tab.x_msg, foreground="gray", wraplength=360, justify="left").pack(anchor="w", pady=(4, 0))
+
+
+def _countdown(tab):
+    try:
+        minutes = float(tab.x_minutes.get().replace(",", "."))
+    except ValueError:
+        tab.x_msg.set("Enter the minutes as a number.")
+        return
+    send(tab, [X.countdown_frame(round(minutes * 60))])
+
+
+def _pages(tab):
+    send(tab, [X.pages_frame(page_mask(tab.o), toast_flags(tab.o))])

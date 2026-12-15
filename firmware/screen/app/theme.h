@@ -26,7 +26,7 @@
 #define THEME_HEADER 64u
 #define THEME_WIDGETS_MAX 48u
 #define THEME_PAGES_MAX 8u
-#define TH_VALUES 32u  // value slots fed by the PC (command 0x70)
+#define TH_VALUES 40u  // value slots (command 0x70 from the PC; some are set by the screen itself)
 #define TH_STRINGS 4u  // string slots fed by the PC (command 0x71)
 #define THEME_FONTS 4u
 #define TH_TEXT_MAX 31u
@@ -56,6 +56,8 @@ enum {
     TW_PAGE,         // starts the next page; fg = its background colour (widgets before the first one are page 0)
     TW_WEEK,         // ISO week number (text: prefix, e.g. "W")
     TW_BACKDROP,     // the page's background (first one on a page): flags = kind (TB_*), fg and bg = its two colours, w = period
+    TW_TIMER,        // the screen's own timer: mm:ss (h:mm:ss from an hour); flags & 2: the mode's name instead
+    TW_LOCK,         // dec: 0 NUM, 1 CAPS, 2 SCROLL, 3 WIN lock; shown while on, in a box of colour alt (text: label)
     TW_TYPES
 };
 
@@ -77,9 +79,12 @@ struct th_state {
     uint16_t year;                                   // 0 = date unknown
     uint8_t  month, day, weekday;                    // weekday 0 = Sunday
     int16_t  val[TH_VALUES];                         // values from the PC; bit n of valid says slot n holds one
-    uint32_t valid;
+    uint64_t valid;
     char     str[TH_STRINGS][TH_TEXT_MAX + 1];       // strings from the PC
     uint32_t ms;                                     // milliseconds since start (the marquee)
+    uint32_t tsecs;                                  // the timer: seconds to show
+    uint8_t  tmode;                                  // 0 ready, 1 stopwatch, 2 countdown, 3 focus, 4 break
+    uint8_t  flags;                                  // from the keyboard: bit 0 = Win lock on
 };
 
 // Sets the status fields and clears the values and strings.
@@ -231,8 +236,20 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
 
 // The built-in system monitor page (an image of its own, generated from the PC app's layout). It is appended after the
 // pages of any theme that shows no live values itself, so every theme gets it.
-#include "sysimg.h"
-static uint8_t th_extra; // 1: the built-in system page is the last page
+#include "sysimg.h" // th_bimg[TH_BUILTIN_COUNT]: system, weather, notifications, media, timer
+static uint8_t th_bmask = 0x1Fu; // which built-in pages are enabled (command 0x74)
+static uint8_t th_own_values;    // the theme has live-value widgets: it brings its own system page
+static uint8_t th_nb;            // enabled built-in pages, which come after the theme's own
+static uint8_t th_bk[TH_BUILTIN_COUNT];
+
+TH_CODE static void th_builtin_rebuild(void) {
+    th_nb = 0;
+    for (uint8_t k = 0; k < TH_BUILTIN_COUNT; k++) {
+        if (((th_bmask >> k) & 1u) && !(k == 0 && th_own_values)) {
+            th_bk[th_nb++] = k;
+        }
+    }
+}
 
 // Makes img the theme whose widgets are drawn (it must be valid). Does not touch what th_draw remembers.
 TH_CODE static void th_ctx_load(const uint8_t *img) {
@@ -286,13 +303,14 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
         img = th_default;
     }
     th_ctx_load(img);
-    th_extra = 1;
+    th_own_values = 0;
     for (uint8_t i = 0; i < th_count; i++) {
         uint8_t t = th_widget_at(i)[0];
         if (t == TW_VALUE || t == TW_BAR) {
-            th_extra = 0; // the theme has its own live page
+            th_own_values = 1; // the theme has its own live page
         }
     }
+    th_builtin_rebuild();
     for (uint32_t i = 0; i < THEME_WIDGETS_MAX; i++) {
         th_drawn[i].hash = 0;
         th_drawn[i].w    = 0;
@@ -301,7 +319,7 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
 
 // Pages of the theme in use, the built-in system page included.
 TH_CODE __attribute__((unused)) static uint8_t th_page_total(void) {
-    return (uint8_t)(th_pages + th_extra);
+    return (uint8_t)(th_pages + th_nb);
 }
 
 TH_CODE static uint8_t th_start_page(void) {
@@ -406,11 +424,14 @@ TH_CODE static void th_set_page(uint8_t page) {
 
 // Paints the whole page background (backdrop included).
 TH_CODE static void th_page_paint(uint8_t page) {
-    if (page == th_pages && th_extra) { // the built-in page: its own image
+    if (page >= th_pages && page - th_pages < th_nb) { // a built-in page: its own image
         struct th_ctx c;
+        uint8_t       nb = th_nb;
         th_ctx_save(&c);
-        th_ctx_load(th_sysimg);
+        th_ctx_load(th_bimg[th_bk[page - th_pages]]);
+        th_nb = 0;
         th_page_paint(0);
+        th_nb = nb;
         th_ctx_restore(&c);
         return;
     }
@@ -507,6 +528,21 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
     }
     TH_END();
     TH_POLL();
+}
+
+// A banner over the bottom of the screen (toasts): the text in the built-in font, 26 characters at most.
+TH_CODE __attribute__((unused)) static void th_toast(const char *text) {
+    th_face  face = {0, 2, 0};
+    uint32_t n    = 0;
+    while (text[n] && n < 26u) {
+        n++;
+    }
+    uint32_t x = (TH_W - n * 12u) / 2u;
+    TH_FILL(0, 128, TH_W, 44, 0x2124);
+    TH_FILL(0, 128, TH_W, 2, 0x07FF);
+    for (uint32_t i = 0; i < n; i++) {
+        th_char(&face, x + i * 12u, 142, text[i], 0xFFFF, 0x2124, 0);
+    }
 }
 
 // ---------------------------------------------------------------- widgets
@@ -697,7 +733,47 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
             }
             break;
         case TW_LAYER:
+            if (flags & 1u) { // the text is a list of layer names: BASE|GAME|FN
+                uint32_t    want = s->layer ? s->layer - 1u : 0u;
+                const char *q    = label;
+                while (want && *q) {
+                    want -= *q == '|';
+                    q++;
+                }
+                for (; *q && *q != '|' && p < end; q++) {
+                    *p++ = *q;
+                }
+                *p = 0;
+                if (p != out) {
+                    break;
+                }
+            }
             th_num(th_cat(p, label, end - 3), s->layer ? s->layer - 1u : 0u, 1);
+            break;
+        case TW_LOCK: {
+            uint32_t which = th_dec(w);
+            uint32_t on    = which == 3u ? (s->flags & 1u) : ((s->leds >> which) & 1u);
+            if (!on) {
+                return 0;
+            }
+            th_cat(p, toff ? label : which == 0 ? "NUM" : which == 1 ? "CAPS" : which == 2 ? "SCR" : "WIN", end);
+            *bg = th_u16(w + 16);
+            break;
+        }
+        case TW_TIMER:
+            if (flags & 2u) {
+                th_cat(p, s->tmode == 1 ? "STOPWATCH" : s->tmode == 2 ? "COUNTDOWN" : s->tmode == 3 ? "FOCUS" : s->tmode == 4 ? "BREAK" : "READY", end);
+            } else if (s->tsecs >= 3600u) {
+                p    = th_num(p, s->tsecs / 3600u, 1);
+                *p++ = ':';
+                p    = th_num(p, s->tsecs / 60u % 60u, 2);
+                *p++ = ':';
+                th_num(p, s->tsecs % 60u, 2);
+            } else {
+                p    = th_num(p, s->tsecs / 60u, 2);
+                *p++ = ':';
+                th_num(p, s->tsecs % 60u, 2);
+            }
             break;
         case TW_OS:
             th_cat(p, s->os == 2 ? "MAC" : "WIN", end);
@@ -716,6 +792,12 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
                 break;
             }
             int32_t v = s->val[slot], a = v < 0 ? -v : v;
+            if (flags & 1u) { // a number of seconds as m:ss
+                p    = th_num(p, (uint32_t)a / 60u, 1);
+                *p++ = ':';
+                th_num(p, (uint32_t)a % 60u, 2);
+                break;
+            }
             for (uint32_t i = 0; i < dec && i < 3u; i++) {
                 div *= 10u;
             }
@@ -843,14 +925,14 @@ TH_CODE static uint16_t th_page_bg(uint8_t page) {
 // Draws the widgets whose content changed (all of them after th_use or with all = 1). The caller fills the
 // screen with the theme's background first when all = 1.
 TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
-    if (page == th_pages && th_extra) { // the built-in page: draw page 0 of its own image
+    if (page >= th_pages && page - th_pages < th_nb) { // a built-in page: draw page 0 of its own image
         struct th_ctx c;
+        uint8_t       nb = th_nb;
         th_ctx_save(&c);
-        th_ctx_load(th_sysimg);
-        uint8_t extra = th_extra;
-        th_extra = 0;
+        th_ctx_load(th_bimg[th_bk[page - th_pages]]);
+        th_nb = 0;
         th_draw(s, 0, all);
-        th_extra = extra;
+        th_nb = nb;
         th_ctx_restore(&c);
         return;
     }

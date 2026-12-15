@@ -15,7 +15,7 @@ MAGIC = b"OZT1"
 HEADER = 64
 MAX_WIDGETS = 48
 MAX_PAGES = 8
-VALUES = 32                       # value slots the PC can feed (command 0x70)
+VALUES = 40                       # value slots the PC can feed (command 0x70)
 STRINGS = 4                       # string slots (command 0x71)
 MAX_FONTS = 4
 AREA = 0x40000                    # bytes the screen keeps for the theme (0xFB0000..0xFF0000)
@@ -23,11 +23,11 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP) = range(1, 18)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK) = range(1, 20)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
-           T_BACKDROP: "background"}
+           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key"}
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
 (B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL) = range(8)
 B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerboard", "Grid", "Dots", "Diagonal stripes")
@@ -65,7 +65,12 @@ def to_hex(c565: int) -> str:
 SLOTS = {"cpu_temp": 0, "gpu_temp": 1, "cpu_load": 2, "gpu_load": 3, "ram_pct": 4, "vram_pct": 5, "cpu_mhz": 6,
          "gpu_mhz": 7, "cpu_fan": 8, "gpu_fan": 9, "case_fan": 10, "pump": 11, "coolant": 12, "power": 13,
          "net_down": 14, "net_up": 15, "ping": 16, "disk_pct": 17, "disk_read": 18, "disk_write": 19,
-         "ram_used": 20, "ram_total": 21, "vram_used": 22, "vram_total": 23}   # 24 to 31: not used yet
+         "ram_used": 20, "ram_total": 21, "vram_used": 22, "vram_total": 23,
+         "wx_temp": 24, "wx_hi": 25, "wx_lo": 26, "wx_hum": 27, "wx_wind": 28, "wx_code": 29, "wx_feels": 36,
+         "notif_count": 30, "media_progress": 32, "media_pos": 33, "media_len": 34, "wpm": 35}
+# String slots: 0 now playing ("Artist - Title"), 1 weather ("City  Condition"), 2 latest notification, 3 notification summary
+STR_MEDIA, STR_WEATHER, STR_NOTIF, STR_NOTIF_SUM = 0, 1, 2, 3
+# Slot lifetimes on the screen: 0-23 and 32-34 go back to "--" 10 s after the PC stops sending; the rest stay.
 # C and % as they are; MHz and RPM as they are; speeds in 0.1 MB/s; sizes in 0.1 GB; ping in ms.
 
 BLACK, WHITE, GREY, GREEN, YELLOW, CYAN, RED = 0x0000, 0xFFFF, 0x8410, 0x07E0, 0xFFE0, 0x07FF, 0xF800
@@ -289,7 +294,7 @@ def parse(img: bytes):
         if wsize == 32:
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t > T_BACKDROP or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+        if (t == 0 or t > T_LOCK or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
                 or (t in (T_VALUE, T_BAR, T_STRING) and slot >= VALUES)):
             bad()
@@ -307,12 +312,13 @@ class State:
     """What the status page shows: the keyboard's status frame, the clock and the date."""
 
     def __init__(self, charge=0, battery=87, os=1, conn=5, layer=1, leds=0, sod=13 * 3600 + 7 * 60 + 9, year=2026,
-                 month=12, day=14, weekday=1, values=None, strings=None, ms=0):
+                 month=12, day=14, weekday=1, values=None, strings=None, ms=0, tsecs=0, tmode=0, flags=0):
         self.charge, self.battery, self.os, self.conn, self.layer, self.leds = charge, battery, os, conn, layer, leds
         self.sod, self.year, self.month, self.day, self.weekday = sod, year, month, day, weekday
         self.values = dict(values or {})                 # slot -> int16 (a slot that is missing shows "--")
         self.strings = list(strings or []) + [""] * STRINGS
         self.ms = ms
+        self.tsecs, self.tmode, self.flags = tsecs, tmode, flags    # the screen's own timer; flags bit 0 = Win lock on
 
 
 _MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
@@ -466,13 +472,34 @@ def _content_raw(w, s, label):
     if w.type == T_WEEKDAY:
         return (_DAYS[3 * s.weekday:3 * s.weekday + 3] if s.year and s.weekday < 7 else "---"), fg, bg
     if w.type == T_LAYER:
+        if w.flags & 1:                         # the text is a list of layer names: BASE|GAME|FN
+            names = label.split("|")
+            i = s.layer - 1 if s.layer else 0
+            if i < len(names) and names[i]:
+                return names[i][:TEXT_MAX], fg, bg
         return label[:TEXT_MAX - 3] + "%d" % (s.layer - 1 if s.layer else 0), fg, bg
+    if w.type == T_LOCK:
+        on = (s.flags & 1) if w.dec == 3 else (s.leds >> w.dec) & 1
+        if not on:
+            return None
+        return (label if label else ("NUM", "CAPS", "SCR", "WIN")[w.dec & 3]), fg, w.alt
+    if w.type == T_TIMER:
+        if w.flags & 2:
+            return ("READY", "STOPWATCH", "COUNTDOWN", "FOCUS", "BREAK")[s.tmode if s.tmode < 5 else 0], fg, bg
+        t = s.tsecs
+        text = "%d:%02d:%02d" % (t // 3600, t // 60 % 60, t % 60) if t >= 3600 else "%02d:%02d" % (t // 60, t % 60)
+        return text, fg, bg
     if w.type == T_OS:
         return ("MAC" if s.os == 2 else "WIN"), fg, bg
     if w.type == T_CAPS:
         if not s.leds & 2:
             return None
         return (label if label else "CAPS"), fg, w.alt
+    if w.type == T_VALUE and w.flags & 1:                # seconds as m:ss
+        if w.slot not in s.values:
+            return "--", fg, bg
+        v = abs(int(s.values[w.slot]))
+        return "%d:%02d" % (v // 60, v % 60), fg, bg
     if w.type == T_VALUE:
         text, v = _value_text(w, s, label)
         if v is not None:
@@ -627,25 +654,87 @@ def has_live_widgets(widgets) -> bool:
     return any(w.type in (T_VALUE, T_BAR) for w in widgets)
 
 
+BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer")
+BUILTIN_ALL = 0x1F                      # every built-in page enabled (the firmware's default mask, command 0x74)
+_DIM, _TRACK = 0x8410, rgb565(32, 36, 40)
+
+
+def _builtin_widgets(k: int) -> list:
+    """Widgets of built-in page k (0 system monitor, 1 weather, 2 notifications, 3 now playing, 4 timer): fixed colours,
+    the screen's built-in font. firmware/screen/app/sysimg.h is generated from these."""
+    S = SLOTS
+    ws = []
+
+    def text(x, y, sc, t, fg=_DIM, align=LEFT):
+        ws.append(Widget(T_TEXT, x, y, 0, sc, align, fg=fg, bg=BLACK, text=t))
+
+    def val(x, y, sc, slot, unit="", dec=0, fg=WHITE, warn=0, crit=0, flags=0, align=LEFT):
+        ws.append(Widget(T_VALUE, x, y, 0, sc, align, fg=fg, bg=BLACK, alt=YELLOW, alt2=RED, slot=S[slot], dec=dec,
+                         warn=warn, crit=crit, text=unit, flags=flags))
+
+    def string(x, y, sc, slot, chars, fg=WHITE):
+        ws.append(Widget(T_STRING, x, y, 0, sc, LEFT, fg=fg, bg=BLACK, slot=slot, dec=chars))
+
+    def bar(x, y, w, h, slot, warn=0, crit=0):
+        ws.append(Widget(T_BAR, x, y, w=w, h=h, fg=GREEN, bg=_TRACK, alt=YELLOW, alt2=RED, slot=S[slot], warn=warn, crit=crit))
+    if k == 0:
+        return system_page(options(), BLACK)[1:]
+    if k == 1:                                                              # weather
+        string(6, 6, 2, STR_WEATHER, 25, CYAN)
+        val(8, 34, 8, "wx_temp", "C", fg=WHITE, warn=30, crit=38)
+        text(214, 38, 3, "HI")
+        val(254, 38, 3, "wx_hi", "C")
+        text(214, 70, 3, "LO")
+        val(254, 70, 3, "wx_lo", "C")
+        text(6, 116, 3, "HUM")
+        val(74, 116, 3, "wx_hum", "%")
+        text(6, 144, 3, "WIND")
+        val(90, 144, 3, "wx_wind", "KMH")
+    elif k == 2:                                                            # notifications
+        text(6, 6, 2, "NOTIFICATIONS")
+        val(8, 32, 8, "notif_count", fg=GREEN, warn=1, crit=10)
+        string(6, 100, 2, STR_NOTIF, 25, CYAN)
+        string(6, 132, 2, STR_NOTIF_SUM, 25, _DIM)
+    elif k == 3:                                                            # now playing
+        text(6, 6, 2, "NOW PLAYING")
+        string(6, 44, 3, STR_MEDIA, 17, WHITE)
+        bar(6, 108, 308, 12, "media_progress")
+        val(6, 128, 3, "media_pos", flags=1, fg=_DIM)
+        val(314, 128, 3, "media_len", flags=1, fg=_DIM, align=RIGHT)
+    else:                                                                   # timer
+        ws.append(Widget(T_TIMER, 160, 10, 0, 3, CENTRE, fg=_DIM, bg=BLACK, flags=2))
+        ws.append(Widget(T_TIMER, 160, 50, 0, 7, CENTRE, fg=WHITE, bg=BLACK))
+        text(160, 140, 2, "START IT FROM THE APP", align=CENTRE)
+    return ws
+
+
+def builtin_themes():
+    return [Theme(BLACK, 0, _builtin_widgets(k)) for k in range(len(BUILTIN_NAMES))]
+
+
 def builtin_system_theme() -> "Theme":
-    """The system monitor page that the screen firmware carries itself (firmware/screen/app/sysimg.h is generated
-    from this). It is appended after the pages of any theme that has no live-value widgets of its own."""
-    o = options()
-    return Theme(BLACK, 0, system_page(o, BLACK)[1:])           # without the page marker: it is page 0 of its own image
+    return builtin_themes()[0]
 
 
-def page_count(theme) -> int:
+def builtin_indexes(widgets, mask: int = BUILTIN_ALL) -> list:
+    """Which built-in pages follow a theme's own pages: the enabled ones, the system monitor only when the theme
+    has no live-value widgets of its own (the firmware's th_builtin_rebuild)."""
+    own = has_live_widgets(widgets)
+    return [k for k in range(len(BUILTIN_NAMES)) if mask >> k & 1 and not (k == 0 and own)]
+
+
+def page_count(theme, mask: int = BUILTIN_ALL) -> int:
     parsed = parse(theme.build() if isinstance(theme, Theme) else theme)
-    return len(split_pages(parsed[2], parsed[0])) + (0 if has_live_widgets(parsed[2]) else 1)
+    return len(split_pages(parsed[2], parsed[0])) + len(builtin_indexes(parsed[2], mask))
 
 
-def render(theme, state=None, page=0):
+def render(theme, state=None, page=0, mask=BUILTIN_ALL):
     """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page."""
     bg, _, all_widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
     s = state or State()
     pages = split_pages(all_widgets, bg)
-    if not has_live_widgets(all_widgets):
-        pages.append((BLACK, builtin_system_theme().widgets))      # the firmware's own system page, last
+    for k in builtin_indexes(all_widgets, mask):
+        pages.append((BLACK, _builtin_widgets(k)))                 # the firmware's own pages, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
     back = next(((w.flags, w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
     cv = _Canvas(bg, back)
@@ -699,6 +788,8 @@ DEFAULT_OPTIONS = {
     "clock_scale": 6, "show_conn": True, "show_battery_text": True, "show_battery_icon": True,
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
+    "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True,     # built-in screen pages
+    "x_weather": True, "x_notif": True, "x_media": False, "x_city": "", "toast_layer": False, "toast_battery": True,
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour
     "back_kind": 0, "back_c1": "#000000", "back_c2": "#101828", "back_period": 8,

@@ -347,6 +347,7 @@ static struct {
 
 static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change, oza_ok, theme_changed;
 static uint32_t val_at; // ms_now when the PC last sent a value or string
+#define FAST_SLOTS (0xFFFFFFull | 7ull << 32) // slots 0-23 and 32-34: system numbers and the player
 
 #define TH_W W
 #define TH_H H
@@ -357,7 +358,7 @@ static uint32_t val_at; // ms_now when the PC last sent a value or string
 #define TH_POLL() uart_rx_poll()
 // Theme code runs from flash through the cache (never while the flash is written: uploads run in the main loop
 // only, between draws), leaving the RAM for the code that must not read flash.
-#define TH_CODE __attribute__((section(".xip.text")))
+#define TH_CODE __attribute__((section(".xip.text"), noinline))
 #define TH_DATA __attribute__((section(".xip.rodata")))
 #include "theme.h"
 static struct th_state ths; // what the theme's widgets show: status, clock, and the values and strings from the PC
@@ -486,6 +487,190 @@ static uint32_t play_stats(void);
 static uint32_t play_counts(void);
 #include "oza_upload.h"
 
+// ---------------------------------------------------------------- toasts and the screen's own timer
+
+static char     toast_text[TH_TEXT_MAX + 1];
+static uint32_t toast_until;
+static uint8_t  toast_on, toast_flags = 0x02; // auto toasts: bit 0 layer change, bit 1 low battery (command 0x74)
+
+TH_CODE static void toast_show(const char *text, uint32_t secs) {
+    if (!power_on || up.active || page == 1 || page == PAGE_UPLOAD) {
+        return; // not over a picture, an upload or a dark screen
+    }
+    uint32_t i = 0;
+    for (; i < TH_TEXT_MAX && text[i]; i++) {
+        toast_text[i] = text[i];
+    }
+    toast_text[i] = 0;
+    toast_until   = ms_now + (secs ? secs : 4u) * 1000u;
+    toast_on      = 1;
+    th_toast(toast_text);
+}
+
+static struct {
+    uint8_t  mode, running; // 0 ready, 1 stopwatch, 2 countdown, 3 focus, 4 break
+    uint32_t start_ms, acc_ms, target_s, focus_s, break_s;
+} tm;
+
+TH_CODE static uint32_t timer_elapsed_ms(void) {
+    return tm.acc_ms + (tm.running ? ms_now - tm.start_ms : 0u);
+}
+
+TH_CODE static uint32_t timer_shown_secs(void) {
+    uint32_t e = timer_elapsed_ms();
+    if (tm.mode == 1) {
+        return e / 1000u;
+    }
+    if (tm.mode >= 2) {
+        uint32_t t = tm.target_s * 1000u;
+        return e >= t ? 0u : (t - e + 999u) / 1000u;
+    }
+    return 0;
+}
+
+TH_CODE static void timer_start(uint8_t mode, uint32_t secs) {
+    tm.mode     = mode;
+    tm.running  = 1;
+    tm.start_ms = ms_now;
+    tm.acc_ms   = 0;
+    tm.target_s = secs;
+}
+
+TH_CODE static void timer_op(const uint8_t *p, uint16_t n) { // 00 op a b
+    uint32_t arg = n >= 4 ? (uint32_t)(p[2] << 8 | p[3]) : 0u;
+    switch (p[1]) {
+        case 0:
+            tm.mode    = 0;
+            tm.running = 0;
+            tm.acc_ms  = 0;
+            break;
+        case 1:
+            timer_start(1, 0);
+            break;
+        case 2:
+            if (tm.mode) {
+                if (tm.running) {
+                    tm.acc_ms  = timer_elapsed_ms();
+                    tm.running = 0;
+                } else {
+                    tm.running  = 1;
+                    tm.start_ms = ms_now;
+                }
+            }
+            break;
+        case 3:
+            if (arg) {
+                timer_start(2, arg);
+            }
+            break;
+        case 4:
+            tm.focus_s = (n >= 4 ? p[2] : 25u) * 60u;
+            tm.break_s = (n >= 4 ? p[3] : 5u) * 60u;
+            if (tm.focus_s && tm.break_s) {
+                timer_start(3, tm.focus_s);
+            }
+            break;
+        default:
+            break;
+    }
+    dirty_status = 1;
+}
+
+TH_CODE static void timer_task(void) {
+    if (tm.mode >= 2 && tm.running && timer_elapsed_ms() >= tm.target_s * 1000u) {
+        if (tm.mode == 2) {
+            tm.mode    = 0;
+            tm.running = 0;
+            toast_show("TIME IS UP", 8);
+        } else if (tm.mode == 3) {
+            timer_start(4, tm.break_s);
+            toast_show("BREAK TIME", 8);
+        } else {
+            timer_start(3, tm.focus_s);
+            toast_show("FOCUS TIME", 8);
+        }
+    }
+}
+
+TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
+    if (cmd == 0x72 && n >= 3) { // toast from the PC: 00 seconds text
+        char     t[TH_TEXT_MAX + 1];
+        uint32_t len = n - 2u < TH_TEXT_MAX ? n - 2u : TH_TEXT_MAX;
+        for (uint32_t i = 0; i < len; i++) {
+            t[i] = (char)p[2 + i];
+        }
+        t[len] = 0;
+        toast_show(t, p[1]);
+    }
+    if (cmd == 0x73 && n >= 2) { // the screen's timer: 00 op a b
+        timer_op(p, n);
+    }
+    if (cmd == 0x74 && n >= 2) { // built-in pages and auto toasts: 00 page mask [toast flags]
+        th_bmask = p[1] & 0x1Fu;
+        if (n >= 3) {
+            toast_flags = p[2];
+        }
+        th_builtin_rebuild();
+        if (page != 1 && page != PAGE_UPLOAD && page > th_page_total()) {
+            page = 0;
+        }
+        page_change = page != 1 && page != PAGE_UPLOAD;
+    }
+}
+
+TH_CODE static void handle_status(const uint8_t *p, uint16_t n) {
+    uint8_t was_layer = st.layer, was_battery = st.battery, had = st.have_status;
+    st.charge = p[13];
+    st.battery = p[14];
+    st.os = p[15];
+    st.conn = p[16];
+    st.layer = p[17];
+    st.leds = n > 18 ? p[18] : 0;
+    st.have_status = 1;
+    if (n > 19) { // OpenZoom keyboard firmware: byte 19 words per minute, byte 20 flags (bit 0 Win lock)
+        ths.val[35] = p[19];
+        ths.valid |= 1ull << 35;
+    }
+    ths.flags = n > 20 ? p[20] : 0;
+    if (had && (toast_flags & 1u) && st.layer != was_layer) {
+        char t[8] = "LAYER ";
+        t[6]      = (char)('0' + (st.layer ? (st.layer - 1u) % 10u : 0u));
+        t[7]      = 0;
+        toast_show(t, 2);
+    }
+    if (had && (toast_flags & 2u) && st.battery && st.battery <= 15 && was_battery > 15 && st.charge != 2) {
+        toast_show("BATTERY LOW", 8);
+    }
+    dirty_status = 1;
+}
+
+TH_CODE static void handle_values(uint8_t cmd, const uint8_t *p, uint16_t n) {
+    if (cmd == 0x70 && n >= 3) { // values from the PC: 00 first count, then count x i16 (0x8000 = no value)
+        for (uint32_t i = 0; i < p[2] && 3u + 2u * (i + 1u) <= n && p[1] + i < TH_VALUES; i++) {
+            int16_t v = (int16_t)(p[3 + 2 * i] | p[4 + 2 * i] << 8);
+            if (v == (int16_t)0x8000) {
+                ths.valid &= ~(1ull << (p[1] + i));
+            } else {
+                ths.val[p[1] + i] = v;
+                ths.valid |= 1ull << (p[1] + i);
+            }
+        }
+        val_at       = ms_now;
+        dirty_status = 1;
+    } else if (cmd == 0x71 && n >= 3 && p[1] < TH_STRINGS) { // a string from the PC: 00 slot length text
+        uint32_t len = p[2] < TH_TEXT_MAX ? p[2] : TH_TEXT_MAX;
+        for (uint32_t i = 0; i < len && 3u + i < n; i++) {
+            ths.str[p[1]][i]      = (char)p[3 + i];
+            ths.str[p[1]][i + 1u] = 0;
+        }
+        if (len == 0 || n < 4) {
+            ths.str[p[1]][0] = 0;
+        }
+        val_at       = ms_now;
+        dirty_status = 1;
+    }
+}
+
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     if (cmd >= 0x60 && cmd <= 0x64) {
         if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
@@ -505,15 +690,11 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     if (cmd == 0x31 || cmd == 0x32 || cmd == 0x35 || cmd == 0x38 || cmd == 0x39) {
         send_ack(cmd);
     }
+    if (cmd >= 0x72 && cmd <= 0x74) {
+        handle_ext(cmd, p, n);
+    }
     if (cmd == 0x35 && n >= 18) {
-        st.charge = p[13];
-        st.battery = p[14];
-        st.os = p[15];
-        st.conn = p[16];
-        st.layer = p[17];
-        st.leds = n > 18 ? p[18] : 0;
-        st.have_status = 1;
-        dirty_status = 1;
+        handle_status(p, n);
     } else if (cmd == 0x38 && n >= 10 && p[6] < 24 && p[7] < 60 && p[8] < 60) {
         clk.sod = p[6] * 3600 + p[7] * 60 + p[8];
         clk.ms_at_sync = ms_now;
@@ -528,29 +709,8 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         uint8_t pages = (uint8_t)(th_page_total() + 1u); // status, picture, and the theme's other pages
         page          = p[1] == 1 ? (uint8_t)((page + 1u) % pages) : (uint8_t)((page + pages - 1u) % pages);
         page_change   = 1;
-    } else if (cmd == 0x70 && n >= 3) { // values from the PC: 00 first count, then count x i16 (0x8000 = no value)
-        for (uint32_t i = 0; i < p[2] && 3u + 2u * (i + 1u) <= n && p[1] + i < TH_VALUES; i++) {
-            int16_t v = (int16_t)(p[3 + 2 * i] | p[4 + 2 * i] << 8);
-            if (v == (int16_t)0x8000) {
-                ths.valid &= ~(1u << (p[1] + i));
-            } else {
-                ths.val[p[1] + i] = v;
-                ths.valid |= 1u << (p[1] + i);
-            }
-        }
-        val_at       = ms_now;
-        dirty_status = 1;
-    } else if (cmd == 0x71 && n >= 3 && p[1] < TH_STRINGS) { // a string from the PC: 00 slot length text
-        uint32_t len = p[2] < TH_TEXT_MAX ? p[2] : TH_TEXT_MAX;
-        for (uint32_t i = 0; i < len && 3u + i < n; i++) {
-            ths.str[p[1]][i] = (char)p[3 + i];
-            ths.str[p[1]][i + 1u] = 0;
-        }
-        if (len == 0 || n < 4) {
-            ths.str[p[1]][0] = 0;
-        }
-        val_at       = ms_now;
-        dirty_status = 1;
+    } else if (cmd == 0x70 || cmd == 0x71) {
+        handle_values(cmd, p, n);
     } else if (cmd == 0x32 && n >= 2) {
         uint8_t on = p[1] == 1;
         if (on != power_on) {
@@ -626,6 +786,9 @@ TH_CODE static void draw_status(int all) {
     t->year = 0;
     t->month = t->day = t->weekday = 0;
     t->ms = ms_now;
+    t->tsecs = timer_shown_secs();
+    t->tmode = tm.mode;
+    t->flags = ths.flags;
     uint8_t tp = page == 0 ? 0 : (uint8_t)(page - 1u); // the theme page this page shows
     if (clk.sod >= 0) {
         uint32_t secs = (uint32_t)clk.sod + (ms_now - clk.ms_at_sync) / 1000u;
@@ -951,9 +1114,18 @@ static void app(void) {
             picture_task(0);
             continue;
         }
-        if (ths.valid && ms_now - val_at > 10000u) {
-            ths.valid    = 0; // the PC stopped sending: show "--" instead of stale numbers
-            dirty_status = 1;
+        if ((ths.valid & FAST_SLOTS) && ms_now - val_at > 10000u) {
+            ths.valid &= ~FAST_SLOTS; // the PC stopped sending: show "--" instead of stale numbers
+            ths.str[0][0] = 0;
+            dirty_status  = 1;
+        }
+        timer_task();
+        if (toast_on) {
+            if (ms_now >= toast_until) {
+                toast_on    = 0;
+                page_change = 1; // draw the page again over the banner
+            }
+            continue; // while the banner stays, the page under it is not redrawn
         }
         uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u, tick = ms_now / 100u;
         if (dirty_status || dirty_time || (clk.sod >= 0 && sec != last_sec) || tick != last_tick) {

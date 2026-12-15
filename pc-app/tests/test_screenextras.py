@@ -1,0 +1,68 @@
+from openzoom_app import screenextras as X, screenfeed as F, screentheme as T
+from openzoom_app.weather import screen_frame
+
+S = T.SLOTS
+
+
+def test_badge_titles():
+    assert X.parse_badge("(3) Discord | General") == (3, "Discord")
+    assert X.parse_badge("Inbox (12) - Gmail") == (12, "Gmail")
+    assert X.parse_badge("[5] Slack | team") == (5, "Slack")
+    assert X.parse_badge("Notepad") is None
+    assert X.parse_badge("Release notes (2020)") is None or X.parse_badge("Release notes (2020)")[0] < 1000
+
+
+def test_notification_source_counts_and_latest():
+    titles = [["(2) Discord", "Notepad"], ["(5) Discord", "Inbox (3) - Gmail"]]
+    clock = [0.0]
+    src = X.NotificationSource(titles=lambda: titles.pop(0), clock=lambda: clock[0])
+    src.poll()
+    assert src.values() == {S["notif_count"]: 2}
+    clock[0] = 10
+    src.poll()
+    assert src.total() == 8 and src.latest in ("Discord +3", "Gmail +3")
+    assert "5 Discord" in src.strings()[T.STR_NOTIF_SUM]
+
+
+def test_weather_source_slots_and_strings():
+    def fetch(url):
+        if "geocoding" in url:
+            return {"results": [{"name": "Paris", "latitude": 48.8, "longitude": 2.3}]}
+        return {"current": {"temperature_2m": 12.4, "apparent_temperature": 10.1, "relative_humidity_2m": 71, "wind_speed_10m": 14.6, "weather_code": 61},
+                "daily": {"temperature_2m_max": [15.2], "temperature_2m_min": [7.9]}}
+    w = X.WeatherSource(lambda: "Paris", fetch=fetch)
+    w.poll(sync=True)
+    assert w.values() == {S["wx_temp"]: 12, S["wx_hi"]: 15, S["wx_lo"]: 8, S["wx_hum"]: 71, S["wx_wind"]: 15, S["wx_feels"]: 10}
+    assert w.strings()[T.STR_WEATHER].startswith("Paris  ")
+    w.poll(sync=True)                                    # not again within 15 minutes
+    assert w.error == ""
+
+
+def test_media_parse_and_source():
+    assert X.parse_media('{"artist":"A","title":"B","pos":5,"len":100,"playing":true}')["len"] == 100
+    assert X.parse_media("{}") is None and X.parse_media("garbage") is None
+    m = X.MediaSource(spawn=lambda: None)
+    m.info = X.parse_media('{"artist":"A","title":"B","pos":25,"len":100,"playing":false}')
+    assert m.values()[S["media_progress"]] == 25
+    assert m.strings()[T.STR_MEDIA] == "(paused) A - B"
+    m.info = None
+    assert m.values() == {} and m.strings() == {T.STR_MEDIA: ""}
+
+
+def test_command_frames():
+    assert X.timer_frame(X.TIMER_POMODORO, 25, 5) == screen_frame(0x73, bytes((0, 4, 25, 5)))
+    assert X.countdown_frame(300) == screen_frame(0x73, bytes((0, 3, 1, 44)))
+    assert X.toast_frame("Hi", 5) == screen_frame(0x72, bytes((0, 5)) + b"Hi")
+    assert X.pages_frame(0x1F, 2) == screen_frame(0x74, bytes((0, 0x1F, 2)))
+
+
+def test_collector_merges_extras_and_survives_a_broken_one():
+    class Bad:
+        def poll(self): raise RuntimeError("x")
+    class Good:
+        def poll(self): pass
+        def values(self): return {S["wx_temp"]: 3}
+        def strings(self): return {1: "Hi"}
+    c = F.Collector(monitor=None, ps=None, smi=lambda: None, ping=lambda h: None, gpu_counter=False)
+    c.extras = [Bad(), Good()]
+    assert c.values()[S["wx_temp"]] == 3 and c.strings() == {1: "Hi"}
