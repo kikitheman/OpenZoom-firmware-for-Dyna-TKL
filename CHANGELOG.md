@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Values on the main page** **[built]**: Theme tab, "Show": three free places (top middle, below the clock, bottom middle) can each show the weather temperature, feels like, high or low, humidity, notifications, CPU or GPU temperature and load, memory, ping or typing speed. The app says when a value has no room. The built-in font and fonts made by the app have a degree sign. A theme with values on its first page keeps the system monitor page (needs the new screen firmware).
 - **Notifications from the Windows notification pane** **[built]**: the notifications page counts what is in the pane (WhatsApp, Slack, Outlook and every other app) instead of only unread numbers in window titles, which stay as the fallback. Theme tab, "Notifications page": show app names only (default), app and sender, or app, sender and message, and a list of apps to leave out. The texts are read only if the option asks for them, go to the screen only and are not saved. The PC designs the page (command `0x7B`); needs the new screen firmware and PC app.
 - **Now playing colours** **[built]**: artist, song name, elapsed time, time left, time bar, its empty part and the background, one by one or as a ready-made set.
 - **All punctuation in the screen's built-in font** **[built]**: `? , ! ' " & ( ) @ #` and the other 16 were blank before. The now playing cover is 154 x 154 (was 156) to make room for the second page in the screen's RAM, so screen firmware and PC app must be updated together.

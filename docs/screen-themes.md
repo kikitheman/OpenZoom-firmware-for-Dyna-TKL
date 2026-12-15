@@ -131,7 +131,7 @@ Sizes: the built-in font themes are a few hundred bytes. A 56-pixel anti-aliased
 
 After a theme's own pages the firmware adds up to five built-in pages (their images are generated from
 `screentheme._builtin_widgets` into `firmware/screen/app/sysimg.h`): 0 system monitor (only when the theme has no live
-widgets of its own), 1 weather, 2 notifications, 3 now playing, 4 timer. Command `0x74` (`00 pagemask toastflags`) picks
+values on a page after its first; before `main1`: on any page), 1 weather, 2 notifications, 3 now playing, 4 timer. Command `0x74` (`00 pagemask toastflags`) picks
 which exist (default all) and which banners show by themselves (bit 0 layer change, bit 1 low battery).
 
 | Command | Payload | Meaning |
@@ -142,10 +142,10 @@ which exist (default all) and which banners show by themselves (bit 0 layer chan
 | `0x73` | `00 op a b` | timer: 0 reset, 1 stopwatch, 2 pause/resume, 3 countdown (a:b seconds), 4 Pomodoro (a/b minutes) |
 | `0x74` | `00 mask toastflags [c1 c2 c3]` | c1 to c3: spectrum page colours low, middle, top (RGB565, high byte first; all 0 = the page's own); a repeat without a change draws nothing; built-in pages and automatic banners (mask bit 5 = typing pet, bit 6 = the audio spectrum page, off by default) |
 | `0x76` | `00 x(2) y(2) w h` + w*h RGB565 | album art: drawn straight to the display, only while the now-playing page shows (only for screen firmware before `cover1`: 64 x 64 at x 248, y 40, resent every 6 s) |
-| `0x79` | `00 first(2) words...` | album cover into the screen's RAM (0x11005D50, after the self-test found it good): 256 RGB565 colours, then 154 x 154 bytes (156 x 156 before `notif1`), two a word; high byte first |
-| `0x78` | `00 F9 sum(4)` / `00 F8` / `00 FA` | cover: accept if the sum is right (status 4 if not) and show it at x 160, y 9 (158, 8 before `notif1`) / remove / which one is in place (0 = none). Status 1: this screen cannot keep one |
-| `0x7A` | `00 image` / `00` | the now-playing page as a one-page OZT1 image of at most 448 bytes (416 before `notif1`), checked like a theme, in place of the built-in one / which one is in place. Answer: its sum (0 = built-in); status 1 cannot keep one, 4 not valid. Dropped with the cover when the PC is silent for 10 s |
-| `0x7B` | `00 image` / `00` | the same for the notifications page (from `notif1`) |
+| `0x79` | `00 first(2) words...` | album cover into the screen's RAM (0x11005D50, after the self-test found it good): 256 RGB565 colours, then 154 x 154 bytes (156 x 156 before `main1`), two a word; high byte first |
+| `0x78` | `00 F9 sum(4)` / `00 F8` / `00 FA` | cover: accept if the sum is right (status 4 if not) and show it at x 160, y 9 (158, 8 before `main1`) / remove / which one is in place (0 = none). Status 1: this screen cannot keep one |
+| `0x7A` | `00 image` / `00` | the now-playing page as a one-page OZT1 image of at most 448 bytes (416 before `main1`), checked like a theme, in place of the built-in one / which one is in place. Answer: its sum (0 = built-in); status 1 cannot keep one, 4 not valid. Dropped with the cover when the PC is silent for 10 s |
+| `0x7B` | `00 image` / `00` | the same for the notifications page (from `main1`) |
 | `0x75` | `00 n b0 .. b(n-1)` | audio spectrum levels, n = 1 to 24 bytes of 0-255; no answer. [screen-spectrum.md](screen-spectrum.md) |
 
 Quick settings menu: Fn+Enter (nav 3) opens it on the screen, knob / Fn+Up / Fn+Down move, Fn+Enter changes the item

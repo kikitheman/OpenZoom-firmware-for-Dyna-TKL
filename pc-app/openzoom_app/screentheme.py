@@ -77,6 +77,8 @@ STR_ARTIST, STR_TITLE = 4, 5             # the player's two texts on their own (
 
 BLACK, WHITE, GREY, GREEN, YELLOW, CYAN, RED = 0x0000, 0xFFFF, 0x8410, 0x07E0, 0xFFE0, 0x07FF, 0xF800
 
+DEGREE = "\x7f"                          # the degree sign in the built-in font and in the fonts made here
+
 # The screen's built-in 5 x 7 font (drawn for this project): 7 rows of 5 bits, bit 4 = leftmost column.
 _GLYPHS = {
     ' ': (0, 0, 0, 0, 0, 0, 0),
@@ -148,6 +150,7 @@ _GLYPHS = {
     '|': (0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
     '}': (0x08, 0x04, 0x04, 0x02, 0x04, 0x04, 0x08),
     '~': (0x00, 0x00, 0x08, 0x15, 0x02, 0x00, 0x00),
+    DEGREE: (0x0E, 0x0A, 0x0E, 0x00, 0x00, 0x00, 0x00),
 }
 
 
@@ -177,7 +180,7 @@ class Font:
         return 8 + 8 * len(self.glyphs) + sum(len(b) for _, b in self.glyphs)
 
 
-def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int = 126, spacing: int = 1, soft: int = 0) -> Font:
+def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int = 127, spacing: int = 1, soft: int = 0) -> Font:
     """Render a TrueType/OpenType font into a bitmap font (anti-aliased with 2^bpp levels); px is the line height.
     soft 1-3 rounds the corners and softens the edges (any font looks friendlier); 0 keeps the font's own outline."""
     from PIL import Image, ImageDraw, ImageFont
@@ -201,7 +204,7 @@ def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int 
     top = (1 << bpp) - 1
     glyphs = []
     for code in range(first, last + 1):
-        ch = chr(code)
+        ch = "\u00b0" if chr(code) == DEGREE else chr(code)
         w = max(1, math.ceil(max(fbig.getlength(ch), fbig.getbbox(ch, anchor="la")[2]) / SS - 0.15))
         if w > 64:
             raise ThemeError("A glyph is wider than 64 px: use a smaller size.")
@@ -925,7 +928,9 @@ def split_pages(widgets, bg):
 
 
 def has_live_widgets(widgets) -> bool:
-    return any(w.type in (T_VALUE, T_BAR) for w in widgets)
+    """A page after the first shows live values: the theme has a system page of its own (the firmware's th_own_values)."""
+    first = next((i for i, w in enumerate(widgets) if w.type == T_PAGE), len(widgets))
+    return any(w.type in (T_VALUE, T_BAR) for w in widgets[first:])
 
 
 BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer", "Typing pet", "Audio spectrum")
@@ -1005,7 +1010,7 @@ def builtin_system_theme() -> "Theme":
 
 def builtin_indexes(widgets, mask: int = BUILTIN_ALL) -> list:
     """Which built-in pages follow a theme's own pages: the enabled ones, the system monitor only when the theme
-    has no live-value widgets of its own (the firmware's th_builtin_rebuild)."""
+    has no live-value page of its own (the firmware's th_builtin_rebuild)."""
     own = has_live_widgets(widgets)
     return [k for k in range(len(BUILTIN_NAMES)) if mask >> k & 1 and not (k == 0 and own)]
 
@@ -1093,6 +1098,7 @@ DEFAULT_OPTIONS = {
     "np_artist": True, "np_rows": True, "np_elapsed": True, "np_left": False, "np_time_size": 2, "np_bar": True, "np_cover": True,
     "np_c1": "#00ffff", "np_c2": "#ffffff", "np_c3": "#ffffff", "np_c4": "#00ff00",     # now playing: artist, song, time, line
     "np_c5": "#ffffff", "np_c6": "#202428", "np_bg": "#000000",     # time left, empty part of the line, background
+    "spot_top": "", "spot_mid": "", "spot_low": "",     # extra values on the status page (SPOTS), "" = nothing
     "nt_show": 0, "nt_hide": "",     # notifications: app only / and sender / and message; apps to leave out, comma separated
     "opt_ver": 2,            # set by versions whose options column scrolls (theme_tab)
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
@@ -1232,6 +1238,44 @@ def system_page(o: dict, bg: int, font: int = 0, line: int = 24) -> list:
     return ws
 
 
+# What the free places of the status page can show: name -> (value slot, text after the number, a shorter one, widest number)
+SPOTS = {"Weather temperature": ("wx_temp", DEGREE + "C", "", "-20"), "Weather, feels like": ("wx_feels", DEGREE + "C FEELS", DEGREE + "C", "-20"),
+         "Weather, high today": ("wx_hi", DEGREE + "C HIGH", DEGREE + "C", "-20"), "Weather, low today": ("wx_lo", DEGREE + "C LOW", DEGREE + "C", "-20"),
+         "Humidity outside": ("wx_hum", "% HUM", "%", "100"), "Notifications": ("notif_count", " NEW", "", "99"),
+         "CPU temperature": ("cpu_temp", DEGREE + "C CPU", DEGREE + "C", "100"), "GPU temperature": ("gpu_temp", DEGREE + "C GPU", DEGREE + "C", "100"),
+         "CPU load": ("cpu_load", "% CPU", "%", "100"), "GPU load": ("gpu_load", "% GPU", "%", "100"), "Memory used": ("ram_pct", "% RAM", "%", "100"),
+         "Ping": ("ping", " MS", "", "888"), "Typing speed": ("wpm", " WPM", "", "188")}
+SPOT_KEYS = ("spot_top", "spot_mid", "spot_low")
+
+
+def _spot(name, left, right, y, font, fid, scale, fg, bg):
+    """The widget for SPOTS[name] between the pixels left and right of a row: in the middle of the screen if it fits there,
+    else in the middle of the gap; with the shorter text if the long one does not fit. None: no room."""
+    if name not in SPOTS:
+        return None
+    slot, long, short, widest = SPOTS[name]
+    for unit in (long, short):
+        w = sum(_glyph_width(font, scale, c) for c in widest + unit)
+        if unit and w <= right - left:
+            x = 160 if left <= 160 - w // 2 and 160 + w // 2 <= right else (left + right) // 2
+            return Widget(T_VALUE, x, y, fid, scale, CENTRE, fg=fg, bg=bg, slot=SLOTS[slot], text=unit)
+    return None
+
+
+def spots_without_room(o: dict) -> list:
+    """The spot_ options that are set but do not fit beside what else is in their row."""
+    have = [w.slot for w in split_pages(theme_from_options(o).widgets, 0)[0][1] if w.type == T_VALUE]
+    out = []
+    for k in SPOT_KEYS:
+        if o.get(k) in SPOTS:
+            slot = SLOTS[SPOTS[o[k]][0]]
+            if slot in have:
+                have.remove(slot)
+            else:
+                out.append(k)
+    return out
+
+
 def theme_from_options(o: dict) -> Theme:
     """The options (see DEFAULT_OPTIONS) -> a Theme. With no custom font and the Classic options the result draws
     exactly what the screen shows without a theme."""
@@ -1274,8 +1318,20 @@ def theme_from_options(o: dict) -> Theme:
                          tf, ss, RIGHT, fg=text, bg=bg, alt=charging, alt2=low))
     if o["show_battery_icon"]:
         ws.append(Widget(T_BATTERY_ICON, 268, 12, 0, 1, LEFT, fg=text, bg=bg, alt=charging, alt2=low))
+    def wide(*texts):                            # the widest of the texts a row's neighbour can show
+        return lambda sc: max(sum(_glyph_width(tfont, sc, c) for c in t) for t in texts)
+    gap, vs = 8, 1 if tfont else 2               # free pixels around a value; its scale (the built-in font one size smaller)
+    lift = 0 if tfont else 4
+    months = [_MONTHS[i:i + 3] for i in range(0, 36, 3)]
+    bat = (260 if o["show_battery_icon"] else 312) - wide("100%")(ss) if o["show_battery_text"] else 268 if o["show_battery_icon"] else 320
+    spots = [_spot(o["spot_top"], (8 + wide("2.4G", "USB", "BT2")(cns) if o["show_conn"] else 0) + gap, bat - gap,
+                   12 + lift if not tfont else top + max(0, (24 - small_h) // 2), tfont, tf, vs, text, bg)]
     band_top, band_bottom = 44, 132
-    if o["show_date"] or o["show_weekday"]:
+    if o["spot_mid"] in SPOTS:
+        days = wide(*[_DAYS[i:i + 3] for i in range(0, 21, 3)])(ss) + 8 if o["show_weekday"] else 0
+        date = wide(*(["28 " + m for m in months] if int(o["date_format"]) & 3 == 3 else ["2028-08-28"]))(ss) + 8 if o["show_date"] else 0
+        spots.append(_spot(o["spot_mid"], days + gap, WIDTH - date - gap, 112 + lift, tfont, tf, vs, text, bg))
+    if o["show_date"] or o["show_weekday"] or spots[-1] is not None and len(spots) > 1:
         band_bottom = 110
         dy = 112
         if o["show_weekday"]:
@@ -1293,6 +1349,16 @@ def theme_from_options(o: dict) -> Theme:
         ws.append(Widget(T_LAYER, 8, by, tf, ss, LEFT, fg=dim, bg=bg, text="LAYER "))
     if o["show_caps"]:
         ws.append(Widget(T_CAPS, 136 if not tfont else 150, by, tf, ss, LEFT, fg=BLACK, bg=bg, alt=caps))
+    if o["spot_low"] in SPOTS and not o["label"]:
+        low_left = 8 + wide("LAYER 8")(ss) if o["show_layer"] else 0
+        if o["show_caps"]:                       # the badge moves beside the layer
+            low_left = max(8, low_left + gap)
+            caps_w = ws[-1]
+            caps_x, low_left = low_left, low_left + wide("CAPS")(ss)
+        spots.append(_spot(o["spot_low"], low_left + gap, (312 - wide("WIN", "MAC")(ss) if o["show_os"] else 320) - gap, by + lift, tfont, tf, vs, text, bg))
+        if o["show_caps"] and spots[-1]:
+            caps_w.x = caps_x
+    ws += [w for w in spots if w]
     if o["show_os"]:
         ws.append(Widget(T_OS, 312, by, tf, ss, RIGHT, fg=dim, bg=bg))
     if int(o["text_anim"]):                     # the text widgets that carry a name (connection, layer, label)

@@ -247,7 +247,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
 #include "wxicons.h"
 #include "sysimg.h" // th_bimg[TH_BUILTIN_COUNT]: system, weather, notifications, media, timer
 static uint8_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74); bit 6, the spectrum, is off until the PC asks
-static uint8_t th_own_values;    // the theme has live-value widgets: it brings its own system page
+static uint8_t th_own_values;    // a page after the first shows live values: the theme brings its own system page
 static const uint8_t *th_pc_img[2] TH_BSS; // pages from the PC, 0 = the built-in one: notifications (command 0x7B), now playing (0x7A)
 static uint8_t th_nb;            // enabled built-in pages, which come after the theme's own
 static uint8_t th_bk[TH_BUILTIN_COUNT];
@@ -318,7 +318,7 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
     }
     th_ctx_load(img);
     th_own_values = 0;
-    for (uint8_t i = 0; i < th_count; i++) {
+    for (uint8_t i = th_pages > 1u ? th_page_at[1] : th_count; i < th_count; i++) { // not the first page: that is the status page
         uint8_t t = th_widget_at(i)[0];
         if (t == TW_VALUE || t == TW_BAR) {
             th_own_values = 1; // the theme has its own live page

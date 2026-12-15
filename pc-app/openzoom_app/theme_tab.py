@@ -11,6 +11,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 from . import brightness_card, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme
 
 BUILTIN = "Built-in pixel font"
+NOTHING = "Nothing"
 QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
 CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
 DATE_FORMATS = ("2026-12-14", "14.12.2026", "12/14/2026", "14 DEC")
@@ -167,6 +168,19 @@ class ThemeTab(ttk.Frame):
         dcb = ttk.Combobox(row, textvariable=self.date_var, state="readonly", width=12, values=DATE_FORMATS)
         dcb.pack(side="left", padx=8)
         dcb.bind("<<ComboboxSelected>>", lambda e: self._set("date_format", DATE_FORMATS.index(self.date_var.get())))
+        ttk.Label(c, text="Also show on the main page").pack(anchor="w", pady=(8, 0))
+        self.spot_var = {}
+        for key, label in (("spot_top", "Top middle"), ("spot_mid", "Below the clock"), ("spot_low", "Bottom middle")):
+            row = ttk.Frame(c)
+            row.pack(fill="x", pady=(2, 0))
+            ttk.Label(row, text=label, width=15).pack(side="left")
+            self.spot_var[key] = var = tk.StringVar(value=self.o[key] if self.o[key] in T.SPOTS else NOTHING)
+            cbx = ttk.Combobox(row, textvariable=var, state="readonly", width=22, values=[NOTHING] + list(T.SPOTS))
+            cbx.pack(side="left", padx=4)
+            cbx.bind("<<ComboboxSelected>>", lambda e, k=key, v=var: self._spot_chosen(k, v.get()))
+        self.spot_msg = tk.StringVar(value="")
+        ttk.Label(c, textvariable=self.spot_msg, foreground="gray", wraplength=330, justify="left").pack(anchor="w")
+        self._spot_note()
         row = ttk.Frame(c)
         row.pack(fill="x", pady=(6, 0))
         ttk.Label(row, text="Own text instead of Layer").pack(side="left")
@@ -214,6 +228,20 @@ class ThemeTab(ttk.Frame):
         nowplaying_card.build_notifications(self, parent)
         spectrum_card.build(self, parent)
         brightness_card.build(self, parent)
+
+    def _spot_chosen(self, key, name):
+        self.page_v.set("Status page")
+        self._set(key, "" if name == NOTHING else name)
+        self._spot_note()
+
+    def _spot_note(self):
+        names = {"spot_top": "Top middle", "spot_mid": "Below the clock", "spot_low": "Bottom middle"}
+        try:
+            full = [names[k] for k in T.spots_without_room(self.o)]
+        except T.ThemeError:
+            full = []
+        self.spot_msg.set("No room for: %s. Hide something in that row or use a smaller text font." % ", ".join(full) if full else
+                          "The values need the live feed; press \"Send\" to put the page on the screen.")
 
     def _build_live(self, parent):
         c = self._card(parent, "Live PC data")
@@ -359,7 +387,7 @@ class ThemeTab(ttk.Frame):
         name = self.preset.get()
         if name not in T.PRESETS:
             return
-        keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "page_system", "live_feed", "feed_host")}
+        keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "spot_top", "spot_mid", "spot_low", "page_system", "live_feed", "feed_host")}
         keep.update({k: v for k, v in self.o.items() if k.startswith(("bp_", "x_", "toast_", "sp_", "np_", "nt_"))})   # not part of a look
         if not any(T.PRESETS[name].get(k) for k in ("clock_font_try", "text_font_try")):     # a preset with its own fonts brings them
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})

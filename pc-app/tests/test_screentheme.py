@@ -133,7 +133,7 @@ def test_font_from_file_renders_text():
     if not path:
         pytest.skip("no TrueType font found")
     f = T.font_from_file(path, 30, bpp=2)
-    assert 20 <= f.height <= 30 and len(f.glyphs) == 95
+    assert 20 <= f.height <= 30 and len(f.glyphs) == 96           # printable ASCII and the degree sign
     w, bits = f.glyphs[ord("8") - 32]
     assert any(bits) and len(bits) == f.height * ((w * 2 + 7) // 8)
     th = T.theme_from_options(T.options(clock_font=path, clock_font_px=48))
@@ -244,8 +244,8 @@ FEED_STATES = (T.State(values={0: 45, 1: 1234, 2: -57, 3: 40, 4: 100}, strings=[
 
 def test_value_bar_string_week_and_pages_match_the_firmware(c_renderer, tmp_path):
     img = feed_theme().build()
-    assert T.page_count(img) == 7            # status, the theme's page, and four built-in pages (no second system page)
-    for page in (0, 1, 2, 3, 4, 5, 6):
+    assert T.page_count(img) == 8            # values on the first page only: the system monitor page stays
+    for page in range(8):
         for st in FEED_STATES:
             assert T.render(img, st, page) == c_picture(c_renderer, tmp_path, img, st, page), (page, st.values)
 
@@ -601,7 +601,7 @@ def test_the_firmware_has_the_same_letters_and_all_of_ascii():
     chars = ast.literal_eval(re.search(r'font_chars\[\] = (".*");', head).group(1))
     rows = [tuple(int(v, 16) for v in r.split(",")) for r in re.findall(r"^    \{([^}]*)\},", head, re.M)]
     assert len(rows) == len(chars) and {c: tuple(r) for c, r in T._GLYPHS.items()} == dict(zip(chars, rows))
-    assert {chr(c) for c in range(32, 127)} - {chr(c) for c in range(97, 123)} == set(chars)
+    assert {chr(c) for c in range(32, 127)} - {chr(c) for c in range(97, 123)} | {T.DEGREE} == set(chars)
 
 
 def test_theme_tab_notifications_and_colour_controls(tmp_path, monkeypatch):
@@ -642,3 +642,34 @@ def test_theme_tab_notifications_and_colour_controls(tmp_path, monkeypatch):
         assert tab.o["np_c1"] == C.SETS["Fire"][0] and tab.o["nt_show"] == T.NOTIF_MESSAGE
     finally:
         root.destroy()
+
+
+ALL_SPOTS = {"spot_top": "CPU temperature", "spot_mid": "Weather temperature", "spot_low": "Notifications"}
+
+
+@pytest.mark.parametrize("preset", ["Classic", "Sunset", "Minimal", "Day planner"])
+def test_values_on_the_status_page(c_renderer, tmp_path, preset):
+    """Drawn alike by both, over nothing else, and the built-in system monitor page stays."""
+    plain, S = T.options(preset), T.SLOTS
+    o = T.options(preset, **ALL_SPOTS)
+    img = T.theme_from_options(o).build()
+    st = T.State(values={S["wx_temp"]: -12, S["cpu_temp"]: 100, S["notif_count"]: 99}, battery=100, conn=4, leds=2)
+    assert c_picture(c_renderer, tmp_path, img, st, 0) == list(T.render(img, st, 0))
+    assert T.page_count(img) == T.page_count(T.theme_from_options(plain).build())
+    status = [w for w in T.theme_from_options(o).widgets if w.type != T.T_BACKDROP]
+    vals = [w for w in status if w.type == T.T_VALUE]
+    assert {w.slot for w in vals} | {S[T.SPOTS[o[k]][0]] for k in T.spots_without_room(o)} == {S["wx_temp"], S["cpu_temp"], S["notif_count"]}
+    assert S["wx_temp"] in {w.slot for w in vals} or preset == "Day planner"     # no room beside its large date
+
+    def ink(ws):
+        th = T.Theme(T.BLACK, 0, [T.Widget(**{**vars(w), "fg": T.WHITE, "bg": T.BLACK, "alt": T.WHITE, "alt2": T.WHITE, "anim": 0}) for w in ws],
+                     T.theme_from_options(o).fonts)
+        return {i for i, v in enumerate(T.render(th, st, 0)) if v}
+    for w in vals:
+        assert not ink([w]) & ink([x for x in status if x is not w])
+
+
+def test_a_spot_without_room_is_reported():
+    o = T.options("Classic", **ALL_SPOTS)                       # large letters, with the Caps Lock badge in the bottom row
+    assert T.spots_without_room(o) == ["spot_low"]
+    assert T.spots_without_room({**o, "show_caps": False}) == [] and T.spots_without_room(T.options("Classic")) == []
