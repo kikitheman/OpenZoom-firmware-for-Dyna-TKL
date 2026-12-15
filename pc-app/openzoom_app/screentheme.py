@@ -23,14 +23,17 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON) = range(1, 23)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON, T_MOTION) = range(1, 24)
 BANDS_MAX = 24                    # spectrum bands the screen can show (command 0x75)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
-           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon"}
+           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon",
+           T_MOTION: "moving dots"}
+(M_FALL, M_RISE, M_TWINKLE, M_DRIFT, M_RAIN) = range(5)     # what the dots of a T_MOTION widget do (its flags)
+DOTS_MAX = 32
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
-(B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL) = range(8)
+(B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL, B_PICTURE) = range(9)
 B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerboard", "Grid", "Dots", "Diagonal stripes")
 # Animations of a widget (its anim field; aperiod = tenths of a second for the whole cycle, 0 = 1 s)
 (A_NONE, A_BLINK, A_PULSE, A_RAINBOW, A_TYPE) = range(5)
@@ -156,18 +159,39 @@ _GLYPHS = {
 
 class Widget:
     def __init__(self, type, x=0, y=0, font=0, scale=1, align=LEFT, w=0, h=0, fg=WHITE, bg=BLACK, alt=0, alt2=0,
-                 flags=0, text="", slot=0, dec=0, warn=0, crit=0, anim=0, aperiod=0):
+                 flags=0, text="", slot=0, dec=0, warn=0, crit=0, anim=0, aperiod=0, pic=None):
         self.type, self.x, self.y, self.font, self.scale, self.align = type, x, y, font, scale, align
         self.w, self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, self.text = w, h, fg, bg, alt, alt2, flags, text
         # version 2: value/bar/string slot; dec = decimals (value) or visible characters (string); warn and crit are
         # thresholds (0 = none) that switch the colour to alt and alt2; for a clock, warn is its time zone offset in minutes
         self.slot, self.dec, self.warn, self.crit = slot, dec, warn, crit
         self.anim, self.aperiod = anim, aperiod         # animation kind and cycle length
+        self.pic = pic                                  # a B_PICTURE backdrop's picture (picture()); x and y hold its offset in the image
 
     def pack(self, text_off: int) -> bytes:
         return struct.pack("<BBBBHHHHHHHHHH", self.type, self.font, self.scale, self.align, self.x, self.y, self.w,
                            self.h, self.fg, self.bg, self.alt, self.alt2, self.flags, text_off) + \
             struct.pack("<BBhhBB", self.slot, self.dec, self.warn, self.crit, self.anim, self.aperiod)
+
+
+PICTURE_BYTES = 512 + WIDTH * HEIGHT      # a backdrop picture: 256 colours (RGB565, high byte first), then a byte a pixel
+
+
+def picture(im) -> bytes:
+    """A PIL image (scaled to the screen) as a backdrop picture: 256 colours of its own, dithered so that gradients stay smooth."""
+    import array
+    from PIL import Image
+    im = im.convert("RGB")
+    if im.size != (WIDTH, HEIGHT):
+        im = im.resize((WIDTH, HEIGHT), Image.LANCZOS)
+    raw = (im.quantize(256, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).getpalette() + [0] * 768)[:768]
+    cols = sorted({rgb565(*raw[i:i + 3]) for i in range(0, 768, 3)})
+    full = [v for c in cols for v in ((c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31) * 255 // 31)]
+    pal = Image.new("P", (1, 1))
+    pal.putpalette(full + full[:3] * (256 - len(cols)))
+    px = im.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG).tobytes()
+    a = array.array("H", cols + cols[:1] * (256 - len(cols)))
+    return b"".join(struct.pack(">H", c) for c in a) + px
 
 
 class Font:
@@ -253,6 +277,8 @@ class Theme:
         for w in self.widgets:
             if w.type in (T_VALUE, T_BAR) and not 0 <= w.slot < VALUES or w.type == T_STRING and not 0 <= w.slot < STRINGS:
                 raise ThemeError("An item reads a value slot the screen does not have.")
+            if w.type == T_MOTION and not (1 <= w.dec <= DOTS_MAX and w.flags <= M_RAIN and w.w and w.h and w.x + w.w <= WIDTH and w.y + w.h <= HEIGHT):
+                raise ThemeError("Moving dots need a box on the screen and 1 to %d dots." % DOTS_MAX)
             if w.type == T_SPECTRUM and not 1 <= w.dec <= BANDS_MAX:
                 raise ThemeError("A spectrum has 1 to %d bars." % BANDS_MAX)
         out = bytearray(HEADER)
@@ -265,6 +291,15 @@ class Theme:
                 out += w.text.encode("latin-1", "replace") + b"\0"
             else:
                 text_offs.append(0)
+        pics = {}                                       # a picture used on several pages is stored once
+        for w in self.widgets:
+            if w.type == T_BACKDROP and w.flags == B_PICTURE:
+                if not w.pic or len(w.pic) != PICTURE_BYTES:
+                    raise ThemeError("A picture background has no picture.")
+                if w.pic not in pics:
+                    pics[w.pic] = len(out)
+                    out += w.pic
+                w.x, w.y = pics[w.pic] & 0xFFFF, pics[w.pic] >> 16
         for i, w in enumerate(self.widgets):
             out[woff + 32 * i:woff + 32 * i + 32] = w.pack(text_offs[i])
         font_offs = []
@@ -327,15 +362,17 @@ def parse(img: bytes):
         if wsize == 32:
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t > T_ICON or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+        if (t == 0 or t > T_MOTION or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
+                or t == T_MOTION and (not 1 <= dec <= DOTS_MAX or flags > M_RAIN or not w or not h or x + w > WIDTH or y + h > HEIGHT)
                 or (t in (T_VALUE, T_BAR, T_STRING, T_PET, T_ICON) and slot >= VALUES) or (t == T_SPECTRUM and not 1 <= dec <= BANDS_MAX)):
             bad()
         text = ""
         if toff:
             e = img.index(b"\0", toff) if b"\0" in img[toff:] else size
             text = img[toff:min(e, toff + TEXT_MAX)].decode("latin-1")
-        widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit, anim, aperiod))
+        widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit, anim, aperiod,
+                              img[x | y << 16:][:PICTURE_BYTES] if t == T_BACKDROP and flags == B_PICTURE else None))
     return bg, start, widgets, fonts
 
 
@@ -448,6 +485,9 @@ def _grad(c1, c2, pos, top, x, y):
 
 def back_at(kind, c1, c2, p, x, y):
     """The colour of a page background at a pixel (the screen firmware's th_back_at)."""
+    if kind == B_PICTURE:                        # c1 is the picture
+        k = 2 * c1[512 + y * WIDTH + x]
+        return c1[k] << 8 | c1[k + 1]
     p = max(2, p)
     if kind == B_VGRADIENT:
         return _grad(c1, c2, y, HEIGHT - 1, x, y)
@@ -701,6 +741,16 @@ def _battery_icon(cv, w, s):
     col = w.alt if s.charge == 2 else (w.alt2 if s.battery and level <= 15 else w.fg)
     bg = w.bg
     k, x, y = w.scale, w.x, w.y
+    if w.flags & 1:                                      # the slim one
+        fill = (23 * level + 99) // 100
+        if x + 29 > WIDTH or y + 14 > HEIGHT:
+            return
+        for r in range(14):
+            for c in range(29):
+                ends, sides = r in (0, 13), c in (0, 26)
+                v = (6 if 4 <= r < 10 else 0) if c > 26 else (2 if ends and sides else 8) if ends or sides else 8 if 2 <= r < 12 and 2 <= c < 2 + fill else 0
+                cv.px[(y + r) * WIDTH + x + c] = _blend(back_at(*cv.back, x + c, y + r), col, v, 8)
+        return
     fill = 31 * level // 100
     if x + 44 * k > WIDTH or y + 24 * k > HEIGHT:
         return
@@ -1020,6 +1070,39 @@ def page_count(theme, mask: int = BUILTIN_ALL) -> int:
     return len(split_pages(parsed[2], parsed[0])) + len(builtin_indexes(parsed[2], mask))
 
 
+def _dot(w, i, t):
+    """-> (x, y, width, height, level 0-8) of dot i at step t (the firmware's th_dot_at)."""
+    m = 0xFFFFFFFF
+    r = (i + 1) * 2654435761 & m
+    r ^= r >> 15
+    q = r * 2246822507 & m
+    q ^= q >> 13
+    a, b, go, ph = r & 0xFFFF, r >> 16, t * ((8 + (q & 7)) * (w.aperiod or 1)) & m, (t + (q >> 8)) & 63
+    tri = ph if ph < 32 else 64 - ph
+    if w.flags == M_TWINKLE:
+        return a % w.w, b % w.h, w.scale, w.scale, tri >> 2
+    if w.flags == M_DRIFT:
+        return (a + (go >> 10)) % w.w, (b + tri // 3) % w.h, w.scale, w.scale, tri >> 2
+    dw, dh = (1, 5 * w.scale) if w.flags == M_RAIN else (w.scale, w.scale)
+    if w.flags == M_RAIN:
+        go = go * 6 & m
+    p = (b + (go >> 8)) % (w.h + dh)
+    return (a + (0 if w.flags == M_RAIN else tri >> 2)) % w.w, w.h - p if w.flags == M_RISE else p - dh, dw, dh, 4 + (q >> 4) % 5
+
+
+def _motion(cv, w, ms, boxes):
+    """The moving dots, behind the boxes (x, y, w, h) of the other widgets."""
+    for k in range(w.dec):
+        x, y, dw, dh, lvl = _dot(w, k, ms // 50)
+        col = w.alt if k & 3 == 3 and w.alt else w.fg
+        for py in range(max(0, y), min(w.h, y + dh)):
+            for px in range(max(0, x), min(w.w, x + dw)):
+                sx, sy = w.x + px, w.y + py
+                lv = lvl >> 2 if dw > 2 and px - x in (0, dw - 1) and py - y in (0, dh - 1) else lvl
+                if not any(bx <= sx < bx + bw and by <= sy < by + bh for bx, by, bw, bh in boxes):
+                    cv.px[sy * WIDTH + sx] = _blend(back_at(*cv.back, sx, sy), col, lv, 8)
+
+
 def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
     """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page. media,
     notif: the pages from the PC (now_playing_page, notifications_page), instead of the built-in ones."""
@@ -1031,10 +1114,14 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
         own = parse(pc[k]) if pc.get(k) else (BLACK, 0, _builtin_widgets(k))
         pages.append((own[0], own[2]))                     # the firmware's own pages, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
-    back = next(((w.flags, w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
+    back = next(((w.flags, w.pic if w.flags == B_PICTURE else w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
     cv = _Canvas(bg, back)
+    boxes = [(w.x, w.y, w.w, w.h) for w in widgets if w.type in (T_RECT, T_BAR, T_SPECTRUM)]
+    boxes += [(w.x, w.y, 29, 14) if w.flags & 1 else (w.x, w.y, 44 * w.scale, 24 * w.scale) for w in widgets if w.type == T_BATTERY_ICON]
+    boxes += [(w.x, w.y, 16 * w.scale, 14 * w.scale) for w in widgets if w.type == T_PET]
+    boxes += [(w.x, w.y, 96, 96) for w in widgets if w.type == T_ICON]
     for w in widgets:
-        if w.type == T_BACKDROP:
+        if w.type in (T_BACKDROP, T_MOTION):
             continue
         if w.type == T_BAR:
             _bar(cv, w, s)
@@ -1073,6 +1160,10 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
         for ch in text:
             _draw_char(cv, font, w.scale, x, w.y, ch, fg, tbg, bool(w.flags & F_TRANS))
             x += _glyph_width(font, w.scale, ch)
+        boxes.append((x - tw, w.y, tw, (font.height if font else 8) * w.scale))
+    for w in widgets:
+        if w.type == T_MOTION:
+            _motion(cv, w, s.ms, boxes)
     return cv.px
 
 
@@ -1098,6 +1189,7 @@ DEFAULT_OPTIONS = {
     "np_artist": True, "np_rows": True, "np_elapsed": True, "np_left": False, "np_time_size": 2, "np_bar": True, "np_cover": True,
     "np_c1": "#00ffff", "np_c2": "#ffffff", "np_c3": "#ffffff", "np_c4": "#00ff00",     # now playing: artist, song, time, line
     "np_c5": "#ffffff", "np_c6": "#202428", "np_bg": "#000000",     # time left, empty part of the line, background
+    "design": "", "motion": True,    # a picture design (designs.py) for the status page, "" = none; its moving dots
     "spot_top": "", "spot_mid": "", "spot_low": "",     # extra values on the status page (SPOTS), "" = nothing
     "nt_show": 0, "nt_hide": "",     # notifications: app only / and sender / and message; apps to leave out, comma separated
     "opt_ver": 2,            # set by versions whose options column scrolls (theme_tab)
@@ -1262,8 +1354,19 @@ def _spot(name, left, right, y, font, fid, scale, fg, bg):
     return None
 
 
+def _design(o):
+    """-> designkit.build's (Theme, spots without room), or None: no design, or one this version does not know."""
+    if not o.get("design"):
+        return None
+    from . import designkit, designs                        # noqa: F401  (designs fills DESIGNS)
+    return designkit.build(o) if o["design"] in designkit.DESIGNS else None
+
+
 def spots_without_room(o: dict) -> list:
     """The spot_ options that are set but do not fit beside what else is in their row."""
+    made = _design(o)
+    if made:
+        return made[1]
     have = [w.slot for w in split_pages(theme_from_options(o).widgets, 0)[0][1] if w.type == T_VALUE]
     out = []
     for k in SPOT_KEYS:
@@ -1279,6 +1382,19 @@ def spots_without_room(o: dict) -> list:
 def theme_from_options(o: dict) -> Theme:
     """The options (see DEFAULT_OPTIONS) -> a Theme. With no custom font and the Classic options the result draws
     exactly what the screen shows without a theme."""
+    made = _design(o)
+    if made:
+        th = made[0]
+        if o.get("page_system"):
+            f, fid = (_face(o, "text"), len(th.fonts) + 1) if len(th.fonts) < MAX_FONTS else (None, 0)
+            th.fonts += [f] if f else []
+            page = system_page(o, hex565(o["bg"]), fid if f else 0, f.height if f else 24)
+            for w in page:
+                if w.type in (T_TEXT, T_VALUE, T_STRING):
+                    w.flags |= F_TRANS
+            page.insert(1, Widget(T_BACKDROP, w=int(o["back_period"]), fg=hex565(o["back_c1"]), bg=hex565(o["back_c2"]), flags=int(o["back_kind"])))
+            th.widgets += page
+        return th
     fonts, ids = [], {}
     for which in ("clock", "text"):
         f = _face(o, which)

@@ -124,3 +124,31 @@ cover began at 0x11005E00). Image `main1` (built, not yet run): cover 154 x 154,
 of 448 bytes: notifications from 0x1100BBF4, now playing from 0x1100BDB4 to 0x1100BF73.
 It is only written after the RAM test passed; running the test again drops the cover and the PC sends it once more.
 On the module: 15 of 15 covers of random data arrived with the right sum, 2.2 s each at 921600 baud; the ring lost nothing.
+
+## 6. What could be removed or moved to free RAM (list, nothing done yet; sizes measured in the build of 2026-12-15)
+
+The main window (0x11003000 to 0x11005400, 9,216 bytes) has 148 bytes free. Theme code, fonts, icons, the built-in pages and
+the start-up code run from flash already: removing a page such as the typing pet frees flash (plenty is free), not RAM.
+
+| # | Change | Frees | Cost or risk |
+|---|---|---|---|
+| 1 | Use 0x11001000 to 0x11002FFF as well (8 KB; the stock firmware uses it, the boot ROM only in its loader mode) | 8,192 bytes | nothing is lost; not tested with our firmware: needs the same read/write test as the area above the stack |
+| 2 | Run the parts of the upload code that do not touch flash from flash (`upload_command`, checks in `begin`, `write`, `end`); only the few lines around a flash write must be in RAM | about 700 bytes | uploads need a new test |
+| 3 | Run the rest of the main loop and `picture_task` from flash | about 600 bytes | check that animations keep their speed |
+| 4 | Remove playback of pictures and animations stored by the stock app (`draw_frame`, part of `picture_task`) | about 250 bytes | pictures sent with the stock app no longer show; ours are not affected |
+| 5 | Share the animation palette (512 bytes) with another buffer that is idle while an animation plays | 512 bytes | easy to get wrong; needs care with uploads during playback |
+| 6 | Fewer items in a theme (48 to 32) | 128 bytes | large themes with a system page need up to 40 |
+| 7 | Smaller receive ring (512 to 256 bytes) | 256 bytes | not advised: lost bytes at 921600 baud |
+| 8 | Remove the album cover (it lies above the stack, not in this window) | 24,228 bytes there | the cover goes |
+
+**In use now, out of 56 KB (57,344 bytes):** main window 9,068 + stack 2,048 + clock code, cover and two pages 25,460 =
+36,576 bytes (64 %). The boot ROM's data needs the lowest 4 KB. Free: 16 KB never touched by us, and about 0.4 KB in between.
+
+## 7. The rest of the 56 KB (test built, not yet run on the module)
+
+The ROM routines we call (flash erase and write, clock) keep their variables in the lowest 4 KB, so at most 52 KB can be ours.
+`python -m openzoom_app.oza --self-test rest` (`0x78 00 F7`) runs the pattern test over 0x11001000 to 0x11002FFF and
+0x1100C000 to 0x1100DFFF as one area and leaves the last pattern there. `--self-test rest-kept` (`0x78 00 F6`), after an
+upload, a theme change and some hours of use, checks that the pattern is untouched: then no ROM routine uses the area either.
+It runs on request only. If the area did not exist or mirrored other RAM, the screen could stop: unplugging its cable is the cure.
+If both pass, the linker can have 0x11001000 to 0x11005BFF in one piece and the top 8 KB for buffers. Until then nothing is placed there.

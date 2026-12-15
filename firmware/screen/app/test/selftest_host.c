@@ -27,5 +27,11 @@ int main(void) {
         printf("%s fault %d: %u\n", ok ? "ok  " : "FAIL", fault, (unsigned)r);
         fails += !ok;
     }
+    fault = 0;
+    ram_test(WORDS);
+    uint32_t all = ram_kept(WORDS);
+    mem[4242] ^= 1u;
+    fails += all != WORDS || ram_kept(WORDS) != 4242u;
+    printf("%s kept: %u, then a changed word\n", all == WORDS ? "ok  " : "FAIL", (unsigned)all);
     return fails != 0;
 }

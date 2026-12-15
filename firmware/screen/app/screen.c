@@ -1218,7 +1218,21 @@ static uint16_t draw_last, draw_worst; // full page draws, 0.1 ms
 #define RT_CODE TH_CODE
 #define RT_WRITE(i, v) (REG(HI_RAM + 4u * (i)) = (v))
 #define RT_READ(i) REG(HI_RAM + 4u * (i))
+#define ram_kept ram_kept_hi // not used for this area
+__attribute__((unused)) TH_CODE static uint32_t ram_kept(uint32_t words);
 #include "selftest.h"
+#undef ram_kept
+// The same for the RAM nothing uses yet, on request only (0x78 00 F7, then F6 any time later: is the pattern still
+// there?): words 0 to 2047 are 0x11001000 to 0x11002FFF, 2048 to 4095 are 0x1100C000 to 0x1100DFFF, tested as one area.
+#undef RT_WRITE
+#undef RT_READ
+#define REST_WORDS 4096u
+#define REST_AT(i) REG(((i) < 2048u ? 0x11001000UL : 0x1100C000UL - 0x2000UL) + 4u * (i))
+#define RT_WRITE(i, v) (REST_AT(i) = (v))
+#define RT_READ(i) REST_AT(i)
+#define ram_test ram_test_rest
+#include "selftest.h"
+#undef ram_test
 
 extern uint32_t __hi_load[], __hi_start[], __hi_end[];
 
@@ -1349,6 +1363,14 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
             page_change = 1; // draw again (and time it) at the clock in use
         }
         send_reply(0x78, 0, test_report());
+        return;
+    }
+    if (p[1] == 0xF6 || p[1] == 0xF7) { // the unused RAM: first bad word, or REST_WORDS if all is right
+        if (up.active) {
+            send_reply(0x78, 1, 0);
+            return;
+        }
+        send_reply(0x78, 0, p[1] == 0xF7 ? ram_test_rest(REST_WORDS) : ram_kept(REST_WORDS));
         return;
     }
     if (p[1] >= 0xF8 && p[1] <= 0xFA) { // album cover: F8 remove, F9 sum(4) accept, FA which one
@@ -1660,6 +1682,43 @@ TH_CODE static void draw_upload(int first) {
 
 // ---------------------------------------------------------------- main
 
+// The clock, the status and the live pages: one turn of the main loop (from flash, as everything it calls).
+TH_CODE static void pages_task(void) {
+    static uint32_t last_sec = 0xFFFFFFFFu, last_tick;
+    if ((ths.valid & FAST_SLOTS) && ms_now - val_at > 10000u) {
+        pc_gone();
+    }
+    timer_task();
+    if (menu_on) {
+        if (ms_now >= menu_until) {
+            menu_on     = 0;
+            page_change = 1;
+        } else if (menu_dirty) {
+            menu_dirty = 0;
+            menu_draw();
+        }
+        return;
+    }
+    if (toast_on) {
+        if (ms_now >= toast_until) {
+            toast_on    = 0;
+            page_change = 1; // draw the page again over the banner
+        }
+        return; // while the banner stays, the page under it is not redrawn
+    }
+    uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u, tick = ms_now / 100u;
+    if (dirty_status || dirty_time || (clk.sod >= 0 && sec != last_sec) || tick != last_tick) {
+        dirty_status = dirty_time = 0;
+        last_sec                  = sec;
+        last_tick                 = tick;
+        draw_status(0); // only the widgets whose text changed are drawn
+    }
+    th_motion(page ? (uint8_t)(page - 1u) : 0, ms_now, 0);
+    if (cover_dirty) {
+        cover_paint();
+    }
+}
+
 static void app(void) {
     uart_puts("v5A");
     uart_keep_slow_divider();
@@ -1691,7 +1750,6 @@ static void app(void) {
     }
 
     clk_at = ms_now + CLK_AUTO_MS;
-    uint32_t last_sec = 0xFFFFFFFFu, last_tick = 0;
     for (;;) {
         uart_rx_poll();
         if (up_cmd) {
@@ -1763,37 +1821,7 @@ static void app(void) {
             picture_task(0);
             continue;
         }
-        if ((ths.valid & FAST_SLOTS) && ms_now - val_at > 10000u) {
-            pc_gone();
-        }
-        timer_task();
-        if (menu_on) {
-            if (ms_now >= menu_until) {
-                menu_on     = 0;
-                page_change = 1;
-            } else if (menu_dirty) {
-                menu_dirty = 0;
-                menu_draw();
-            }
-            continue;
-        }
-        if (toast_on) {
-            if (ms_now >= toast_until) {
-                toast_on    = 0;
-                page_change = 1; // draw the page again over the banner
-            }
-            continue; // while the banner stays, the page under it is not redrawn
-        }
-        uint32_t sec = (ms_now - clk.ms_at_sync) / 1000u, tick = ms_now / 100u;
-        if (dirty_status || dirty_time || (clk.sod >= 0 && sec != last_sec) || tick != last_tick) {
-            dirty_status = dirty_time = 0;
-            last_sec                  = sec;
-            last_tick                 = tick;
-            draw_status(0); // only the widgets whose text changed are drawn
-        }
-        if (cover_dirty) {
-            cover_paint();
-        }
+        pages_task();
     }
 }
 

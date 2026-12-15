@@ -20,3 +20,13 @@ RT_CODE static uint32_t ram_test(uint32_t words) {
     }
     return words;
 }
+
+// Is what a passed ram_test left there (the inverted pattern) still there? Nobody else writes to the area then.
+RT_CODE static uint32_t ram_kept(uint32_t words) {
+    for (uint32_t i = 0; i < words; i++) {
+        if (RT_READ(i) != ~(i * 0x9E3779B1u)) {
+            return i;
+        }
+    }
+    return words;
+}

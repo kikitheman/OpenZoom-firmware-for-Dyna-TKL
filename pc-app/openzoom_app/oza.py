@@ -703,6 +703,20 @@ def self_test_text(r) -> str:
     return "\n".join(lines)
 
 
+REST_TEST, REST_KEPT, REST_WORDS = 0xF7, 0xF6, 4096
+
+
+def rest_ram(link: UsbLink, what: int = REST_KEPT):
+    """The 16 KB of screen RAM the firmware does not use (0x11001000 to 0x11002FFF and 0x1100C000 to 0x1100DFFF).
+    REST_TEST writes and reads patterns and leaves the last one there; REST_KEPT, any time later, checks that nothing
+    wrote over it. -> None (no answer or not supported), 0 all right, or the address of the first bad word."""
+    st = _status(link.request(CMD_FAST, bytes((0, what)), timeout=2.0))
+    if not st or st[0]:
+        return None
+    i = st[1]
+    return 0 if i >= REST_WORDS else (0x11001000 if i < 2048 else 0x1100A000) + 4 * i
+
+
 CMD_COVER = 0x79
 COVER_ASK, COVER_ACCEPT, COVER_REMOVE = 0xFA, 0xF9, 0xF8
 
@@ -925,9 +939,10 @@ def main(argv=None):
                          "(7 = all, the default; 0 = as before); -1 shows the current mode")
     ap.add_argument("--draw-times", action="store_true",
                     help="last and slowest full page draw since the display mode was set")
-    ap.add_argument("--self-test", choices=("run", "show", "stop"),
+    ap.add_argument("--self-test", choices=("run", "show", "stop", "rest", "rest-kept"),
                     help="screen RAM and 96 MHz test: run it (the CPU stays at 96 MHz until the screen restarts if all "
-                         "is right), show the last result, or stop (back to 48 MHz). If the screen freezes: unplug it")
+                         "is right), show the last result, or stop (back to 48 MHz); rest: test the 16 KB of RAM not in use, rest-kept: later, is the pattern "
+                         "still there? If the screen freezes: unplug it")
     a = ap.parse_args(argv)
     img = None
     if a.file:
@@ -973,6 +988,12 @@ def main(argv=None):
                   "receive ring lost %d byte(s)" % (m, "on" if m & FAST_QUAD else "off", "on" if m & FAST_DMA else "off",
                                                     "on" if m & FAST_IRQ else "off", fails, lost))
             return 0
+        if a.self_test in ("rest", "rest-kept"):
+            bad = rest_ram(link, REST_TEST if a.self_test == "rest" else REST_KEPT)
+            print("No result: this screen firmware does not have this test, or the screen stopped (then unplug its cable and plug it in again)."
+                  if bad is None else "RAM 0x11001000 to 0x11002FFF and 0x1100C000 to 0x1100DFFF (16 KB): " +
+                  ("FAILED at 0x%08X" % bad if bad else "good" if a.self_test == "rest" else "the pattern is still there, nothing else uses it"))
+            return 0 if bad == 0 else 1
         if a.self_test:
             res = self_test(link, {"run": SELFTEST_RUN, "show": SELFTEST_RESULT, "stop": SELFTEST_STOP}[a.self_test])
             if res is None:

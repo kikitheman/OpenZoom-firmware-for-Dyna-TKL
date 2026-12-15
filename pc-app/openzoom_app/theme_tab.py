@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from . import brightness_card, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme
+from . import brightness_card, designkit, designs, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme     # noqa: F401  (designs fills the list of presets)
 
 BUILTIN = "Built-in pixel font"
 NOTHING = "Nothing"
@@ -104,9 +104,12 @@ class ThemeTab(ttk.Frame):
         row.pack(fill="x")
         ttk.Label(row, text="Preset").pack(side="left")
         cb = ttk.Combobox(row, textvariable=self.preset, state="readonly", width=16,
-                          values=list(T.PRESETS) + ["Custom"])
+                          values=list(designkit.DESIGNS) + [p for p in T.PRESETS if p not in designkit.DESIGNS] + ["Custom"])
         cb.pack(side="left", padx=8)
         cb.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
+        ttk.Checkbutton(row, text="Motion", variable=self._var("motion", "bool")).pack(side="left")
+        self.look_msg = tk.StringVar()
+        ttk.Label(c, textvariable=self.look_msg, foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(4, 0))
         grid = ttk.Frame(c)
         grid.pack(fill="x", pady=(8, 0))
         self.swatch = {}
@@ -391,6 +394,9 @@ class ThemeTab(ttk.Frame):
         keep.update({k: v for k, v in self.o.items() if k.startswith(("bp_", "x_", "toast_", "sp_", "np_", "nt_"))})   # not part of a look
         if not any(T.PRESETS[name].get(k) for k in ("clock_font_try", "text_font_try")):     # a preset with its own fonts brings them
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
+        if T.PRESETS[name].get("design"):        # a picture design fits any form of the clock: keep the user's
+            keep.update({k: self.o[k] for k in ("hour12", "ampm", "seconds", "date_format")})
+        keep["motion"] = self.o["motion"]
         self._applying = True
         try:
             self.o = T.options(name, **keep)
@@ -469,6 +475,9 @@ class ThemeTab(ttk.Frame):
             self._img = None
             self.size_text.set(str(e))
             self.send_btn.config(state="disabled")
+        self.look_msg.set("%s is a picture design: it has its own colours and fonts, so the colour, background and font settings below do "
+                          "not change it. \"Show\" and \"Clock\" do." % self.o["design"] if self.o.get("design") else "")
+        self._spot_note()
         settings.update(screen_theme=self.o)
 
     # ------------------------------------------------------------ files

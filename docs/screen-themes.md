@@ -105,6 +105,15 @@ several moments of its animations, drawn fresh and drawn over another state. **N
 the new widget types, pages, backgrounds and animations (the screen firmware has not been written with this version).
 Presets with their own fonts use fonts installed on the PC (none are shipped); without them they use the built-in font.
 
+### Pictures and moving dots (later v5 builds)
+
+- **Picture background**, kind 8 of widget 17: 256 RGB565 colours (512 bytes), then 320 x 172 bytes, one per pixel. The
+  widget's fg and bg hold the offset of the picture in the theme instead of two colours. A picture used on several pages is stored once.
+- **Moving dots**, widget 23: kind (fall, rise, twinkle, drift, rain), number (up to 32), size, speed, area and two colours.
+  The positions follow from the time, so nothing is kept in RAM. Dots pass behind text. Only the dots are redrawn; a whole
+  picture takes about 0.15 s, so full-screen video behind live text is not possible this way.
+- **Battery symbol** with flag 1: 29 x 14 pixels, see-through, instead of 44 x 24.
+
 ## The PC app
 
 The **Theme** page offers presets (Classic, Minimal, Big clock, Day planner, Night, Ocean, Terminal), eight colours,

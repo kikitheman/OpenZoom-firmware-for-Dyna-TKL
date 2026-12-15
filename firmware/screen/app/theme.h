@@ -37,7 +37,8 @@
 #define TF_TRANS 0x100u     // widget flag: the text has no background box, the page's backdrop shows through
 #define TF_BACKERASE 0x200u // widget flag: the widget keeps its box, but what it leaves behind is the backdrop
 
-enum { TB_SOLID, TB_VGRADIENT, TB_HGRADIENT, TB_SCANLINES, TB_CHECKER, TB_GRID, TB_DOTS, TB_DIAGONAL, TB_KINDS };
+#define TH_PICTURE (512u + TH_W * TH_H)
+enum { TB_SOLID, TB_VGRADIENT, TB_HGRADIENT, TB_SCANLINES, TB_CHECKER, TB_GRID, TB_DOTS, TB_DIAGONAL, TB_PICTURE, TB_KINDS };
 // Animations (widget byte 30; byte 31 = period in tenths of a second, 0 = 1 s):
 enum { TA_NONE, TA_BLINK, TA_PULSE, TA_RAINBOW, TA_TYPE, TA_KINDS };
 
@@ -45,7 +46,7 @@ enum {
     TW_TEXT = 1,     // the text
     TW_CONN,         // USB, 2.4G, BT1-BT3, --   (text: optional prefix)
     TW_BATTERY,      // 87% or --; alt = colour while charging, alt2 = colour at 15 % and below
-    TW_BATTERY_ICON, // 44 x 24 pixels times scale; fg outline, alt charging, alt2 low, bg inside
+    TW_BATTERY_ICON, // 44 x 24 pixels times scale; fg outline, alt charging, alt2 low, bg inside; flag 1: a slim one, 29 x 14, see-through
     TW_TIME,         // flags: 1 seconds, 2 12-hour clock, 4 AM/PM after the time
     TW_DATE,         // flags & 3: 0 2026-12-14, 1 14.12.2026, 2 12/14/2026, 3 14 DEC
     TW_WEEKDAY,      // MON ... SUN
@@ -59,14 +60,19 @@ enum {
     TW_STRING,       // string slot; longer than dec characters (0 = all) scrolls one character at a time
     TW_PAGE,         // starts the next page; fg = its background colour (widgets before the first one are page 0)
     TW_WEEK,         // ISO week number (text: prefix, e.g. "W")
-    TW_BACKDROP,     // the page's background (first one on a page): flags = kind (TB_*), fg and bg = its two colours, w = period
+    TW_BACKDROP,     // the page's background (first one on a page): flags = kind (TB_*), fg and bg = its two colours, w = period; TB_PICTURE: x, y = offset (low, high half) of 256 RGB565 colours, high byte first, and 320 x 172 bytes
     TW_TIMER,        // the screen's own timer: mm:ss (h:mm:ss from an hour); flags & 2: the mode's name instead
     TW_LOCK,         // dec: 0 NUM, 1 CAPS, 2 SCROLL, 3 WIN lock; shown while on, in a box of colour alt (text: label)
     TW_PET,          // a cat, 16 x 14 units of `scale` pixels: fg body, bg eyes, alt nose and paws; types with the WPM in `slot`
     TW_SPECTRUM,     // audio spectrum bars (command 0x75): `dec` bars in a w x h box, `scale` = gap, fg/alt/alt2 by height (warn, crit in %), bg behind
     TW_ICON,         // weather icon, 96 x 96: the value in `slot` is its number in wxicons.h from 1 (else only bg)
+    TW_MOTION,       // moving dots over the background of a theme page: flags = kind (TM_*), box x y w h, `dec` dots of `scale` pixels,
+                     // colour fg (every fourth alt, if not 0), aperiod = speed. They pass behind everything else on the page
     TW_TYPES
 };
+enum { TM_FALL, TM_RISE, TM_TWINKLE, TM_DRIFT, TM_RAIN, TM_KINDS };
+#define TH_DOTS_MAX 32u
+#define TH_MOTION_MS 50u // a step
 
 typedef struct {
     uint8_t  type, font, scale, align; // font 0 = built-in 5 x 7, 1-4 = the theme's fonts; align 0 left, 1 centre, 2 right of x
@@ -232,9 +238,13 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
         markers += w[0] == TW_PAGE;
         if (markers >= THEME_PAGES_MAX || (w[0] >= TW_VALUE && wsize < 32u) ||
             ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING || w[0] == TW_PET || w[0] == TW_ICON) && w[24] >= TH_VALUES) ||
+            (w[0] == TW_MOTION && (w[25] == 0 || w[25] > TH_DOTS_MAX || th_u16(w + 20) >= TM_KINDS || !th_u16(w + 8) || !th_u16(w + 10) ||
+                                   (uint32_t)th_u16(w + 4) + th_u16(w + 8) > TH_W || (uint32_t)th_u16(w + 6) + th_u16(w + 10) > TH_H)) ||
             (w[0] == TW_SPECTRUM && (w[25] == 0 || w[25] > TH_BANDS_MAX)) ||
             w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
-            (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) || (wsize == 32u && w[30] >= TA_KINDS) ||
+            (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) ||
+            (w[0] == TW_BACKDROP && th_u16(w + 20) == TB_PICTURE &&
+             (size < THEME_HEADER + TH_PICTURE || th_u32(w + 4) < THEME_HEADER || th_u32(w + 4) > size - TH_PICTURE)) || (wsize == 32u && w[30] >= TA_KINDS) ||
             w[2] == 0 || w[2] > 8 || w[3] > 2 || th_u16(w + 22) >= size) {
             return 0;
         }
@@ -352,7 +362,13 @@ TH_CODE static uint16_t th_blend(uint16_t bg, uint16_t fg, uint32_t level, uint3
 // The backdrop of the page being drawn (set by th_set_page).
 static struct {
     uint8_t  kind;
-    uint16_t c1, c2, p;
+    uint16_t p;
+    union {
+        struct {
+            uint16_t c1, c2;
+        };
+        const uint8_t *pic; // TB_PICTURE: 256 colours, then a byte a pixel
+    };
 } th_back;
 
 // A gradient colour at position pos of 0..max, dithered with a 4 x 4 ordered pattern: the screen has 32 red and blue
@@ -384,6 +400,10 @@ TH_CODE static uint16_t th_back_at(uint32_t x, uint32_t y) {
             return (x % p < 2u && y % p < 2u) ? th_back.c2 : th_back.c1;
         case TB_DIAGONAL:
             return ((x + y) / p) & 1u ? th_back.c2 : th_back.c1;
+        case TB_PICTURE: {
+            const uint8_t *c = th_back.pic + 2u * th_back.pic[512u + y * TH_W + x];
+            return (uint16_t)(c[0] << 8 | c[1]);
+        }
         default:
             return th_back.c1;
     }
@@ -431,6 +451,9 @@ TH_CODE static void th_set_page(uint8_t page) {
             th_back.c1   = th_u16(w + 12);
             th_back.c2   = th_u16(w + 14);
             th_back.p    = th_u16(w + 8) < 2u ? 2u : th_u16(w + 8);
+            if (th_back.kind == TB_PICTURE) {
+                th_back.pic = th_img + th_u32(w + 4); // in range: th_valid
+            }
             return;
         }
     }
@@ -1026,6 +1049,29 @@ TH_CODE static void th_battery_icon(const uint8_t *w, const struct th_state *s, 
     uint16_t col   = s->charge == 2 ? th_u16(w + 16) : (s->battery && level <= 15u) ? th_u16(w + 18) : th_u16(w + 12);
     uint16_t bg    = th_u16(w + 14);
     uint32_t k = w[2], x = th_u16(w + 4), y = th_u16(w + 6), fill = 31u * level / 100u;
+    if (th_u16(w + 20) & 1u) {
+        fill  = (23u * level + 99u) / 100u;
+        *hash = th_hash("", col, 64u + fill);
+        if (hash_only || x + 29u > TH_W || y + 14u > TH_H) {
+            return;
+        }
+        TH_WINDOW(x, y, 29, 14);
+        for (uint32_t r = 0; r < 14u; r++) {
+            for (uint32_t c = 0; c < 29u; c++) {
+                uint32_t ends = r == 0 || r == 13u, sides = c == 0 || c == 26u, l = 0;
+                if (c > 26u) {
+                    l = r >= 4u && r < 10u ? 6u : 0u;
+                } else if (ends || sides) {
+                    l = ends && sides ? 2u : 8u;
+                } else if (r >= 2u && r < 12u && c >= 2u && c < 2u + fill) {
+                    l = 8;
+                }
+                TH_PUT(l ? th_blend(th_back_at(x + c, y + r), col, l, 8u) : th_back_at(x + c, y + r));
+            }
+        }
+        TH_END();
+        return;
+    }
     *hash = th_hash("", col | (uint32_t)bg << 16, fill);
     if (hash_only || x + 44u * k > TH_W || y + 24u * k > TH_H) {
         return;
@@ -1074,6 +1120,157 @@ TH_CODE static uint16_t th_page_bg(uint8_t page) {
     return page == 0 || page >= th_pages ? th_bg : th_u16(th_widget_at((uint8_t)(th_page_at[page] - 1u)) + 12);
 }
 
+// ---------------------------------------------------------------- moving dots (TW_MOTION)
+
+// Where dot i is at a step is a pure function of the two, so nothing about it is kept; Python: screentheme._dot.
+struct th_dot {
+    int32_t  x, y;      // top left, from the box's corner
+    uint32_t w, h, lvl; // lvl 0..8: how solid
+};
+TH_CODE static void th_dot_at(const uint8_t *w, uint32_t i, uint32_t t, struct th_dot *d) {
+    uint32_t bw = th_u16(w + 8), bh = th_u16(w + 10), sz = w[2], kind = th_u16(w + 20);
+    uint32_t r = (i + 1u) * 2654435761u, q;
+    r ^= r >> 15;
+    q = r * 2246822507u;
+    q ^= q >> 13;
+    uint32_t a = r & 0xFFFFu, b = r >> 16, go = t * ((8u + (q & 7u)) * (w[31] ? w[31] : 1u)), ph = (t + (q >> 8)) & 63u;
+    uint32_t tri = ph < 32u ? ph : 64u - ph; // 0..32
+    d->w = d->h = sz;
+    d->lvl      = 4u + (q >> 4) % 5u;
+    if (kind == TM_TWINKLE) {
+        d->x   = (int32_t)(a % bw);
+        d->y   = (int32_t)(b % bh);
+        d->lvl = tri >> 2;
+    } else if (kind == TM_DRIFT) {
+        d->x   = (int32_t)((a + (go >> 10)) % bw);
+        d->y   = (int32_t)((b + tri / 3u) % bh);
+        d->lvl = tri >> 2;
+    } else {
+        if (kind == TM_RAIN) {
+            go *= 6u;
+            d->w = 1;
+            d->h = 5u * sz;
+        }
+        uint32_t span = bh + d->h, p = (b + (go >> 8)) % span;
+        d->x = (int32_t)((a + (kind == TM_RAIN ? 0u : tri >> 2)) % bw);
+        d->y = kind == TM_RISE ? (int32_t)bh - (int32_t)p : (int32_t)p - (int32_t)d->h;
+    }
+}
+
+// 1 if any pixel of the box belongs to a widget that draws itself.
+TH_CODE static int th_taken(uint8_t page, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
+        const uint8_t *v = th_widget_at(i);
+        uint32_t       vx = th_u16(v + 4), vy = th_u16(v + 6), vw = th_u16(v + 8), vh = th_u16(v + 10);
+        switch (v[0]) {
+            case TW_BACKDROP:
+            case TW_MOTION:
+                continue;
+            case TW_RECT:
+            case TW_BAR:
+            case TW_SPECTRUM:
+                break;
+            case TW_BATTERY_ICON:
+                vw = th_u16(v + 20) & 1u ? 29u : 44u * v[2];
+                vh = th_u16(v + 20) & 1u ? 14u : 24u * v[2];
+                break;
+            case TW_ICON:
+                vw = vh = TH_ICON_SIZE;
+                break;
+            case TW_PET:
+                vw = 16u * v[2];
+                vh = 14u * v[2];
+                break;
+            default:
+                vx = th_drawn[i].x;
+                vw = th_drawn[i].w;
+                vh = th_drawn[i].h;
+        }
+        if (x < vx + vw && vx < x + w && y < vy + vh && vy < y + h) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The pixels of the box (from the corner of the widget's box) where dot d is, over the background; d->lvl 0 = only the background.
+TH_CODE static void th_dot_paint(const uint8_t *w, uint8_t page, const struct th_dot *d, uint16_t col, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    uint32_t bx = th_u16(w + 4), by = th_u16(w + 6);
+    int32_t  bw = th_u16(w + 8), bh = th_u16(w + 10);
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > bw ? bw : x1;
+    y1 = y1 > bh ? bh : y1;
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+    uint32_t taken = (uint32_t)th_taken(page, bx + (uint32_t)x0, by + (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
+    if (!taken) {
+        TH_WINDOW(bx + (uint32_t)x0, by + (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
+    }
+    for (int32_t y = y0; y < y1; y++) {
+        for (int32_t x = x0; x < x1; x++) {
+            uint32_t sx = bx + (uint32_t)x, sy = by + (uint32_t)y, l = 0;
+            uint32_t dx = (uint32_t)(x - d->x), dy = (uint32_t)(y - d->y);
+            if (dx < d->w && dy < d->h) {
+                l = d->lvl;
+                if (d->w > 2u && (dx == 0 || dx == d->w - 1u) && (dy == 0 || dy == d->h - 1u)) {
+                    l >>= 2; // soft corners
+                }
+            }
+            uint16_t c = th_back_at(sx, sy);
+            c          = l ? th_blend(c, col, l, 8u) : c;
+            if (!taken) {
+                TH_PUT(c);
+            } else if (!th_taken(page, sx, sy, 1, 1)) {
+                TH_FILL(sx, sy, 1, 1, c);
+            }
+        }
+    }
+    if (!taken) {
+        TH_END();
+    }
+}
+
+static uint32_t th_motion_at; // the step that is on the screen
+
+// Moves the dots of a theme page on to time ms (fresh = 1: none is on the screen yet).
+TH_CODE static void th_motion(uint8_t page, uint32_t ms, int fresh) {
+    uint32_t t = ms / TH_MOTION_MS, was = th_motion_at;
+    if (page >= th_pages || (!fresh && t == was)) {
+        return;
+    }
+    th_motion_at = t;
+    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
+        const uint8_t *w = th_widget_at(i);
+        if (w[0] != TW_MOTION) {
+            continue;
+        }
+        th_set_page(page);
+        for (uint32_t k = 0; k < w[25]; k++) {
+            struct th_dot n, o;
+            uint16_t      col = th_u16(w + ((k & 3u) == 3u && th_u16(w + 16) ? 16 : 12));
+            th_dot_at(w, k, t, &n);
+            if (!fresh) {
+                th_dot_at(w, k, was, &o);
+                if (o.x == n.x && o.y == n.y && o.lvl == n.lvl) {
+                    continue;
+                }
+                int32_t dx = o.x > n.x ? o.x - n.x : n.x - o.x, dy = o.y > n.y ? o.y - n.y : n.y - o.y;
+                if (dx <= 4 && dy <= 12) { // near: old and new place in one go, without a flash of background
+                    th_dot_paint(w, page, &n, col, o.x < n.x ? o.x : n.x, o.y < n.y ? o.y : n.y, (o.x > n.x ? o.x : n.x) + (int32_t)n.w,
+                                 (o.y > n.y ? o.y : n.y) + (int32_t)n.h);
+                    continue;
+                }
+                o.lvl = 0;
+                th_dot_paint(w, page, &o, col, o.x, o.y, o.x + (int32_t)o.w, o.y + (int32_t)o.h);
+            }
+            th_dot_paint(w, page, &n, col, n.x, n.y, n.x + (int32_t)n.w, n.y + (int32_t)n.h);
+        }
+        TH_POLL();
+    }
+}
+
 // Draws the widgets whose content changed (all of them after th_use or with all = 1). The caller fills the
 // screen with the theme's background first when all = 1.
 TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
@@ -1099,7 +1296,7 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             th_drawn[i].hash = 0;
             th_drawn[i].w    = 0;
         }
-        if (w[0] == TW_BACKDROP) {
+        if (w[0] == TW_BACKDROP || w[0] == TW_MOTION) {
             continue;
         }
         if (w[0] == TW_RECT) {
@@ -1210,5 +1407,8 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
         th_drawn[i].w    = (uint16_t)tw;
         th_drawn[i].h    = (uint16_t)(y + th > TH_H ? (y < TH_H ? TH_H - y : 0u) : th);
         th_drawn[i].hash = hash;
+    }
+    if (all) {
+        th_motion(page, s->ms, 1);
     }
 }

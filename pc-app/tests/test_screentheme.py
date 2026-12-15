@@ -673,3 +673,47 @@ def test_a_spot_without_room_is_reported():
     o = T.options("Classic", **ALL_SPOTS)                       # large letters, with the Caps Lock badge in the bottom row
     assert T.spots_without_room(o) == ["spot_low"]
     assert T.spots_without_room({**o, "show_caps": False}) == [] and T.spots_without_room(T.options("Classic")) == []
+
+
+def _picture_theme(widgets, fonts=()):
+    from PIL import Image
+    im = Image.new("RGB", (320, 172))
+    im.putdata([(x * 255 // 319, y * 255 // 171, (x ^ y) & 255) for y in range(172) for x in range(320)])
+    pic = T.picture(im)
+    return T.Theme(T.BLACK, 0, [T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=pic)] + list(widgets), list(fonts))
+
+
+def test_picture_background_matches_the_firmware(c_renderer, tmp_path):
+    th = _picture_theme([T.Widget(T.T_TIME, 160, 40, 1, 2, T.CENTRE, fg=T.WHITE, flags=T.F_TRANS | 1),
+                         T.Widget(T.T_CAPS, 20, 140, 0, 3, fg=T.BLACK, alt=T.YELLOW, flags=T.F_BACKERASE)], [own_font()])
+    img = th.build()
+    for st in STATES:
+        want = list(T.render(img, st))
+        assert want == c_picture(c_renderer, tmp_path, img, st) == c_picture(c_renderer, tmp_path, img, st, before=True)
+    assert len(set(want)) > 100
+    two = _picture_theme([T.Widget(T.T_PAGE, fg=0)])
+    two.widgets.append(T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=two.widgets[0].pic))
+    assert len(two.build()) < T.PICTURE_BYTES + 400               # stored once for both pages
+    bad = bytearray(img)
+    off = 64 + 4
+    bad[off:off + 4] = (len(img) - T.PICTURE_BYTES + 1).to_bytes(4, "little")
+    with pytest.raises(T.ThemeError):
+        T.parse(bytes(bad))
+    default = T.theme_from_options(T.options()).build()            # the firmware shows its own page instead
+    assert c_picture(c_renderer, tmp_path, bytes(bad), STATES[0]) == list(T.render(default, STATES[0]))
+
+
+@pytest.mark.parametrize("kind", range(5))
+def test_moving_dots_match_the_firmware_and_leave_no_trace(c_renderer, tmp_path, kind):
+    """Drawn fresh at a time, and moved there step by step: the same picture, with the text untouched."""
+    text = [T.Widget(T.T_TIME, 160, 60, 1, 3, T.CENTRE, fg=T.WHITE, flags=T.F_TRANS), T.Widget(T.T_BATTERY_ICON, 260, 8, fg=T.WHITE, bg=T.BLACK)]
+    for size in (1, 2, 3):
+        dots = T.Widget(T.T_MOTION, 10, 5, 0, size, w=300, h=160, fg=T.WHITE, alt=T.YELLOW, flags=kind, dec=7, aperiod=25)
+        img, plain = _picture_theme([dots] + text, [own_font()]).build(), _picture_theme(text, [own_font()]).build()
+        a, b = T.State(ms=1000), T.State(ms=9000)
+        first, last = T.render(img, a), T.render(img, b)
+        assert list(first) == c_picture(c_renderer, tmp_path, img, a) and first != last
+        assert list(last) == c_picture(c_renderer, tmp_path, img, a, extra_env={"TH_MOTION_TO": "9000"})
+        still = T.render(plain, b)
+        assert 0 < sum(x != y for x, y in zip(last, still)) <= 7 * 5 * size * max(size, 1)
+        assert all(last[y * 320 + x] == still[y * 320 + x] for y in range(8, 32) for x in range(260, 304))      # the battery

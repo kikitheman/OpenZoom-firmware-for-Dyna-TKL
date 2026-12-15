@@ -170,6 +170,9 @@ int main(int argc, char **argv) {
         if (getenv("TH_BANDS")) load_bands(getenv("TH_BANDS"), s.ms);
         th_draw(&s, page, 1);
     }
+    if (getenv("TH_MOTION_TO")) { // the moving dots, step by step from TH_MS to this time
+        for (uint32_t ms = s.ms; ms <= (uint32_t)atoi(getenv("TH_MOTION_TO")); ms += TH_MOTION_MS) th_motion(page, ms, 0);
+    }
     // a second state, drawn over the first, must look the same as drawing it fresh (only changes are drawn)
     FILE *o = fopen(argv[1], "wb");
     fwrite(fb, 2, 320 * 172, o);

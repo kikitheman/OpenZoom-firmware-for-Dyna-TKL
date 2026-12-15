@@ -161,6 +161,14 @@ def test_screen_receive_ring_in_c(tmp_path):
     assert r.returncode == 0, r.stdout
 
 
+def test_result_for_the_ram_not_in_use():
+    for word, want in ((4096, 0), (0, 0x11001000), (2047, 0x11002FFC), (2048, 0x1100C000), (4095, 0x1100DFFC)):
+        link = FakeLink(lambda c, p, word=word: reply(0, word))
+        assert oza.rest_ram(link, oza.REST_TEST) == want and link.asked == [(0x78, b"\x00\xf7")]
+    assert oza.rest_ram(FakeLink(lambda c, p: None)) is None
+    assert oza.rest_ram(FakeLink(lambda c, p: reply(1, 7))) is None      # an older screen firmware: not a command it knows
+
+
 def test_self_test_report():
     asked = []
 
