@@ -105,7 +105,7 @@ the old RAM area are free. The measurement takes the 48 MHz as given: it checks 
 **If both pass**, the next build moves the stack to 0x1100C000, gives the linker the 36 KB, moves the theme code back to
 RAM and enlarges the receive ring. A pass is one short test: 96 MHz becomes the default only after longer use.
 
-## 4. 96 MHz by itself (image `fast96`, built 2026-12-15, not yet run)
+## 4. 96 MHz by itself (image `fast96`, 2026-12-15; on the owner's module it passed its own test and reached 96 MHz unasked, full page draw 159 ms)
 
 At the owner's request. 1.5 s after the start, with the page already up, the firmware runs the same self-test and stays at
 96 MHz if it passes; if not, it stays at 48 MHz until the next start. Back to 48 MHz while flash is erased or written
@@ -114,4 +114,9 @@ At the owner's request. 1.5 s after the start, with the page already up, the fir
 
 Risk: if a module stopped at 96 MHz it would do so at every start, so replugging would no longer help; the way back is a
 screen write through the ROM boot loader, which does not depend on this firmware. The owner's module passed the test
-with both images it was run on (`selftest1`, `weather1`); there is no long-term test yet. Battery use at 96 MHz is not measured.
+with the three images it was run on (`selftest1`, `weather1`, `fast96`); there is no long-term test yet. Battery use at 96 MHz is not measured.
+
+## 5. First use of the RAM: the album cover (image `cover1`, built 2026-12-15, not yet run)
+
+0x11005C00 to 0x11005DFF holds the clock code (it was at 0x11006000), 0x11005E00 to 0x1100BF0F the cover (24,848 bytes).
+It is only written after the RAM test passed; running the test again drops the cover and the PC sends it once more.

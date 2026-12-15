@@ -44,10 +44,11 @@ def test_media_parse_and_source():
     assert X.parse_media("{}") is None and X.parse_media("garbage") is None
     m = X.MediaSource(spawn=lambda: None)
     m.info = X.parse_media('{"artist":"A","title":"B","pos":25,"len":100,"playing":false}')
+    m.track.feed(m.info)
     assert m.values()[S["media_progress"]] == 25
-    assert m.strings()[T.STR_MEDIA] == "(paused) A - B"
+    assert m.strings() == {T.STR_MEDIA: "(paused) A - B", T.STR_ARTIST: "A", T.STR_TITLE: "B"}
     m.info = None
-    assert m.values() == {} and m.strings() == {T.STR_MEDIA: ""}
+    assert m.values() == {} and m.strings() == {T.STR_MEDIA: "", T.STR_ARTIST: "", T.STR_TITLE: "Nothing playing"}
 
 
 def test_command_frames():
@@ -143,3 +144,144 @@ def test_media_helper_restarts_after_it_ended_but_not_after_close():
     assert len(made) == 2
     m.close(); m.start()
     assert len(made) == 2
+
+
+def _media(pos, upd, playing=True, title="B", length=200):
+    import json
+    return X.parse_media(json.dumps({"artist": "A", "title": title, "pos": pos, "len": length, "playing": playing, "upd": upd}))
+
+
+def test_track_clock_runs_between_the_players_reports():
+    t = [100.0]
+    c = X.TrackClock(clock=lambda: t[0], wall=lambda: 1000.0 + t[0])
+    c.feed(_media(10, 1095.0))                            # reported 5 s ago at 0:10
+    assert c.now() == 15
+    t[0] += 3
+    c.feed(_media(10, 1095.0))                            # the same old report: runs on
+    assert c.now() == 18
+    c.feed(_media(10, 1095.0, playing=False))             # paused without a new report
+    t[0] += 60
+    c.feed(_media(10, 1095.0, playing=True))              # resumed: the pause does not count
+    assert c.now() == 18
+    t[0] += 1
+    c.feed(_media(90, 1000.0 + t[0]))                     # seek
+    assert c.now() == 90
+    c.feed(_media(90, 1000.0 + t[0], title="C"))          # next track, position not reported yet
+    t[0] += 2
+    assert c.now() == 2
+
+
+def test_track_clock_with_a_player_that_gives_no_report_time():
+    t = [0.0]
+    c = X.TrackClock(clock=lambda: t[0], wall=lambda: 5000.0)
+    c.feed(_media(0, -11644473600))                       # year 1601
+    t[0] += 7
+    c.feed(_media(0, -11644473600))
+    assert c.now() == 7
+
+
+def test_media_values_have_the_time_left():
+    m = X.MediaSource(spawn=lambda: None)
+    m.info = _media(50, 0, playing=False)
+    m.track.feed(m.info)
+    S = T.SLOTS
+    assert m.values() == {S["media_pos"]: 50, S["media_len"]: 200, S["media_progress"]: 25, S["media_left"]: -150}
+
+
+class CoverScreen:
+    """The screen's side of commands 0x78 F8-FA and 0x79 (screen.c), with frames that can get lost."""
+    def __init__(self, can=True, lose=0):
+        self.ram, self.id, self.can, self.lose, self.writes = bytearray(b"\xAA" * (512 + 156 * 156)), 0, can, lose, 0
+
+    def send(self, f):
+        assert f[1] == 0x79
+        self.writes += 1
+        if self.lose:
+            self.lose -= 1
+            return
+        p = f[4:-1]
+        o = 2 * (p[1] << 8 | p[2])
+        self.id = 0
+        self.ram[o:o + len(p) - 3] = p[3:]
+
+    def request(self, cmd, p, timeout=1):
+        from openzoom_app import oza
+        import struct
+        status = 0 if self.can else 1
+        if self.can and p[1] == 0xF8:
+            self.id = 0
+        if self.can and p[1] == 0xF9:
+            want = struct.unpack(">I", p[2:])[0]
+            if oza.cover_sum(bytes(self.ram)) == want:
+                self.id = want
+            else:
+                status = 4
+        return bytes((0xFE, status)) + struct.pack("<I", self.id if status == 0 else 0)
+
+
+def test_cover_is_sent_once_and_again_after_a_loss_or_restart():
+    import base64
+    import io
+    from PIL import Image
+    from openzoom_app import oza
+    buf = io.BytesIO()
+    Image.linear_gradient("L").save(buf, "PNG")
+    m = X.MediaSource(spawn=lambda: None)
+    assert m.cover() == (0, b"")
+    m.art = base64.b64encode(buf.getvalue()).decode()
+    cover = m.cover()
+    assert len(cover[1]) == 512 + T.COVER ** 2 and m.cover() is cover
+    s = CoverScreen(lose=1)
+    assert oza.put_cover(s, cover) and bytes(s.ram) == cover[1]
+    assert s.writes == 2 * 56                                # one frame was lost: all sent again
+    assert oza.put_cover(s, cover) and s.writes == 2 * 56    # already there
+    s.id = 0                                                 # the screen restarted
+    assert oza.put_cover(s, cover) and s.writes == 3 * 56
+    assert oza.put_cover(s, (0, b"")) and s.id == 0
+    assert oza.put_cover(CoverScreen(can=False), cover) is False
+
+
+def test_feeder_uses_the_kept_cover_or_the_small_picture():
+    from openzoom_app import screenfeed
+    for can in (True, False):
+        puts, sent = [], []
+        send = lambda fr: sent.append(list(fr))
+        send.cover = lambda c, can=can: puts.append(c[0]) or can
+
+        class Col:
+            id = 5
+            def values(self): return {}
+            def extra_frames(self): return [b"art"]
+            def cover(self): return (self.id, b"x")
+        col = Col()
+        n = [0]
+
+        def sleep(_s):
+            n[0] += 1
+            col.id = 5 if n[0] < 3 else 6
+            f._art_at = -1e9                                 # as if 6 s had passed
+            if n[0] == 5:
+                f.stop()
+        f = screenfeed.Feeder(col, send, sleep=sleep)
+        f.run()
+        assert puts == [5, 6]
+        assert sum(b"art" in fr for fr in sent) == (1 if can else 5)
+
+
+def test_cover_data_keeps_the_colours_close():
+    """Decoded the way screen.c cover_paint does (word halves: first pixel in the high byte)."""
+    import io
+    from PIL import Image
+    im = Image.merge("RGB", [Image.linear_gradient("L"), Image.linear_gradient("L").rotate(90), Image.radial_gradient("L")])
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    d, full = X.cover_data(buf.getvalue()), X.art_pixels(buf.getvalue(), T.COVER)
+    words = [d[i] << 8 | d[i + 1] for i in range(0, len(d), 2)]
+    worst = 0
+    for i in range(T.COVER ** 2):
+        two = words[256 + i // 2]
+        c = words[two & 255 if i & 1 else two >> 8]
+        want = full[2 * i] << 8 | full[2 * i + 1]
+        worst += abs((c >> 11) - (want >> 11)) + abs((c >> 5 & 63) - (want >> 5 & 63)) / 2 + abs((c & 31) - (want & 31))
+    assert worst / T.COVER ** 2 < 6                         # of 93: a picture with far more than 256 colours
+    assert X.cover_data(b"no picture") == b""

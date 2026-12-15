@@ -16,7 +16,7 @@ HEADER = 64
 MAX_WIDGETS = 48
 MAX_PAGES = 8
 VALUES = 40                       # value slots the PC can feed (command 0x70)
-STRINGS = 4                       # string slots (command 0x71)
+STRINGS = 6                       # string slots (command 0x71)
 MAX_FONTS = 4
 AREA = 0x40000                    # bytes the screen keeps for the theme (0xFB0000..0xFF0000)
 MAX_IMAGE = AREA - 8
@@ -68,10 +68,11 @@ SLOTS = {"cpu_temp": 0, "gpu_temp": 1, "cpu_load": 2, "gpu_load": 3, "ram_pct": 
          "net_down": 14, "net_up": 15, "ping": 16, "disk_pct": 17, "disk_read": 18, "disk_write": 19,
          "ram_used": 20, "ram_total": 21, "vram_used": 22, "vram_total": 23,
          "wx_temp": 24, "wx_hi": 25, "wx_lo": 26, "wx_hum": 27, "wx_wind": 28, "wx_code": 29, "wx_feels": 36,
-         "notif_count": 30, "media_progress": 32, "media_pos": 33, "media_len": 34, "wpm": 35, "keys": 37}
+         "notif_count": 30, "media_left": 31, "media_progress": 32, "media_pos": 33, "media_len": 34, "wpm": 35, "keys": 37}
 # String slots: 0 now playing ("Artist - Title"), 1 weather (the city), 2 latest notification, 3 notification summary
 STR_MEDIA, STR_WEATHER, STR_NOTIF, STR_NOTIF_SUM = 0, 1, 2, 3
-# Slot lifetimes on the screen: 0-23 and 32-34 go back to "--" 10 s after the PC stops sending; the rest stay.
+STR_ARTIST, STR_TITLE = 4, 5             # the player's two texts on their own (screen firmware `cover1` and later)
+# Slot lifetimes on the screen: 0-23 and 31-34 go back to "--" 10 s after the PC stops sending; the rest stay.
 # C and % as they are; MHz and RPM as they are; speeds in 0.1 MB/s; sizes in 0.1 GB; ping in ms.
 
 BLACK, WHITE, GREY, GREEN, YELLOW, CYAN, RED = 0x0000, 0xFFFF, 0x8410, 0x07E0, 0xFFE0, 0x07FF, 0xF800
@@ -502,8 +503,8 @@ def _content_raw(w, s, label):
     if w.type == T_VALUE and w.flags & 1:                # seconds as m:ss
         if w.slot not in s.values:
             return "--", fg, bg
-        v = abs(int(s.values[w.slot]))
-        return "%d:%02d" % (v // 60, v % 60), fg, bg
+        v = int(s.values[w.slot])
+        return "%s%d:%02d" % ("-" if v < 0 else "", abs(v) // 60, abs(v) % 60), fg, bg
     if w.type == T_VALUE:
         text, v = _value_text(w, s, label)
         if v is not None:
@@ -772,6 +773,7 @@ BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "T
 BUILTIN_ALL = 0x3F                      # the built-in pages enabled by default (the firmware's default mask, command 0x74)
 BUILTIN_SPECTRUM = 0x40                 # bit 6: the audio spectrum page, off until the PC asks for it (spectrum.py)
 BUILTIN_EVERY = 0x7F
+COVER, COVER_X, COVER_Y = 156, 158, 8    # album cover on the now-playing page, kept by the screen (screen.c, command 0x79)
 _DIM, _TRACK = 0x8410, rgb565(32, 36, 40)
 
 
@@ -809,11 +811,11 @@ def _builtin_widgets(k: int) -> list:
         string(6, 100, 2, STR_NOTIF, 25, CYAN)
         string(6, 132, 2, STR_NOTIF_SUM, 25, _DIM)
     elif k == 3:                                                            # now playing
-        text(6, 6, 2, "NOW PLAYING")
-        string(6, 44, 3, STR_MEDIA, 13, WHITE)         # the album art takes x 248 to 312, y 40 to 104
-        bar(6, 108, 308, 12, "media_progress")
-        val(6, 128, 3, "media_pos", flags=1, fg=_DIM)
-        val(314, 128, 3, "media_len", flags=1, fg=_DIM, align=RIGHT)
+        string(6, 10, 2, STR_ARTIST, 12, CYAN)          # the cover takes COVER x COVER at COVER_X, COVER_Y
+        string(6, 36, 3, STR_TITLE, 8, WHITE)
+        val(6, 84, 3, "media_pos", flags=1, fg=WHITE)
+        val(6, 112, 3, "media_left", flags=1, fg=_DIM)  # the time left, negative: -2:31
+        bar(6, 146, 144, 18, "media_progress")
     elif k == 6:                                                            # audio spectrum (command 0x75)
         text(6, 6, 2, "SPECTRUM")
         ws.append(Widget(T_SPECTRUM, 6, 28, 0, 2, LEFT, w=308, h=136, fg=GREEN, bg=BLACK, alt=YELLOW, alt2=RED, dec=SPECTRUM_BARS,

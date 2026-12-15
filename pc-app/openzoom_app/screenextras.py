@@ -204,14 +204,15 @@ while($true){
     if($s){
       $p=W ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
       $t=$s.GetTimelineProperties();$i=$s.GetPlaybackInfo()
-      $o=@{artist=$p.Artist;title=$p.Title;pos=[int]$t.Position.TotalSeconds;len=[int]$t.EndTime.TotalSeconds;playing=([int]$i.PlaybackStatus -eq 4)}
+      $u=0;try{$u=$t.LastUpdatedTime.ToUnixTimeMilliseconds()/1000.0}catch{}
+      $o=@{upd=$u;rate=$i.PlaybackRate;artist=$p.Artist;title=$p.Title;pos=[int]$t.Position.TotalSeconds;len=[int]$t.EndTime.TotalSeconds;playing=([int]$i.PlaybackStatus -eq 4)}
       $key=$p.Artist+'|'+$p.Title
-      if($key -ne $lastKey){$lastKey=$key;$lastArt='';$tries=5;$o['art']=''}
+      if($key -ne $lastKey){$lastKey=$key;$lastArt='';$tries=8;$o['art']=''}
       if($tries -gt 0){$tries--;$a=Art $p;if($a -and $a -ne $lastArt){$lastArt=$a;$o['art']=$a}}
     }
   }catch{}
   [Console]::Out.WriteLine(($o|ConvertTo-Json -Compress));[Console]::Out.Flush()
-  Start-Sleep -Seconds 2
+  Start-Sleep -Seconds 1
 }
 """
 
@@ -248,9 +249,35 @@ def parse_media(line: str):
     try:
         return {"artist": str(d.get("artist") or ""), "title": str(d.get("title") or ""), "pos": max(0, int(d.get("pos") or 0)),
                 "len": max(0, int(d.get("len") or 0)), "playing": bool(d.get("playing")),
+                "upd": float(d.get("upd") or 0), "rate": float(d.get("rate") or 1),
                 "art": d.get("art") if isinstance(d.get("art"), str) else None}      # base64 picture, only sent when the track changes
     except (ValueError, TypeError):
         return None
+
+
+class TrackClock:
+    """The position of the track now. Windows only has the position of the player's last report (start, pause, seek) and
+    the time of that report, so the clock runs on by itself while the track plays."""
+
+    def __init__(self, clock=time.monotonic, wall=time.time):
+        self.clock, self.wall = clock, wall
+        self.key = self.track = None
+        self.pos, self.at, self.playing, self.rate = 0.0, 0.0, False, 1.0
+
+    def now(self) -> float:
+        return self.pos + ((self.clock() - self.at) * self.rate if self.playing else 0.0)
+
+    def feed(self, m):
+        track, key = (m["artist"], m["title"]), (m["pos"], m["upd"])
+        pos = self.now()                                     # nothing new from the player: run on
+        if track != self.track and self.track is not None and key == self.key:
+            pos = 0.0                                        # the next track, its position is not reported yet
+        elif key != self.key or track != self.track:
+            pos, age = float(m["pos"]), self.wall() - m["upd"]
+            if m["playing"] and m["upd"] > 0 and 0 < age and (not m["len"] or pos + age * m["rate"] <= m["len"] + 2):
+                pos += age * m["rate"]
+        self.track, self.key = track, key
+        self.pos, self.at, self.playing, self.rate = pos, self.clock(), m["playing"], m["rate"]
 
 
 class MediaSource:
@@ -261,6 +288,8 @@ class MediaSource:
         self.spawn, self.info = spawn, None
         self.art = ""                         # base64 of the current track's picture
         self._art_frames, self._art_src = [], None
+        self._cover, self._cover_src = (0, b""), ""
+        self.track = TrackClock()
         self._proc = None
         self._closed = False
         self._tried = -1e9
@@ -302,6 +331,8 @@ class MediaSource:
                     if m and m["art"] is not None:
                         self.art = m["art"]               # a new track: its picture, or "" for none
                     self.info = m
+                    if m:
+                        self.track.feed(m)
                     if m is None:
                         self.art = ""
         except Exception:
@@ -327,13 +358,27 @@ class MediaSource:
 
     def values(self):
         with self._lock:
-            m = self.info
+            m, pos = self.info, int(self.track.now())
         if not m:
             return {}
-        v = {S["media_pos"]: min(m["pos"], 32000), S["media_len"]: min(m["len"], 32000)}
         if m["len"]:
-            v[S["media_progress"]] = min(100, round(100 * m["pos"] / m["len"]))
+            pos = min(pos, m["len"])
+        v = {S["media_pos"]: min(pos, 32000), S["media_len"]: min(m["len"], 32000)}
+        if m["len"]:
+            v[S["media_progress"]] = min(100, round(100 * pos / m["len"]))
+            v[S["media_left"]] = max(-32000, pos - m["len"])
         return v
+
+    def cover(self):
+        """(sum, pixels) for oza.put_cover: the current track's picture (made once), (0, b"") without one."""
+        import base64
+        from . import oza
+        with self._lock:
+            art = self.art
+        if art != self._cover_src:
+            px = cover_data(base64.b64decode(art)) if art else b""
+            self._cover, self._cover_src = (oza.cover_sum(px) if px else 0, px), art
+        return self._cover
 
     def frames(self):
         """The album art frames of the current track (built once per picture)."""
@@ -352,38 +397,69 @@ class MediaSource:
         with self._lock:
             m = self.info
         if not m:
-            return {T.STR_MEDIA: ""}
-        text = " - ".join(x for x in (screen_text(m["artist"]), screen_text(m["title"])) if x)
-        return {T.STR_MEDIA: ("" if m["playing"] else "(paused) ") + text}
+            return {T.STR_MEDIA: "", T.STR_ARTIST: "", T.STR_TITLE: "Nothing playing"}
+        artist, title = screen_text(m["artist"]), screen_text(m["title"])
+        text = " - ".join(x for x in (artist, title) if x)
+        return {T.STR_MEDIA: ("" if m["playing"] else "(paused) ") + text, T.STR_ARTIST: artist, T.STR_TITLE: title}
 
 
 # ------------------------------------------------------------------ album art
 
-ART_X, ART_Y, ART_SIZE, ART_ROWS = 248, 40, 64, 3      # where the now-playing page leaves room for it; rows per frame
+ART_X, ART_Y, ART_SIZE, ART_ROWS = 248, 40, 64, 3      # the page of screen firmware before `cover1`; rows per frame
+
+
+def _square(image_bytes: bytes, size: int):
+    import io
+    from PIL import Image
+    im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    w, h = im.size
+    side = min(w, h)
+    return im.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side)).resize((size, size), Image.LANCZOS)
+
+
+def cover_data(image_bytes: bytes, size: int = T.COVER) -> bytes:
+    """A picture file -> the cover as the screen keeps it: its own best 256 colours (RGB565, big endian), then one byte a
+    pixel. b"" if it cannot be read."""
+    try:
+        from PIL import Image
+        im = _square(image_bytes, size)
+        im = im.quantize(palette=im.quantize(256), dither=Image.Dither.FLOYDSTEINBERG)
+        pal = (im.getpalette() or [])[:768]
+    except Exception:
+        return b""
+    pal += [0] * (768 - len(pal))
+    out = bytearray()
+    for i in range(0, 768, 3):
+        v = T.rgb565(*pal[i:i + 3])
+        out += bytes((v >> 8, v & 255))
+    return bytes(out) + im.tobytes()
+
+
+def art_pixels(image_bytes: bytes, size: int) -> bytes:
+    """A picture file (PNG, JPEG...) -> size x size RGB565 pixels, big endian, cut square; b"" if it cannot be read."""
+    try:
+        im = _square(image_bytes, size)
+    except Exception:
+        return b""
+    raw = im.tobytes()
+    out = bytearray()
+    for i in range(0, len(raw), 3):
+        v = (raw[i] >> 3) << 11 | (raw[i + 1] >> 2) << 5 | raw[i + 2] >> 3
+        out += bytes((v >> 8, v & 255))
+    return bytes(out)
 
 
 def art_frames(image_bytes: bytes, x: int = ART_X, y: int = ART_Y, size: int = ART_SIZE):
-    """A picture file (PNG, JPEG...) -> the 0x76 frames that draw it size x size at x, y (RGB565, 3 rows a frame).
-    [] if it cannot be read."""
-    try:
-        import io
-        from PIL import Image
-        im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        w, h = im.size
-        side = min(w, h)
-        im = im.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side)).resize((size, size), Image.LANCZOS)
-    except Exception:
-        return []
-    raw = im.tobytes()
-    px = [tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)]
+    """For screen firmware that cannot keep a cover: the 0x76 frames that draw the picture size x size at x, y (3 rows a
+    frame). [] if it cannot be read."""
+    px = art_pixels(image_bytes, size)
     frames = []
+    if not px:
+        return frames
     for r in range(0, size, ART_ROWS):
         rows = min(ART_ROWS, size - r)
-        pay = bytearray((0, x >> 8, x & 255, (y + r) >> 8, (y + r) & 255, size, rows))
-        for (R, G, B) in px[r * size:(r + rows) * size]:
-            v = (R >> 3) << 11 | (G >> 2) << 5 | (B >> 3)
-            pay += bytes((v >> 8, v & 255))
-        frames.append(screen_frame(0x76, bytes(pay)))
+        pay = bytes((0, x >> 8, x & 255, (y + r) >> 8, (y + r) & 255, size, rows))
+        frames.append(screen_frame(0x76, pay + px[2 * r * size:2 * (r + rows) * size]))
     return frames
 
 

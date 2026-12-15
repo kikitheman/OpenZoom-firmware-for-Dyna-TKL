@@ -19,6 +19,7 @@ NO_VALUE = -0x8000
 GPU_EVERY_S = 3.0
 PING_EVERY_S = 5.0
 ART_EVERY_S = 6.0
+COVER_CHECK_S = 3.0                          # ask the screen this often whether it still has the cover (it may have restarted)
 GB = 1024.0 ** 3
 
 
@@ -251,6 +252,13 @@ class Collector:
                 pass
         return out
 
+    def cover(self):
+        """(sum, pixels) of the album cover to show, (0, b"") for none, or None when no source knows covers."""
+        for src in self.extras:
+            if hasattr(src, "cover"):
+                return src.cover()
+        return None
+
     def strings(self) -> dict:
         out = {}
         for src in self.extras:
@@ -272,6 +280,14 @@ def usb_sender():
     fast = oza.FastLink()                        # bursts (album art) go at 921600 baud (docs/screen-speed.md)
 
     def send(frames):
+        def job(link):
+            if len(frames) >= BURST_FRAMES:
+                fast.tick(link)
+            for f in frames:
+                link.send(f)
+        connected(job)
+
+    def connected(job):
         if not state["ok"] and time.monotonic() - state["checked"] < 30:
             raise oza.OzaError("The screen does not run the OpenZoom screen firmware (checked again every 30 s).")
         with weather._send_lock:
@@ -286,12 +302,10 @@ def usb_sender():
                     state["checked"] = time.monotonic()
                 if not state["ok"]:
                     raise oza.OzaError("The screen does not run the OpenZoom screen firmware.")
-                if len(frames) >= BURST_FRAMES:
-                    fast.tick(link)
-                for f in frames:
-                    link.send(f)
+                return job(link)
             finally:
                 t.close()
+    send.cover = lambda cover: connected(lambda link: oza.put_cover(link, cover, before=lambda: fast.tick(link)))
     return send
 
 
@@ -307,6 +321,7 @@ class Feeder:
         self._sleep = sleep or self._stop.wait
         self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
         self._strings, self._strings_at, self._periodic_at, self._art_at = {}, -1e9, -1e9, -1e9
+        self._cover_id, self._cover_at, self._cover_kept = 0, -1e9, False
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -318,6 +333,16 @@ class Feeder:
     def stop(self):
         self._stop.set()
         self.note = "Off."
+
+    def _cover(self):
+        """Keep the screen's album cover right. Screens that cannot keep one get the small picture again and again."""
+        put, get = getattr(self.send, "cover", None), getattr(self.collector, "cover", None)
+        cover = get() if put and get else None
+        now = time.monotonic()
+        if cover is None or (cover[0] == self._cover_id and now - self._cover_at < COVER_CHECK_S):
+            return
+        self._cover_id, self._cover_at = cover[0], now
+        self._cover_kept = put(cover)
 
     def run(self):
         while not self._stop.is_set():
@@ -333,7 +358,7 @@ class Feeder:
                     if self._strings.get(slot) != text or time.monotonic() - self._strings_at >= 5.0:
                         frames.append(string_frame(slot, text))
                 ex = getattr(self.collector, "extra_frames", None)
-                if ex and time.monotonic() - self._art_at >= ART_EVERY_S:   # the screen's page redraw wipes the art: send it again
+                if ex and not self._cover_kept and time.monotonic() - self._art_at >= ART_EVERY_S:   # the screen's page redraw wipes the art: send it again
                     self._art_at = time.monotonic()
                     frames += ex()
                 periodic = getattr(self.collector, "periodic", None)    # settings the screen forgets at power-off, resent
@@ -343,6 +368,7 @@ class Feeder:
                 self._strings_at = time.monotonic() if frames and strs else self._strings_at
                 self._strings = dict(strs)
                 self.send(frames)
+                self._cover()
                 self.sent += 1
                 self.note = "Sending every %g s (%d sent)." % (self.interval, self.sent)
             except Exception as e:                     # the keyboard is often just not connected

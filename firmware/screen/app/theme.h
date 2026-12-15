@@ -30,7 +30,7 @@
 #define THEME_WIDGETS_MAX 48u
 #define THEME_PAGES_MAX 8u
 #define TH_VALUES 40u  // value slots (command 0x70 from the PC; some are set by the screen itself)
-#define TH_STRINGS 4u  // string slots fed by the PC (command 0x71)
+#define TH_STRINGS 6u  // string slots fed by the PC (command 0x71)
 #define TH_BANDS_MAX 24u // spectrum bands (command 0x75)
 #define THEME_FONTS 4u
 #define TH_TEXT_MAX 31u
@@ -802,6 +802,9 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
             }
             int32_t v = s->val[slot], a = v < 0 ? -v : v;
             if (flags & 1u) { // a number of seconds as m:ss
+                if (v < 0) {
+                    *p++ = '-';
+                }
                 p    = th_num(p, (uint32_t)a / 60u, 1);
                 *p++ = ':';
                 th_num(p, (uint32_t)a % 60u, 2);

@@ -435,7 +435,7 @@ static struct {
 
 static uint8_t dirty_status, dirty_time, power_on = 1, power_change, page, page_change, oza_ok, theme_changed;
 static uint32_t val_at; // ms_now when the PC last sent a value or string
-#define FAST_SLOTS (0xFFFFFFull | 7ull << 32) // slots 0-23 and 32-34: system numbers and the player
+#define FAST_SLOTS (0xFFFFFFull | 15ull << 31) // slots 0-23 and 31-34: system numbers and the player
 
 #define TH_W W
 #define TH_H H
@@ -768,6 +768,61 @@ TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
     px_end();
 }
 
+// Album cover kept by the screen in the RAM above the stack, usable once the self-test found that RAM good: 256 RGB565
+// colours, then COVER x COVER bytes, each the number of a colour (two in a 16-bit word, the first in the high byte).
+// 0x79 `00 first(2) words...` fills it (16-bit words, high byte first); 0x78 00 F9 sum(4) accepts it if the sum
+// is right and shows it; 0x78 00 F8 removes it; 0x78 00 FA answers the sum of the cover in place (0 = none).
+#define COVER 156u
+#define COVER_X 158u // the page's free box: screentheme.COVER_X, COVER_Y
+#define COVER_Y 8u
+#define COVER_RAM 0x11005E00UL
+#define COVER_WORDS (256u + COVER * COVER / 2u)
+_Static_assert(COVER_RAM + 2u * COVER_WORDS <= 0x1100C000UL && !(COVER_WORDS & 1u), "the cover must fit the tested RAM");
+static uint32_t hi_ram_ok(void);
+static uint32_t cover_id;    // sum of the cover in place, 0 = none
+static uint8_t  cover_dirty; // draw it at the next turn of the main loop
+
+TH_CODE static int cover_page(void) { // the now-playing page is the one showing
+    uint32_t tp = page ? page - 1u : 0u;
+    return page >= 2u && page != PAGE_UPLOAD && tp >= th_pages && tp - th_pages < th_nb && th_bk[tp - th_pages] == 3;
+}
+
+TH_CODE static void cover_paint(void) {
+    cover_dirty = 0;
+    if (!cover_id || !cover_page()) {
+        return;
+    }
+    lcd_window(COVER_X, COVER_Y, COVER, COVER);
+    px_begin();
+    for (uint32_t i = 0; i < COVER * COVER; i++) {
+        uint32_t two = ((volatile uint16_t *)COVER_RAM)[256u + i / 2u];
+        px_put(((volatile uint16_t *)COVER_RAM)[i & 1u ? two & 0xFFu : two >> 8]);
+        if ((i & 63u) == 0) {
+            uart_rx_poll(); // keep the keyboard's bytes flowing
+        }
+    }
+    px_end();
+}
+
+TH_CODE static void cover_write(const uint8_t *p, uint16_t n, uint32_t ram_ok) {
+    uint32_t first = n >= 3 ? (uint32_t)p[1] << 8 | p[2] : 0, count = n >= 3 ? (n - 3u) / 2u : 0;
+    if (!ram_ok || !count || first + count > COVER_WORDS) {
+        return;
+    }
+    cover_id = 0; // not complete until the sum is checked
+    for (uint32_t i = 0; i < count; i++) {
+        ((volatile uint16_t *)COVER_RAM)[first + i] = (uint16_t)(p[3 + 2 * i] << 8 | p[4 + 2 * i]);
+    }
+}
+
+TH_CODE static uint32_t cover_sum(void) { // never 0; Python: oza.cover_sum
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < COVER_WORDS / 2u; i++) {
+        sum = (sum << 1 | sum >> 31) + REG(COVER_RAM + 4u * i);
+    }
+    return sum ? sum : 1u;
+}
+
 // Spectrum levels from the PC (docs/screen-spectrum.md): 00 count b0..b(count-1), one byte (0-255) a band. No answer is
 // sent, like 0x70 and 0x71. Only the page being shown is redrawn.
 TH_CODE static void handle_spectrum(const uint8_t *p, uint16_t n) {
@@ -898,6 +953,9 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     }
     if (cmd == 0x76) {
         handle_art(p, n);
+    }
+    if (cmd == 0x79) {
+        cover_write(p, n, hi_ram_ok());
     }
     if (cmd >= 0x72 && cmd <= 0x75) {
         handle_ext(cmd, p, n);
@@ -1116,6 +1174,9 @@ extern uint32_t __hi_load[], __hi_start[], __hi_end[];
 // Bits: 0 RAM tested, 1 RAM good, 2 clock tested, 3 speed right, 4 flash checksum right; 8-15 measured MHz;
 // 16-23 MHz in use; 24-31 first bad KB of the RAM area.
 static uint32_t test_result;
+static uint32_t hi_ram_ok(void) {
+    return test_result & 2u;
+}
 static uint32_t test_report(void) {
     return test_result | clk_mhz << 16;
 }
@@ -1187,6 +1248,7 @@ static uint32_t clk_at;       // not before this time (ms_now)
 
 TH_CODE static void self_test(void) {
     clk_normal();
+    cover_id = 0; // the test writes over it
     uint32_t words = (HI_RAM_END - HI_RAM) / 4u, bad = ram_test(words);
     test_result = bad == words ? 3u : 1u | (bad / 256u) << 24;
     if (bad != words) {
@@ -1235,6 +1297,28 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
             page_change = 1; // draw again (and time it) at the clock in use
         }
         send_reply(0x78, 0, test_report());
+        return;
+    }
+    if (p[1] >= 0xF8 && p[1] <= 0xFA) { // album cover: F8 remove, F9 sum(4) accept, FA which one
+        if (!hi_ram_ok()) {
+            send_reply(0x78, 1, 0);
+            return;
+        }
+        if (p[1] == 0xF8) {
+            cover_id = 0;
+            if (cover_page()) {
+                page_change = 1;
+            }
+        } else if (p[1] == 0xF9) {
+            uint32_t want = n >= 6 ? (uint32_t)p[2] << 24 | (uint32_t)p[3] << 16 | (uint32_t)p[4] << 8 | p[5] : 0;
+            if (!want || cover_sum() != want) {
+                send_reply(0x78, 4, 0); // not what was sent
+                return;
+            }
+            cover_id    = want;
+            cover_dirty = 1;
+        }
+        send_reply(0x78, 0, cover_id);
         return;
     }
     if (p[1] == 0xFF) {
@@ -1600,6 +1684,7 @@ static void app(void) {
                 dirty_status = dirty_time = 0;
                 uint32_t t0  = REG(0xE0001004UL);
                 draw_status(1);
+                cover_paint();
                 uint32_t t = (REG(0xE0001004UL) - t0) / (clk_mhz * 100u);
                 draw_last  = (uint16_t)(t > 0xFFFFu ? 0xFFFFu : t);
                 draw_worst = draw_last > draw_worst ? draw_last : draw_worst;
@@ -1624,7 +1709,7 @@ static void app(void) {
         }
         if ((ths.valid & FAST_SLOTS) && ms_now - val_at > 10000u) {
             ths.valid &= ~FAST_SLOTS; // the PC stopped sending: show "--" instead of stale numbers
-            ths.str[0][0] = 0;
+            ths.str[0][0] = ths.str[4][0] = ths.str[5][0] = 0; // the player
             dirty_status  = 1;
         }
         timer_task();
@@ -1651,6 +1736,9 @@ static void app(void) {
             last_sec                  = sec;
             last_tick                 = tick;
             draw_status(0); // only the widgets whose text changed are drawn
+        }
+        if (cover_dirty) {
+            cover_paint();
         }
     }
 }

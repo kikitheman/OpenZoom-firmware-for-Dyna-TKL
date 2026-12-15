@@ -483,3 +483,16 @@ def test_spectrum_page_colours_from_the_pc(c_renderer, tmp_path):
     widget = T.Theme(widgets=[T.Widget(T.T_SPECTRUM, 6, 28, 0, 2, w=308, h=136, fg=T.GREEN, dec=16)]).build()
     assert c_picture(c_renderer, tmp_path, widget, st) == \
         c_picture(c_renderer, tmp_path, widget, st, extra_env={"TH_SPCOL": "31,2047,65535"})
+
+
+def test_now_playing_page_matches_the_firmware_and_leaves_the_cover_free(c_renderer, tmp_path):
+    S = T.SLOTS
+    st = T.State(values={S["media_pos"]: 49, S["media_left"]: -151, S["media_len"]: 200, S["media_progress"]: 25},
+                 strings=["", "", "", "", "A Long Artist Name", "A Long Song Title"])
+    img = _plain_theme()
+    page = SPECTRUM_PAGE - 3                                # mask 0x7F: now playing is the fourth built-in page, spectrum the seventh
+    c = c_picture(c_renderer, tmp_path, img, st, page, mask=0x7F)
+    assert c == list(T.render(img, st, page, mask=0x7F))
+    box = {c[y * 320 + x] for y in range(T.COVER_Y, T.COVER_Y + T.COVER) for x in range(T.COVER_X, T.COVER_X + T.COVER)}
+    assert box == {T.BLACK}
+    assert any(c[y * 320 + x] != T.BLACK for y in range(112, 133) for x in range(6, 24))      # the minus sign of -2:31

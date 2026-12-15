@@ -703,6 +703,44 @@ def self_test_text(r) -> str:
     return "\n".join(lines)
 
 
+CMD_COVER = 0x79
+COVER_ASK, COVER_ACCEPT, COVER_REMOVE = 0xFA, 0xF9, 0xF8
+
+
+def cover_sum(pixels: bytes) -> int:
+    """Checksum of a cover (screenextras.cover_data), as the screen computes it over its RAM (screen.c cover_sum). Never 0."""
+    s = 0
+    for a, b in struct.iter_unpack(">HH", pixels):
+        s = ((s << 1 | s >> 31) + (b << 16 | a)) & 0xFFFFFFFF
+    return s or 1
+
+
+def cover_frames(pixels: bytes) -> list:
+    return [screen_frame(CMD_COVER, b"\0" + struct.pack(">H", o // 2) + pixels[o:o + CHUNK]) for o in range(0, len(pixels), CHUNK)]
+
+
+def put_cover(link: UsbLink, cover, before=None) -> bool:
+    """Makes `cover` = (sum, pixels) the album cover the screen keeps; (0, b"") removes it. Sends the pixels only if the
+    screen has another one. before() runs first in that case (fast link). -> False: this screen cannot keep a cover."""
+    want, pixels = cover
+    st = _status(link.request(CMD_FAST, bytes((0, COVER_ASK)), timeout=0.8))
+    if not st or st[0]:
+        return False
+    if st[1] == want:
+        return True
+    if not want:
+        return bool(link.request(CMD_FAST, bytes((0, COVER_REMOVE)), timeout=0.8))
+    if before:
+        before()
+    for _ in range(2):
+        for f in cover_frames(pixels):
+            link.send(f)
+        st = _status(link.request(CMD_FAST, bytes((0, COVER_ACCEPT)) + struct.pack(">I", want), timeout=0.8))
+        if st and st[0] == 0 and st[1] == want:
+            return True
+    raise OzaError("The album cover did not arrive whole; trying again.")
+
+
 class FastLink:
     """Keeps the keyboard-to-screen link at 921600 baud while live data flows (both ends drop back to 115200 3 s
     after the last upload command, 0x60-0x64). tick(link) every frame: it switches once, then sends a harmless

@@ -141,7 +141,9 @@ which exist (default all) and which banners show by themselves (bit 0 layer chan
 | `0x72` | `00 seconds text` | banner over the bottom of the page (not over a picture) |
 | `0x73` | `00 op a b` | timer: 0 reset, 1 stopwatch, 2 pause/resume, 3 countdown (a:b seconds), 4 Pomodoro (a/b minutes) |
 | `0x74` | `00 mask toastflags [c1 c2 c3]` | c1 to c3: spectrum page colours low, middle, top (RGB565, high byte first; all 0 = the page's own); a repeat without a change draws nothing; built-in pages and automatic banners (mask bit 5 = typing pet, bit 6 = the audio spectrum page, off by default) |
-| `0x76` | `00 x(2) y(2) w h` + w*h RGB565 | album art: drawn straight to the display, only while the now-playing page shows (the PC resends every 6 s; the page's art box is x 248, y 40, 64 x 64) |
+| `0x76` | `00 x(2) y(2) w h` + w*h RGB565 | album art: drawn straight to the display, only while the now-playing page shows (only for screen firmware before `cover1`: 64 x 64 at x 248, y 40, resent every 6 s) |
+| `0x79` | `00 first(2) words...` | album cover into the screen's RAM (0x11005E00, after the self-test found it good): 256 RGB565 colours, then 156 x 156 bytes, two a word; high byte first |
+| `0x78` | `00 F9 sum(4)` / `00 F8` / `00 FA` | cover: accept if the sum is right (status 4 if not) and show it at x 158, y 8 / remove / which one is in place (0 = none). Status 1: this screen cannot keep one |
 | `0x75` | `00 n b0 .. b(n-1)` | audio spectrum levels, n = 1 to 24 bytes of 0-255; no answer. [screen-spectrum.md](screen-spectrum.md) |
 
 Quick settings menu: Fn+Enter (nav 3) opens it on the screen, knob / Fn+Up / Fn+Down move, Fn+Enter changes the item
@@ -149,7 +151,8 @@ Quick settings menu: Fn+Enter (nav 3) opens it on the screen, knob / Fn+Up / Fn+
 12 s. The settings live in RAM only. The brightness item does not tell the keyboard, which may send its own level after
 the next screen wake.
 
-Slots 0-23 and 32-34 show `--` ten seconds after the PC stops sending; the rest stay. Keyboard status frame `0x35`:
+Strings 4 and 5 are the artist and the title on their own, slot 31 the time left (negative seconds).
+Slots 0-23 and 31-34 show `--` ten seconds after the PC stops sending; the rest stay. Keyboard status frame `0x35`:
 byte 19 = WPM, byte 20 bit 0 = Windows key locked (OpenZoom keyboard firmware only).
 New widgets: `T_TIMER` (18, flags 2 = mode name), `T_LOCK` (19, `dec` 0 Num / 1 Caps / 2 Scroll / 3 Win), `T_PET` (20, a 16 x 14 unit cat, WPM in `slot`; the page mask gained bit 5 "typing pet"), `T_LAYER` flag 1
 (names list `BASE|GAME|FN`), `T_VALUE` flag 1 (seconds as m:ss), `T_SPECTRUM` (21, `dec` bars in a w x h box, `scale` = gap, colours by height; see [screen-spectrum.md](screen-spectrum.md)),
