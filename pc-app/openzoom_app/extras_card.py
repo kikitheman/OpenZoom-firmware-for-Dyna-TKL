@@ -4,7 +4,7 @@ Kept out of theme_tab.py so that file stays small.  `tab` is the ThemeTab (it ha
 import tkinter as tk
 from tkinter import ttk
 
-from . import screenextras as X, screenfeed, settings, weather
+from . import screenextras as X, screenfeed, screentheme as T, settings, weather
 
 PAGES = (("bp_system", "System monitor"), ("bp_weather", "Weather"), ("bp_notif", "Notifications"),
          ("bp_media", "Now playing"), ("bp_timer", "Timer"), ("bp_pet", "Typing pet"))
@@ -18,6 +18,10 @@ def toast_flags(o) -> int:
     return (1 if o.get("toast_layer") else 0) | (2 if o.get("toast_battery") else 0)
 
 
+def pages(o) -> bytes:
+    return X.pages_frame(page_mask(o), toast_flags(o), [o.get("sp_c%d" % i) or T.DEFAULT_OPTIONS["sp_c%d" % i] for i in (1, 2, 3)])
+
+
 def attach(tab, collector):
     """Give the live feed its extra sources, driven by the card's checkboxes (read every second)."""
     city = lambda: tab.o.get("x_city") or settings.load().get("weather_city", "")
@@ -29,13 +33,13 @@ def attach(tab, collector):
                 tab.x_sources["media"].stop()           # unticked: end its helper process
             return iter([src for key, src in tab.x_sources.items() if tab.o.get("x_" + key)])
     collector.extras = Live()
-    collector.periodic = lambda: [X.pages_frame(page_mask(tab.o), toast_flags(tab.o))]
+    collector.periodic = lambda: [pages(tab.o)]
 
 
 def stop(tab):
     src = getattr(tab, "x_sources", {}).get("media")
     if src is not None:
-        src.stop()
+        src.close()
 
 
 def send(tab, frames):
@@ -123,4 +127,4 @@ def _countdown(tab):
 
 
 def _pages(tab):
-    send(tab, [X.pages_frame(page_mask(tab.o), toast_flags(tab.o))])
+    send(tab, [pages(tab.o)])

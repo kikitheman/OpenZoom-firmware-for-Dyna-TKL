@@ -196,9 +196,11 @@ function Art($p){try{$th=$p.Thumbnail;if(!$th){return $null}
  $r.Dispose();[Convert]::ToBase64String($ms.ToArray())}catch{$null}}
 $mgr=W ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 while($true){
+  if($parent -and -not (Get-Process -Id $parent -ErrorAction SilentlyContinue)){break}
   $o=@{}
   try{
     $s=$mgr.GetCurrentSession()
+    if(-not $s -or [int]$s.GetPlaybackInfo().PlaybackStatus -ne 4){foreach($x in $mgr.GetSessions()){if([int]$x.GetPlaybackInfo().PlaybackStatus -eq 4){$s=$x;break}}}
     if($s){
       $p=W ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
       $t=$s.GetTimelineProperties();$i=$s.GetPlaybackInfo()
@@ -260,11 +262,17 @@ class MediaSource:
         self.art = ""                         # base64 of the current track's picture
         self._art_frames, self._art_src = [], None
         self._proc = None
+        self._closed = False
+        self._tried = -1e9
         self._lock = threading.Lock()
 
     def start(self):
-        if self._proc is not None:
+        p = self._proc
+        if self._closed or (p is not None and getattr(p, "poll", lambda: None)() is None):
             return
+        if time.monotonic() - self._tried < 10:              # it ended or could not start: not again at once
+            return
+        self._tried = time.monotonic()
         import os
         if self.spawn is None and os.name != "nt":
             return
@@ -278,7 +286,9 @@ class MediaSource:
     @staticmethod
     def _spawn():
         import base64
-        enc = base64.b64encode(_MEDIA_PS.encode("utf-16-le")).decode()
+        import os
+        script = "$parent=%d\n" % os.getpid() + _MEDIA_PS          # the helper ends by itself when the app is gone
+        enc = base64.b64encode(script.encode("utf-16-le")).decode()
         return subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", enc],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -305,6 +315,12 @@ class MediaSource:
             except Exception:
                 pass
         self.info = None
+        self._tried = -1e9
+
+    def close(self):
+        """For good: a feed thread that is just finishing must not start the helper again."""
+        self._closed = True
+        self.stop()
 
     def poll(self, **_):
         self.start()
@@ -405,7 +421,14 @@ def toast_frame(text: str, seconds: int = 4) -> bytes:
     return screen_frame(0x72, bytes((0, max(1, min(30, int(seconds))))) + data)
 
 
-def pages_frame(mask: int, toast_flags: int = 0x02) -> bytes:
+def pages_frame(mask: int, toast_flags: int = 0x02, spectrum=None) -> bytes:
     """Command 0x74: which built-in pages exist (bit 0 system, 1 weather, 2 notifications, 3 now playing, 4 timer, 5 typing pet, 6 audio spectrum) and the
-    automatic banners (bit 0 layer change, bit 1 low battery)."""
-    return screen_frame(0x74, bytes((0, mask & 0x7F, toast_flags & 0xFF)))
+    automatic banners (bit 0 layer change, bit 1 low battery).  spectrum: three '#rrggbb' colours of the spectrum page
+    (low, middle, top); all black would mean "the screen's own colours", so it is sent as almost black."""
+    tail = b""
+    if spectrum:
+        cols = [T.hex565(c) for c in spectrum]
+        if not any(cols):
+            cols = [0x0001] * 3
+        tail = b"".join(bytes((c >> 8, c & 0xFF)) for c in cols)
+    return screen_frame(0x74, bytes((0, mask & 0x7F, toast_flags & 0xFF)) + tail)

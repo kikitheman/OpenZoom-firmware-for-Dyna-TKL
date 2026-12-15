@@ -140,7 +140,7 @@ which exist (default all) and which banners show by themselves (bit 0 layer chan
 | `0x71` | `00 slot len text` | strings: 0 now playing, 1 weather, 2 latest notification, 3 summary |
 | `0x72` | `00 seconds text` | banner over the bottom of the page (not over a picture) |
 | `0x73` | `00 op a b` | timer: 0 reset, 1 stopwatch, 2 pause/resume, 3 countdown (a:b seconds), 4 Pomodoro (a/b minutes) |
-| `0x74` | `00 mask toastflags` | built-in pages and automatic banners (mask bit 5 = typing pet, bit 6 = the audio spectrum page, off by default) |
+| `0x74` | `00 mask toastflags [c1 c2 c3]` | c1 to c3: spectrum page colours low, middle, top (RGB565, high byte first; all 0 = the page's own); a repeat without a change draws nothing; built-in pages and automatic banners (mask bit 5 = typing pet, bit 6 = the audio spectrum page, off by default) |
 | `0x76` | `00 x(2) y(2) w h` + w*h RGB565 | album art: drawn straight to the display, only while the now-playing page shows (the PC resends every 6 s; the page's art box is x 248, y 40, 64 x 64) |
 | `0x75` | `00 n b0 .. b(n-1)` | audio spectrum levels, n = 1 to 24 bytes of 0-255; no answer. [screen-spectrum.md](screen-spectrum.md) |
 

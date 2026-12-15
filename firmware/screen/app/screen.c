@@ -796,10 +796,19 @@ TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
     if (cmd == 0x73 && n >= 2) { // the screen's timer: 00 op a b
         timer_op(p, n);
     }
-    if (cmd == 0x74 && n >= 2) { // built-in pages and auto toasts: 00 page mask [toast flags]
-        th_bmask = p[1] & 0x7Fu;
+    if (cmd == 0x74 && n >= 2) { // built-in pages and auto toasts: 00 page mask [toast flags [spectrum colours low, middle, top]]
+        int changed = th_bmask != (p[1] & 0x7Fu);
+        th_bmask    = p[1] & 0x7Fu;
         if (n >= 3) {
             toast_flags = p[2];
+        }
+        for (uint32_t i = 0; n >= 9 && i < 3u; i++) { // RGB565, high byte first
+            uint16_t c = (uint16_t)(p[3 + 2 * i] << 8 | p[4 + 2 * i]);
+            changed |= c != th_sp_col[i];
+            th_sp_col[i] = c;
+        }
+        if (!changed) {
+            return; // the PC repeats this every 30 s: nothing to draw again
         }
         th_builtin_rebuild();
         if (page != 1 && page != PAGE_UPLOAD && page > th_page_total()) {
@@ -1087,11 +1096,13 @@ static uint16_t draw_last, draw_worst; // full page draws, 0.1 ms
 
 // ---------------------------------------------------------------- self-test: more RAM, 96 MHz (docs/screen-ram-clock.md)
 //
-// Only on request (0x78 00 FC), never at start: if the CPU stops at 96 MHz, unplugging the screen brings it back.
+// Runs by itself CLK_AUTO_MS after the start, when the page is already up (clk_task), or on request (0x78 00 FC).
 // 1. Pattern test of the RAM above the stack, 0x11005C00 to 0x1100C000. 2. If it passed, the clock test is copied there
 // (so it also runs from there, not from flash) and compares 96 MHz with 48: the time to send 12 bytes on the UART, whose
 // own clock does not change, and a checksum of the firmware area read from flash with an empty cache.
-// 3. Both right: the CPU stays at 96 MHz until the next start, 0x78 00 FB or an upload; else back to 48 MHz at once.
+// 3. Both right: the CPU stays at 96 MHz; else back to 48 MHz at once and no further try. Flash is erased and written
+// at 48 MHz only, and with the display off the CPU goes back to 48 MHz too; afterwards clk_task returns to 96 MHz.
+// 0x78 00 FB keeps 48 MHz until the next start.
 #define HI_RAM 0x11005C00UL
 #define HI_RAM_END 0x1100C000UL
 #define HI_CODE __attribute__((section(".hi.text"), noinline))
@@ -1170,6 +1181,10 @@ TH_CODE static void clk_normal(void) { // back to 48 MHz (clk_set is in place wh
     }
 }
 
+#define CLK_AUTO_MS 1500u
+static uint8_t  clk_auto = 1; // go to 96 MHz when it is allowed
+static uint32_t clk_at;       // not before this time (ms_now)
+
 TH_CODE static void self_test(void) {
     clk_normal();
     uint32_t words = (HI_RAM_END - HI_RAM) / 4u, bad = ram_test(words);
@@ -1185,6 +1200,20 @@ TH_CODE static void self_test(void) {
     bl_apply(); // the backlight PWM follows the clock
 }
 
+// Main loop, display on, no upload: to 96 MHz, with the self-test the first time after the start.
+TH_CODE static void clk_task(void) {
+    if (!clk_auto || clk_mhz != 48u || up.active || !power_on || (int32_t)(ms_now - clk_at) < 0) {
+        return;
+    }
+    if (!(test_result & 4u)) {
+        self_test();
+        clk_auto = clk_mhz == 96u; // failed: stay at 48 MHz
+    } else {
+        clk_set(CLOCK_SELECT_96MHZ, 96);
+        bl_apply();
+    }
+}
+
 TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
     if (n < 2) {
         return;
@@ -1196,7 +1225,9 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
         }
         if (p[1] == 0xFC) {
             self_test();
+            clk_auto = clk_mhz == 96u;
         } else if (p[1] == 0xFB) {
+            clk_auto = 0;
             clk_normal();
         }
         if (p[1] != 0xFD) {
@@ -1523,6 +1554,7 @@ static void app(void) {
         draw_status(1);
     }
 
+    clk_at = ms_now + CLK_AUTO_MS;
     uint32_t last_sec = 0xFFFFFFFFu, last_tick = 0;
     for (;;) {
         uart_rx_poll();
@@ -1530,16 +1562,21 @@ static void app(void) {
             const uint8_t *q = (const uint8_t *)up_buf;
             if (up_cmd == 0x60 || (up_cmd == 0x63 && (q[1] == 2 || q[1] == 3))) {
                 clk_normal(); // flash is erased and written at the proven clock only
+                clk_at = ms_now + 1000u;
             }
             upload_command();
             continue;
         }
         link_task();
+        clk_task();
         if (up.active && ms_now - up.at > 15000u) {
             upload_stop(0); // the PC went quiet: give up, keep the flash protected
         }
         if (power_change) {
             power_change = 0;
+            if (!power_on) {
+                clk_normal(); // nothing to draw: save power
+            }
             lcd_power(power_on);
             if (power_on) {
                 dirty_status = dirty_time = 1;

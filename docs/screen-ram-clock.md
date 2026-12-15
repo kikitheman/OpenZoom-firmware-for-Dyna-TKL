@@ -104,3 +104,14 @@ the old RAM area are free. The measurement takes the 48 MHz as given: it checks 
 
 **If both pass**, the next build moves the stack to 0x1100C000, gives the linker the 36 KB, moves the theme code back to
 RAM and enlarges the receive ring. A pass is one short test: 96 MHz becomes the default only after longer use.
+
+## 4. 96 MHz by itself (image `fast96`, built 2026-12-15, not yet run)
+
+At the owner's request. 1.5 s after the start, with the page already up, the firmware runs the same self-test and stays at
+96 MHz if it passes; if not, it stays at 48 MHz until the next start. Back to 48 MHz while flash is erased or written
+(upload, delete) and while the display is off (saves power), then to 96 MHz again without a new test.
+`--self-test stop` keeps 48 MHz until the next start.
+
+Risk: if a module stopped at 96 MHz it would do so at every start, so replugging would no longer help; the way back is a
+screen write through the ROM boot loader, which does not depend on this firmware. The owner's module passed the test on
+three runs and ran at 96 MHz between them. Battery use at 96 MHz is not measured.

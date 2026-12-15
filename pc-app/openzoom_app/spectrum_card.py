@@ -7,6 +7,10 @@ from tkinter import ttk
 
 from . import extras_card, spectrum
 
+COLOURS = (("sp_c1", "Low"), ("sp_c2", "Middle"), ("sp_c3", "Top"))
+SETS = {"Classic": ("#00ff00", "#ffff00", "#ff0000"), "Ocean": ("#0060ff", "#00c8ff", "#d0ffff"), "Fire": ("#c00000", "#ff7000", "#ffe040"),
+        "Purple": ("#5020ff", "#b030ff", "#ff60d0"), "Mint": ("#008060", "#00e0a0", "#e0ffe0"), "White": ("#909090", "#d0d0d0", "#ffffff")}
+
 
 def feed_of(tab):
     if getattr(tab, "spectrum_feed", None) is None:
@@ -23,8 +27,42 @@ def build(tab, parent):
     ttk.Label(c, text="Needs the USB cable. Turn the knob with Ctrl or press Fn+PgUp / PgDn to reach the page. The PC listens and sends "
                       "about 20 small frames a second only while this is ticked.", foreground="gray", wraplength=330,
               justify="left").pack(anchor="w", pady=(4, 0))
+    row = ttk.Frame(c)
+    row.pack(fill="x", pady=(8, 0))
+    ttk.Label(row, text="Bar colours").pack(side="left")
+    sets = tk.StringVar(value=set_name(tab.o))
+    cb = ttk.Combobox(row, textvariable=sets, state="readonly", width=12, values=list(SETS) + ["Custom"])
+    cb.pack(side="left", padx=8)
+    grid = ttk.Frame(c)
+    grid.pack(fill="x", pady=(4, 0))
+    for i, (key, label) in enumerate(COLOURS):
+        tab._var(key, "str")
+        b = tk.Button(grid, text=label, relief="flat", borderwidth=0, padx=6, pady=3, width=10,
+                      command=lambda k=key: (tab._pick(k), recoloured(tab)))
+        b.grid(row=0, column=i, padx=2, pady=2)
+        tab.swatch[key] = b
+
+    def recoloured(tab):
+        for key, _ in COLOURS:
+            tab._paint(key)
+        sets.set(set_name(tab.o))
+        extras_card._pages(tab)                  # the screen changes at once
+
+    def chosen(_e):
+        for (key, _), colour in zip(COLOURS, SETS.get(sets.get(), ())):
+            tab.v[key].set(colour)
+        recoloured(tab)
+    cb.bind("<<ComboboxSelected>>", chosen)
+    for key, _ in COLOURS:
+        tab._paint(key)
     if tab.o.get("bp_spectrum"):
         toggled(tab, send_pages=False)
+
+
+def set_name(o) -> str:
+    """The colour set the three colours belong to, or "Custom"."""
+    now = tuple(str(o.get(k)).lower() for k, _ in COLOURS)
+    return next((n for n, c in SETS.items() if c == now), "Custom")
 
 
 def toggled(tab, send_pages=True):

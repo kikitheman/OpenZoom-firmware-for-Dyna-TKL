@@ -118,3 +118,28 @@ def test_weather_icons_for_day_and_night():
         ["clear", "clear_night", "overcast", "fog", "rain", "snow", "showers_night", "thunder", ""]
     from openzoom_app.weather import WMO_TEXT
     assert all(T.weather_icon(c) for c in WMO_TEXT)                   # every condition the app knows has an icon
+
+
+def test_pages_frame_with_spectrum_colours():
+    f = X.pages_frame(0x7F, 2, ("#0000ff", "#00ffff", "#ffffff"))
+    assert f == screen_frame(0x74, bytes((0, 0x7F, 2, 0x00, 0x1F, 0x07, 0xFF, 0xFF, 0xFF)))
+    assert X.pages_frame(1, 0, ("#000000",) * 3) == screen_frame(0x74, bytes((0, 1, 0)) + b"\0\1" * 3)
+
+
+def test_media_helper_restarts_after_it_ended_but_not_after_close():
+    class P:
+        def __init__(self): self.stdout, self.code = iter(()), None
+        def poll(self): return self.code
+        def terminate(self): self.code = 1
+    made = []
+    m = X.MediaSource(spawn=lambda: made.append(P()) or made[-1])
+    m.start(); m.start()
+    assert len(made) == 1
+    made[0].code = 1                                      # ended by itself
+    m.start()
+    assert len(made) == 1                                 # not at once
+    m._tried = -1e9
+    m.start()
+    assert len(made) == 2
+    m.close(); m.start()
+    assert len(made) == 2

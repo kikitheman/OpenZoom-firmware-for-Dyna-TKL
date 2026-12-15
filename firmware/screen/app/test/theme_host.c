@@ -80,6 +80,10 @@ int main(int argc, char **argv) {
         fwrite(th_default, 1, sizeof th_default, stdout);
         return 0;
     }
+    if (getenv("TH_SPCOL")) { // the spectrum page's colours (command 0x74): "low,middle,top"
+        char *v = getenv("TH_SPCOL");
+        for (int i = 0; i < 3; i++) th_sp_col[i] = (uint16_t)strtol(v, &v, 10), v += *v == ',';
+    }
     struct th_state s;
     th_state_basic(&s, 0, 87, 1, 5, 1, 2, 13 * 3600 + 7 * 60 + 9, 2026, 12, 14, 1);
     if (argc >= 14) {

@@ -11,6 +11,9 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Screen CPU at 96 MHz by itself** **[built]**: 1.5 s after the start, after a RAM, speed and flash self-test; 48 MHz if the test fails, while flash is written and while the display is off.
+- **Spectrum bar colours** **[built]**: six colour sets or three own colours (low, middle, top) in the "Audio spectrum" card. Picking a theme preset no longer resets the page, data and spectrum choices.
+- **Fixed: now playing stayed off** **[built]** for settings saved by an earlier development build; a playing player is preferred over a paused one; the helper process ends with the app and is restarted if it stops. The screen no longer redraws its page every 30 s.
 - **Weather icon on the weather page** **[built]**: a 96 x 96 icon of the current condition (12 icons, day and night) at the top right instead of the written condition; high and low moved to the bottom rows. Icons by Faraz Ahmad, CC BY 4.0 (THIRD_PARTY.md). Needs the new screen firmware and PC app.
 - **Screen brightness keys** **[built]**: Fn+F3 / Fn+F4 move in steps of 5 % and repeat while held.
 - **Audio spectrum and audio lighting need no extra package on Windows** **[built]**: the app captures what the PC plays through Windows' own WASAPI loopback (`wasapi.py`). Tested on the owner's PC with a test tone (384 kHz output).

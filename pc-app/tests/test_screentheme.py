@@ -471,3 +471,15 @@ def test_band_sequence_with_fall_off_matches_the_firmware(c_renderer, tmp_path):
     env = {"TH_BANDS_SEQ": ";".join(",".join(map(str, f)) for f in frames), "TH_BANDS_STEPS": ",".join(map(str, steps))}
     st = T.State(bands=m.band[:16])
     assert c_picture(c_renderer, tmp_path, img, st, SPECTRUM_PAGE, mask=0x7F, extra_env=env) == T.render(img, st, SPECTRUM_PAGE, T.BUILTIN_EVERY)
+
+
+def test_spectrum_page_colours_from_the_pc(c_renderer, tmp_path):
+    """Command 0x74 can bring the three bar colours: only the built-in spectrum page takes them."""
+    img, st = _plain_theme(), T.State(bands=[0, 60, 120, 200, 255] * 3 + [90])
+    own = c_picture(c_renderer, tmp_path, img, st, SPECTRUM_PAGE, mask=0x7F)
+    new = c_picture(c_renderer, tmp_path, img, st, SPECTRUM_PAGE, mask=0x7F, extra_env={"TH_SPCOL": "31,2047,65535"})
+    swap = {T.GREEN: 31, T.YELLOW: 2047, T.RED: 65535}
+    assert new == [swap.get(v, v) for v in own] and new != own
+    widget = T.Theme(widgets=[T.Widget(T.T_SPECTRUM, 6, 28, 0, 2, w=308, h=136, fg=T.GREEN, dec=16)]).build()
+    assert c_picture(c_renderer, tmp_path, widget, st) == \
+        c_picture(c_renderer, tmp_path, widget, st, extra_env={"TH_SPCOL": "31,2047,65535"})

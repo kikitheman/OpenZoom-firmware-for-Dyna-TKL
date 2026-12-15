@@ -925,6 +925,8 @@ DEFAULT_OPTIONS = {
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
     "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False,     # built-in screen pages (the spectrum only when asked for)
     "x_weather": True, "x_notif": True, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
+    "sp_c1": "#00ff00", "sp_c2": "#ffff00", "sp_c3": "#ff0000",      # spectrum page: low, middle and top of the bars
+    "opt_ver": 2,            # set by versions whose options column scrolls (theme_tab)
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour
     "back_kind": 0, "back_c1": "#000000", "back_c2": "#101828", "back_period": 8,

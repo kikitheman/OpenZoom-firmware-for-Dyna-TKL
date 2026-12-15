@@ -35,7 +35,7 @@ class ThemeTab(ttk.Frame):
         self._busy = False
         self._fonts = None
         saved = settings.load().get("screen_theme")
-        if saved and "bp_spectrum" not in saved:       # saved by a version whose page did not scroll: "Now playing" could not
+        if saved and "opt_ver" not in saved:       # saved by a version whose page did not scroll: "Now playing" could not
             saved.pop("x_media", None)                 # be reached there, so its stored "off" was never a choice
         self.o = T.options(**{k: v for k, v in (saved or {}).items() if k in T.DEFAULT_OPTIONS})
         self.v = {}            # option name -> tk variable
@@ -253,9 +253,9 @@ class ThemeTab(ttk.Frame):
 
     def destroy(self):
         spectrum_card.stop(self)
-        extras_card.stop(self)
         if self.feeder:
             self.feeder.stop()
+        extras_card.stop(self)
         super().destroy()
 
     def _build_preview(self, parent):
@@ -357,6 +357,7 @@ class ThemeTab(ttk.Frame):
         if name not in T.PRESETS:
             return
         keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "page_system", "live_feed", "feed_host")}
+        keep.update({k: v for k, v in self.o.items() if k.startswith(("bp_", "x_", "toast_", "sp_"))})   # not part of a look
         if not any(T.PRESETS[name].get(k) for k in ("clock_font_try", "text_font_try")):     # a preset with its own fonts brings them
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
         self._applying = True

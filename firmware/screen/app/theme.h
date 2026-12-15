@@ -942,6 +942,7 @@ TH_CODE static void th_icon(const uint8_t *w, const struct th_state *s, uint32_t
 // closes a quarter of the gap per frame; with no frame for 200 ms the bars sink on their own. Python: screentheme.BandState.
 static uint8_t  th_band[TH_BANDS_MAX] TH_BSS;
 static uint8_t  th_band_px[TH_BANDS_MAX] TH_BSS;
+static uint16_t th_sp_col[3] TH_BSS; // the built-in page's colours from the PC (command 0x74): low, middle, top; all 0 = its own
 static uint16_t th_band_at TH_BSS; // low 16 bits of the ms of the last frame
 
 TH_CODE static void th_bands_feed(const uint8_t *v, uint32_t n, uint32_t ms) {
@@ -972,6 +973,11 @@ TH_CODE static void th_spectrum(const uint8_t *w, uint8_t idx, uint32_t ms) {
     uint32_t n = th_dec(w), gap = w[2], x = th_u16(w + 4), y = th_u16(w + 6), bw_all = th_u16(w + 8), h = th_u16(w + 10);
     uint16_t col[3] = {th_u16(w + 12), th_u16(w + 16), th_u16(w + 18)};
     uint16_t bg     = th_u16(w + 14);
+    if (th_img == th_bimg[6] && (th_sp_col[0] | th_sp_col[1] | th_sp_col[2])) {
+        for (uint32_t k = 0; k < 3u; k++) {
+            col[k] = th_sp_col[k];
+        }
+    }
     if (!n || n > TH_BANDS_MAX || !h || x + bw_all > TH_W || y + h > TH_H || bw_all < gap * (n - 1u) + n) {
         return;
     }
