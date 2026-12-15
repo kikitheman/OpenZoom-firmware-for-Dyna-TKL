@@ -379,7 +379,7 @@ def test_pane_source_shows_only_what_the_option_allows():
     o["nt_hide"] = "claude, whats"
     assert [a for a, _, _ in src.items()] == ["Slack"] and src.values() == {S["notif_count"]: 1}
     src.take(_pane())
-    assert src.items() == [] and b"NO NOTIFICATIONS" in src.page()
+    assert src.items() == [] and b"notifications" in src.page() and b"Slack" not in src.page()
 
 
 def test_pane_source_falls_back_to_window_titles():

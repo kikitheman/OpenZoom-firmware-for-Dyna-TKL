@@ -561,6 +561,9 @@ static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
     }
 }
 
+// What the PC app looks for in a file before it writes it to the screen module (pc-app/openzoom_app/screenflash.py, TAG).
+TH_DATA __attribute__((used)) static const char fw_tag[] = "OpenZoom screen firmware v5";
+
 TH_CODE static void send_info(void) { // answer to 0xFB: same length as the stock answer, "OZSCR" instead of an address
     const uint8_t f[14] = {0xA5, 0xFB, 0x00, 0x0A, 0xFE, 0x07, 'O', 'Z', 'S', 'C', 'R', 0x00, 0x00, 5};
     uint8_t       sum = 0;
@@ -685,8 +688,7 @@ static uint8_t  menu_on, menu_sel, menu_dirty;
 static uint32_t menu_until;
 
 TH_CODE static void menu_draw(void) {
-    static const char *const names[MENU_ITEMS] = {"BRIGHTNESS", "LAYER BANNER", "BATTERY BANNER", "STOPWATCH", "PET PAGE", "CLOSE"};
-    th_face face = {0, 2, 0};
+    static const char *const names[MENU_ITEMS] = {"Brightness", "Layer banner", "Battery banner", "Stopwatch", "Pet page", "Close"};
     TH_FILL(0, 0, TH_W, TH_H, 0x0000);
     for (uint32_t i = 0; i < MENU_ITEMS; i++) {
         uint32_t y = 6u + i * 27u;
@@ -704,14 +706,8 @@ TH_CODE static void menu_draw(void) {
         } else if (i == 4) {
             th_cat(q, (th_bmask >> 5) & 1u ? "ON" : "OFF", val + 7);
         }
-        uint32_t x = 8;
-        for (const char *c = names[i]; *c; c++, x += 12) {
-            th_char(&face, x, y + 4u, *c, fg, bg, 0);
-        }
-        x = TH_W - 8u - 12u * 4u;
-        for (const char *c = val; *c; c++, x += 12) {
-            th_char(&face, x, y + 4u, *c, fg, bg, 0);
-        }
+        th_print(10, y + 1u, TH_SYS_BODY, 1, 0, names[i], fg, bg);
+        th_print(TH_W - 62u, y + 1u, TH_SYS_BODY, 1, 0, val, fg, bg);
     }
 }
 

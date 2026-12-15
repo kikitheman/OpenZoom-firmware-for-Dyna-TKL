@@ -1,0 +1,208 @@
+"""Writing the screen firmware through the keyboard (screenflash.py), against a model of the keyboard and the module's flash."""
+import hashlib
+import os
+import sys
+import threading
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+
+from openzoom_app import screenflash as F, updater as U  # noqa: E402
+
+IMAGE = bytearray(os.urandom(F.FW_END))
+IMAGE[0x1234:0x1234 + len(F.TAG)] = F.TAG
+IMAGE = bytes(IMAGE)
+STOCK = bytes(os.urandom(F.FW_END))                    # somebody else's firmware
+
+
+class Keyboard:
+    """The keyboard's 0x2C command (zd_screen_rom.c) in front of the module's boot ROM and its flash chip."""
+
+    def __init__(self, flash, restore=True, open_after=3, bad_writes=0, answer=True):
+        self.flash, self.restore_build, self.open_after, self.bad_writes, self.answer = bytearray(flash), restore, open_after, bad_writes, answer
+        self.step, self.err, self.restore, self.polls, self.data_ok = F.IDLE, 0, False, 0, False
+        self.wbuf, self.sr, self.info, self.data, self.busy_next = bytearray(256), [0x7C, 0x02], bytes(7), b"", None
+        self.out, self.writes, self.protect_calls, self.sent = [], [], [], []
+
+    def write(self, pkt):
+        pkt = bytes(pkt)
+        assert len(pkt) == 32 and pkt[0] == F.HID_ID
+        self.sent.append(pkt[1])
+        if not self.answer:
+            return True
+        sub, r = pkt[1], bytearray(32)
+        r[0], r[1] = F.HID_ID, sub
+        word = lambda i: int.from_bytes(pkt[i:i + 4], "little")
+        if sub == 0:
+            if self.step in (F.IDLE, F.DONE, F.FAILED):
+                self.step, self.polls, self.restore = F.ARMED, 0, self.restore_build and pkt[9:11] == b"\x5a\xa5"
+                r[2] = 1
+        elif sub == 1:
+            if self.step == F.ARMED:
+                self.polls += 1
+                if self.polls >= self.open_after:
+                    self.step = F.OPEN
+            elif self.step in F.BUSY:
+                self.step, self.data_ok = F.OPEN, True
+            r[2], r[3] = self.step, self.err | (0x80 if self.data_ok else 0) | (0x40 if self.restore else 0)
+            r[25:32] = self.info
+        elif sub == 2:
+            off = int.from_bytes(pkt[2:4], "little")
+            n = max(0, min(27, len(self.data) - off)) if self.data_ok else 0
+            r[2:4], r[4] = pkt[2:4], n
+            r[5:5 + n] = self.data[off:off + n]
+        elif sub == 3:
+            self.step, self.err, r[2] = F.DONE, 6, self.step
+        elif sub == 4 and self.step == F.OPEN:
+            self.data, self.data_ok, self.step, r[2] = bytes(self.flash[word(2):word(2) + 256]), False, F.WAIT_DATA, 1
+        elif sub == 5 and self.step == F.OPEN:
+            self.step, r[2] = F.DONE, 1
+        elif sub == 7 and self.step == F.OPEN and word(2) % 0x1000 == 0:
+            if not self.sr[0] & 0x7C:
+                self.flash[word(2):word(2) + 0x1000] = b"\xff" * 0x1000
+            self.step, self.data_ok, r[2] = F.WAIT_ERASE, False, 1
+        elif sub == 8:
+            off, n = int.from_bytes(pkt[2:4], "little"), pkt[4]
+            self.wbuf[off:off + n], r[2] = pkt[5:5 + n], 1
+        elif sub == 9 and self.step == F.OPEN:
+            a, n = word(2), int.from_bytes(pkt[6:8], "little")
+            if not self.sr[0] & 0x7C:
+                data = bytearray(self.wbuf[:n])
+                if self.bad_writes:
+                    self.bad_writes -= 1
+                    data[7] ^= 0x55
+                self.writes.append(a)
+                for i in range(n):
+                    self.flash[a + i] &= data[i]                    # a flash chip can only clear bits
+            self.step, self.data_ok, r[2] = F.WAIT_WRITE, False, 1
+        elif sub == 10 and self.step == F.OPEN:
+            self.info, self.step, self.data_ok, r[2] = bytes([0x1C, 0, 0, 0, 0, self.sr[0], self.sr[1]]), F.WAIT_INFO, False, 1
+        elif sub == 11 and self.step == F.OPEN:
+            self.sr = [0x7C if pkt[2] else 0, 0x02]
+            self.protect_calls.append(bool(pkt[2]))
+            self.step, self.data_ok, r[2] = F.WAIT_STATUS, False, 1
+        self.out.append(bytes(r))
+        return True
+
+    def read(self, timeout):
+        return self.out.pop(0) if self.out else None
+
+
+def run(kb, image=IMAGE, **kw):
+    log = []
+    kw.setdefault("sleep", lambda s: None)
+    return F.flash(kb, image, lambda f, t: log.append((f, t)), **kw), log
+
+
+def test_an_update_from_somebody_elses_firmware_saves_it_first(tmp_path):
+    kb = Keyboard(STOCK)
+    result, log = run(kb, backup_dir=str(tmp_path))
+    assert bytes(kb.flash) == IMAGE and "identical" in result
+    saved = list(tmp_path.iterdir())
+    assert len(saved) == 1 and saved[0].read_bytes() == STOCK                  # the backup is the stock firmware, written before anything else
+    assert kb.protect_calls == [False, True] and kb.step == F.DONE                # unlocked once, locked again
+    assert kb.writes[-1] < 0x1000 and kb.writes[0] >= 0x1000                      # the image header is the last thing written
+    assert [f for f, _ in log] == sorted(f for f, _ in log) and log[-1][0] == 1.0
+
+
+def test_an_update_of_our_own_firmware_needs_no_backup(tmp_path):
+    old = bytearray(IMAGE)
+    old[0x5000] ^= 1
+    kb = Keyboard(bytes(old))
+    run(kb, backup_dir=str(tmp_path))
+    assert bytes(kb.flash) == IMAGE and not list(tmp_path.iterdir())
+
+
+def test_the_same_firmware_is_not_written_again(tmp_path):
+    kb = Keyboard(IMAGE)
+    result, _ = run(kb, backup_dir=str(tmp_path))
+    assert "already" in result and not kb.writes and kb.protect_calls == [] and kb.step == F.DONE
+
+
+def test_a_keyboard_firmware_without_screen_writing_is_refused_before_the_cable_is_touched():
+    kb = Keyboard(STOCK, restore=False)
+    with pytest.raises(F.NotSupported, match="keyboard firmware"):
+        run(kb)
+    assert bytes(kb.flash) == STOCK and kb.step == F.DONE and 3 in kb.sent        # armed, found out, cancelled
+
+
+def test_a_keyboard_that_does_not_answer():
+    with pytest.raises(F.NotSupported, match="did not answer"):
+        run(Keyboard(STOCK, answer=False))
+
+
+def test_cancelling_while_waiting_for_the_cable_writes_nothing():
+    kb, stop = Keyboard(STOCK, open_after=50), threading.Event()
+    stop.set()
+    with pytest.raises(F.Cancelled):
+        run(kb, cancel=stop)
+    assert bytes(kb.flash) == STOCK and not kb.writes
+
+
+def test_a_block_that_reads_back_wrong_is_written_again():
+    kb = Keyboard(STOCK, bad_writes=1)
+    run(kb)
+    assert bytes(kb.flash) == IMAGE
+
+
+def test_a_block_that_never_verifies_leaves_the_module_in_its_boot_loader(tmp_path):
+    kb = Keyboard(STOCK, bad_writes=10 ** 6)
+    with pytest.raises(F.FlashError, match="boot loader") as e:
+        run(kb, backup_dir=str(tmp_path))
+    assert "0x01000" in str(e.value) and kb.step == F.OPEN and kb.protect_calls == [False]      # no start-up of a half written image
+    assert list(tmp_path.iterdir())                                                          # the old firmware was saved before
+
+
+def test_a_failed_repair_is_repaired_by_running_it_again():
+    kb = Keyboard(STOCK, bad_writes=10 ** 6)
+    with pytest.raises(F.FlashError):
+        run(kb)
+    kb.step, kb.bad_writes = F.DONE, 0                    # the module is reset by taking the cable out, the keyboard resets itself
+    run(kb)
+    assert bytes(kb.flash) == IMAGE
+
+
+def test_only_our_own_firmware_of_the_right_size_is_written():
+    twice = IMAGE[:0x2000] + F.TAG + IMAGE[0x2000 + len(F.TAG):]               # the tag must be there exactly once
+    for bad in (IMAGE[:-1], IMAGE + b"\0", bytes(F.FW_END), IMAGE.replace(F.TAG, b"X" * len(F.TAG)), twice):
+        kb = Keyboard(STOCK)
+        with pytest.raises(F.FlashError):
+            run(kb, image=bad)
+        assert not kb.sent                                                          # the keyboard was not even asked
+
+
+def _release(name="openzoom_screen_v5_test.bin"):
+    return {"tag_name": "v9", "assets": [{"name": name, "browser_download_url": "u1"}, {"name": name + ".sha256", "browser_download_url": "u2"}]}
+
+
+def _fetch(monkeypatch, tmp_path, data, digest=None):
+    monkeypatch.setattr(U, "_get", lambda url, timeout=30: ((digest or hashlib.sha256(data).hexdigest()) + "  x.bin\n").encode())
+    monkeypatch.setattr(U, "download", lambda url, dest, progress=None: open(dest, "wb").write(data))
+    return F.prepare(_release(), str(tmp_path / "w"))
+
+
+def test_the_release_file_is_checked_before_it_is_used(monkeypatch, tmp_path):
+    path, digest = _fetch(monkeypatch, tmp_path, IMAGE)
+    assert open(path, "rb").read() == IMAGE and digest == hashlib.sha256(IMAGE).hexdigest()
+    with pytest.raises(U.UpdateError, match="checksum"):
+        _fetch(monkeypatch, tmp_path, IMAGE, "0" * 64)
+    with pytest.raises(U.UpdateError, match="size"):
+        _fetch(monkeypatch, tmp_path, IMAGE[:-4])
+    with pytest.raises(U.UpdateError, match="not an OpenZoom"):
+        _fetch(monkeypatch, tmp_path, bytes(F.FW_END))
+
+
+def test_assets_of_a_release():
+    assert F.find_screen_assets(_release())[0]["name"] == "openzoom_screen_v5_test.bin"
+    for rel in ({"assets": []}, {"assets": [{"name": "openzoom_screen_v5_test.bin"}]}, {"assets": [{"name": "openzoom_tkl_dyna.bin"}, {"name": "openzoom_tkl_dyna.bin.sha256"}]}):
+        with pytest.raises(U.UpdateError):
+            F.find_screen_assets(rel)
+
+
+def test_the_image_the_firmware_builds_passes_the_checks():
+    path = os.path.join(HERE, "..", "..", "firmware", "screen", "app", "screen.bin")
+    if not os.path.exists(path):
+        pytest.skip("screen.bin is built by firmware/screen/app/build.sh")
+    F.check_image(open(path, "rb").read())

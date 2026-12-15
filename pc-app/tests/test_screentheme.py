@@ -525,8 +525,9 @@ def test_now_playing_page_from_the_pc(c_renderer, tmp_path, opts):
 
 def test_song_name_rows():
     texts = lambda title, **o: [(w.scale, w.text) for w in T.now_playing_widgets(o, "", title) if w.type == T.T_TEXT]
-    assert texts("Faren Vild") == [(3, "Faren"), (3, "Vild")]                              # two rows in large letters
-    assert texts("I Troldskog Faren Vild") == [(2, "I Troldskog"), (2, "Faren Vild")]      # too long for that: small ones
+    assert texts("Faren Vild") == [(3, "Faren Vild")]                                      # one row in large letters
+    assert texts("I Troldskog Faren Vild") == [(3, "I Troldskog"), (3, "Faren Vild")]      # two rows in large letters
+    assert [s for s, _ in texts("A Much Longer Song Name That Goes On")] == [2, 2, 2]      # too long for that: small ones
     assert len(texts("word " * 40)) == 4 and texts("word " * 40)[-1][1].endswith("...")
     assert not any(w.slot == T.SLOTS["media_left"] for w in T.now_playing_widgets({}, "A", "B") if w.type == T.T_VALUE)
 
@@ -570,9 +571,13 @@ def test_notifications_page_from_the_pc(c_renderer, tmp_path, show):
         c = c_picture(c_renderer, tmp_path, _plain_theme(), T.State(), page, mask=0x7F, extra_env={"TH_NOTIF": str(tmp_path / "nt.ozt")})
         assert c == list(T.render(_plain_theme(), T.State(), page, mask=0x7F, notif=page_img))
         ws = T.parse(page_img)[2]
-        assert all(w.x + 6 * w.scale * len(w.text) - w.scale <= 320 and w.y + 7 * w.scale <= 172 for w in ws)
-        rows = sorted(w.y for w in ws if w.y > 40)
-        assert all(b - a >= 18 for a, b in zip(rows, rows[1:]))
+        letters = T.system_font({})
+        for w in ws:
+            if w.type in (T.T_TEXT, T.T_PARA):
+                rows = w.text.split("\n")
+                assert all(w.x + letters.width(r, w.font, w.scale) <= 320 if w.align == T.LEFT else letters.width(r, w.font, w.scale) <= w.x for r in rows)
+                high = letters.height(w.font, w.scale, rows[0])
+                assert w.y + (len(rows) - 1) * (w.h if w.type == T.T_PARA else 0) + high <= 172
         assert ws[0].text == str(len(items))
 
 
@@ -670,7 +675,7 @@ def test_values_on_the_status_page(c_renderer, tmp_path, preset):
 
 
 def test_a_spot_without_room_is_reported():
-    o = T.options("Classic", **ALL_SPOTS)                       # large letters, with the Caps Lock badge in the bottom row
+    o = T.options("Classic", screen_font="pixel", **ALL_SPOTS)  # large pixel letters, with the Caps Lock badge in the bottom row
     assert T.spots_without_room(o) == ["spot_low"]
     assert T.spots_without_room({**o, "show_caps": False}) == [] and T.spots_without_room(T.options("Classic")) == []
 

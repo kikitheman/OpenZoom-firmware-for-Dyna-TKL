@@ -105,7 +105,7 @@ def test_pages_of_long_messages(c_renderer, tmp_path):  # noqa: F811
     got = T.notification_pages({"nt_show": 2}, ITEMS)
     which = [i for i, _ in got]
     assert which == [0] + [1] * (len(got) - 2) + [2] and which.count(1) >= 3
-    text = " ".join(w.text for i, img in got if i == 1 for w in T.parse(img)[2] if w.y >= 60)
+    text = " ".join(w.text.replace("\n", " ") for i, img in got if i == 1 for w in T.parse(img)[2] if w.type == T.T_PARA)
     assert text.split() == ["word"] * 90                        # nothing of it is missing
     many = T.notification_pages({"nt_show": 2}, [("An App With A Long Name", "Somebody with a long name", "x" * 4000)] * 40)
     assert len(many) == T.NOTIF_PAGES
@@ -113,9 +113,12 @@ def test_pages_of_long_messages(c_renderer, tmp_path):  # noqa: F811
     assert T.notification_pages({"nt_show": 0}, ITEMS) == [] == T.notification_pages({"nt_show": 2}, [])
     for _, img in got + many[-2:]:
         assert len(img) <= T.PC_PAGE_MAX
+        letters = T.system_font({})
         for w in T.parse(img)[2]:
-            wide = 6 * w.scale * len(w.text) - w.scale
-            assert wide <= (w.x if w.align == T.RIGHT else 320 - w.x) and w.y + 7 * w.scale <= 172
+            if w.type in (T.T_TEXT, T.T_PARA):
+                rows = w.text.split("\n")
+                assert all(letters.width(r, w.font, w.scale) <= (w.x if w.align == T.RIGHT else 320 - w.x) for r in rows)
+                assert w.y + (len(rows) - 1) * (w.h if w.type == T.T_PARA else 0) + letters.height(w.font, w.scale, rows[0]) <= 172
         (tmp_path / "nt.ozt").write_bytes(img)
         page = SPECTRUM_PAGE - 4
         c = c_picture(c_renderer, tmp_path, _plain_theme(), T.State(), page, mask=0x7F, extra_env={"TH_NOTIF": str(tmp_path / "nt.ozt")})

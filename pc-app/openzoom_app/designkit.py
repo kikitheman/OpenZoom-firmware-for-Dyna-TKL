@@ -46,6 +46,7 @@ class Kit:
         self.o = o
         self.fonts, self._ids = [], {}
         self.widgets = []
+        self.letters = T.system_font(o)
         self.pic = None
         self.mid_row = False                     # rows() put something below the clock
         self.missing = []                        # spot_ options without a place or room here
@@ -117,7 +118,7 @@ class Kit:
     def font(self, names, px):
         """-> the id of the first installed font of "a.ttf,b.ttf" (0 = the screen's own small font if none is). px is the line
         height, at most 64; at most four different fonts in a design."""
-        path = T.find_font(names)
+        path = T.look_font(self.o, names)
         if not path:
             return 0
         key = (path, px)
@@ -130,7 +131,7 @@ class Kit:
         return self.fonts[fid - 1] if fid else None
 
     def width(self, fid, text):
-        return sum(T._glyph_width(self.face(fid), 1 if fid else 2, c) for c in text)
+        return sum(T._glyph_width(self.face(fid), 1, c) for c in text) if fid else self.letters.width(text, 0, 2)
 
     def height(self, fid):
         return self.face(fid).height if fid else 16
@@ -152,11 +153,12 @@ class Kit:
         flags = (T.TIME_SECONDS if o["seconds"] else 0) | (T.TIME_12H if o["hour12"] else 0) | (T.TIME_AMPM if o["hour12"] and o["ampm"] else 0)
         widest = ("12:" if o["hour12"] else "20:") + "00" + (":00" if o["seconds"] else "") + (" PM" if o["hour12"] and o["ampm"] else "")
         kw = {"anim": T.A_PULSE, "aperiod": 40, "alt": T.hex565(pulse)} if pulse else {}
-        if not T.find_font(names):
+        path = T.look_font(o, names)
+        if not path:
             sc = max(1, min(8, w // (6 * len(widest)), h // 8))
             return self._add(T.T_TIME, x, y + (h - 8 * sc) // 2, 0, align, fg, flags=flags, scale=sc, **kw)
         for px in range(min(T.FONT_MAX, h), 15, -2):
-            f = T.font_from_file(T.find_font(names), px, 4, last=ord("P" if o["hour12"] and o["ampm"] else ":"))      # digits, ":", "-" (A, M, P)
+            f = T.font_from_file(path, px, 4, last=ord("P" if o["hour12"] and o["ampm"] else ":"))      # digits, ":", "-" (A, M, P)
             if sum(T._glyph_width(f, 1, c) for c in widest) <= w:
                 break
         self.fonts.append(f)
@@ -215,9 +217,9 @@ class Kit:
     # ---- the rows of text
     def _wide(self, names, px, *texts):
         """Pixels the widest of the texts takes in this font and size."""
-        path = T.find_font(names)
+        path = T.look_font(self.o, names)
         if not path:
-            return max(12 * len(t) for t in texts)
+            return max(self.letters.width(t, 0, 2) for t in texts)
         if (path, px) not in _faces:
             _faces[path, px] = T.font_from_file(path, px, 4)
         return max(sum(T._glyph_width(_faces[path, px], 1, c) for c in t) for t in texts)
@@ -330,4 +332,4 @@ def build(o):
 
 
 _made, _faces = {}, {}
-_USED = ("design", "motion", "bg", "start_page", "hour12", "seconds", "ampm", "date_format", "label", "text_size", "big_clock")
+_USED = ("design", "motion", "bg", "start_page", "hour12", "seconds", "ampm", "date_format", "label", "text_size", "big_clock", "screen_font")

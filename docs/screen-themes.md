@@ -188,3 +188,18 @@ into RAM code). The flash routines are `noinline` too, so they stay separate RAM
 Checked on the disassembly: every function that holds a flash or cache ROM address, and everything it calls, is in
 RAM and calls no flash code. Not yet run on the module: start-up, uploads and the picture page need checking there.
 
+
+## System letters, the Screen font and rows of text (design3 firmware and later) [built; not yet on the screen]
+Text in **font 0** (the old "built-in 5 x 7 font" of widgets) is now drawn with a *system set* of smooth bitmap letters, chosen by the widget's
+scale (1 to 8): scales 2, 3 and 4 have every letter and figure of ASCII, 6 and 8 only what clocks and values need (figures, ":", ".", "-",
+"%", the degree sign, C, F, A, M, P); 5 and 7 borrow the next smaller set. A text that lacks a letter of its size is drawn at twice a smaller
+size, or with the old pixel letters if there is none. **Font number 5** is the *body text* (20 pixels high, every letter): the built-in
+pages, the menu, banners and the pages the PC makes use it.
+- The set: 9 offsets (u32, from the start of the set; scale 1 to 8, then the body text; 0 = none) and fonts as in a theme, glyph offsets
+  counted from the start of the set. The firmware has its own (`sysfont.h`, "Ubuntu derivative OpenZoom").
+- A theme can bring a set of its own: u32 at header offset 36 = offset of the set; 1 = the old 5 x 7 pixel letters; 0 = the firmware's.
+  An invalid set makes the whole theme invalid (the firmware then shows its built-in look). App option `screen_font`: "" Ubuntu, "own" each
+  look keeps its own fonts, "pixel", or the path of a TrueType / OpenType file (made into a set by `sysfont.from_file`).
+- New widget type **TW_PARA (24)**: rows of text split by newlines in the text (255 characters in all, 47 a row), `h` = pixels from row to row, left
+  aligned. Drawn once with the page. Used by the notifications pages.
+- Font number 5 and font 0 are allowed in widgets of any theme; fonts 1 to 4 are the theme's own as before. TH_FONT_MAX is 96 pixels.

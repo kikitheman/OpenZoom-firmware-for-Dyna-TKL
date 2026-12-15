@@ -10,6 +10,8 @@ import math
 import os
 import struct
 
+from . import sysfont
+
 WIDTH, HEIGHT = 320, 172
 MAGIC = b"OZT1"
 HEADER = 64
@@ -24,13 +26,13 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON, T_MOTION) = range(1, 24)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON, T_MOTION, T_PARA) = range(1, 25)
 BANDS_MAX = 24                    # spectrum bands the screen can show (command 0x75)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
            T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon",
-           T_MOTION: "moving dots"}
+           T_MOTION: "moving dots", T_PARA: "rows of text"}
 (M_FALL, M_RISE, M_TWINKLE, M_DRIFT, M_RAIN) = range(5)     # what the dots of a T_MOTION widget do (its flags)
 DOTS_MAX = 32
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
@@ -264,6 +266,7 @@ class Theme:
         self.bg, self.start_page = bg, start_page
         self.widgets = widgets or []
         self.fonts = fonts or []
+        self.system = None                      # the letters without a font: None = the firmware's, sysfont.PIXEL, or a SystemFont
 
     def build(self) -> bytes:
         if len(self.widgets) > MAX_WIDGETS:
@@ -271,7 +274,7 @@ class Theme:
         if len(self.fonts) > MAX_FONTS:
             raise ThemeError(f"At most {MAX_FONTS} fonts.")
         for w in self.widgets:
-            if w.font > len(self.fonts) or not 1 <= w.scale <= 8 or w.align > 2 or len(w.text.encode("latin-1", "replace")) > TEXT_MAX:
+            if len(self.fonts) < w.font != sysfont.BODY or not 1 <= w.scale <= 8 or w.align > 2 or len(w.text.encode("latin-1", "replace")) > (255 if w.type == T_PARA else TEXT_MAX):
                 raise ThemeError("An item has a font, scale, alignment or text the screen cannot use.")
         if sum(1 for w in self.widgets if w.type == T_PAGE) >= MAX_PAGES:
             raise ThemeError(f"At most {MAX_PAGES} pages.")
@@ -315,16 +318,30 @@ class Theme:
             for i, (gw, bits) in enumerate(f.glyphs):
                 struct.pack_into("<BBBBI", out, ent + 8 * i, gw, 0, 0, 0, len(out))
                 out += bits
+        sys_at = 0
+        if self.system is None or self.system == sysfont.PIXEL:
+            sys_at = self.system or 0
+        else:
+            out += bytes(-len(out) % 4)
+            sys_at = len(out)
+            out += self.system.data
         if len(out) > MAX_IMAGE:
             raise ThemeError(f"The theme is {len(out) // 1024} KB; the screen keeps {MAX_IMAGE // 1024} KB. "
                              "Use a smaller font size or fewer bits per pixel.")
         struct.pack_into("<4sIBBBBHHI", out, 0, MAGIC, len(out), 2, len(self.widgets), self.start_page, 0, self.bg, 0, woff)
         for i, off in enumerate(font_offs):
             struct.pack_into("<I", out, 20 + 4 * i, off)
+        struct.pack_into("<I", out, 36, sys_at)
         return bytes(out)
 
 
 # ---------------------------------------------------------------- reading an image back (the firmware's checks)
+
+def system_of(img: bytes) -> "sysfont.SystemFont":
+    """The letters the screen uses for everything without a font of its own while this theme is on it."""
+    at = struct.unpack_from("<I", img, 36)[0]
+    return sysfont.default() if at == 0 else sysfont.PIXELS if at == sysfont.PIXEL else sysfont.unpack(img[at:])
+
 
 def parse(img: bytes):
     """-> (bg, start_page, widgets, fonts) for a valid OZT1 image; ThemeError otherwise (the checks th_valid makes)."""
@@ -363,7 +380,7 @@ def parse(img: bytes):
         if wsize == 32:
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t > T_MOTION or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+        if (t == 0 or t > T_PARA or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
                 or t == T_MOTION and (not 1 <= dec <= DOTS_MAX or flags > M_RAIN or not w or not h or x + w > WIDTH or y + h > HEIGHT)
                 or (t in (T_VALUE, T_BAR, T_STRING, T_PET, T_ICON) and slot >= VALUES) or (t == T_SPECTRUM and not 1 <= dec <= BANDS_MAX)):
@@ -371,7 +388,7 @@ def parse(img: bytes):
         text = ""
         if toff:
             e = img.index(b"\0", toff) if b"\0" in img[toff:] else size
-            text = img[toff:min(e, toff + TEXT_MAX)].decode("latin-1")
+            text = img[toff:min(e, toff + (255 if t == T_PARA else TEXT_MAX))].decode("latin-1")
         widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit, anim, aperiod,
                               img[x | y << 16:][:PICTURE_BYTES] if t == T_BACKDROP and flags == B_PICTURE else None))
     return bg, start, widgets, fonts
@@ -837,26 +854,36 @@ class BandState:
 PC_PAGE_MAX = 448                       # bytes the screen keeps for each page the PC designs (screen.c PC_PAGE_MAX)
 
 
-def wrap(text: str, chars: int):
-    """-> (rows of at most `chars` letters, True if a word had to be cut in two)."""
+def wrap(text: str, width: int, wide=len, chars=10 ** 6):
+    """-> (rows at most `width` wide, measured by wide(text), and at most `chars` letters long; True if a word had to be cut)."""
     rows, cut = [], False
+    fits = lambda t: wide(t) <= width and len(t) <= chars
     for word in text.split():
-        if rows and len(rows[-1]) + 1 + len(word) <= chars:
+        if rows and fits(rows[-1] + " " + word):
             rows[-1] += " " + word
             continue
-        while len(word) > chars:
-            rows.append(word[:chars])
-            word, cut = word[chars:], True
+        while not fits(word) and len(word) > 1:
+            n = 1
+            while n < len(word) - 1 and fits(word[:n + 1]):
+                n += 1
+            rows.append(word[:n])
+            word, cut = word[n:], True
         rows.append(word)
     return rows, cut
 
 
-def _cut(rows, n, chars):
+def _one(text, width, wide=len, chars=10 ** 6, more=False):
+    """The text, or its beginning and "..." if it is wider (or more: if something follows)."""
+    if not more and wide(text) <= width and len(text) <= chars:
+        return text
+    while text and (wide(text.rstrip() + "...") > width or len(text.rstrip()) + 3 > chars):
+        text = text[:-1]
+    return text.rstrip() + "..."
+
+
+def _cut(rows, n, width, wide=len, chars=10 ** 6):
     """At most n rows; what does not fit ends in "..."."""
-    if len(rows) <= n:
-        return rows
-    last = rows[n - 1]
-    return rows[:n - 1] + [(last if len(last) <= chars - 3 else last[:chars - 3]).rstrip() + "..."]
+    return rows if len(rows) <= n else rows[:n - 1] + [_one(rows[n - 1], width, wide, chars, True)]
 
 
 def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
@@ -866,7 +893,9 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
     c_artist, c_title, c_time, c_line, c_left, c_track = (hex565(o["np_c%d" % i]) for i in (1, 2, 3, 4, 5, 6))
     back = hex565(o["np_bg"])
     x, width = 6, (COVER_X - 12 if o["np_cover"] else WIDTH - 12)
-    fit = lambda sc: min(TEXT_MAX, (width + sc) // (6 * sc))
+    fit = lambda sc: min(TEXT_MAX, (width + sc) // (6 * sc))        # letters of a scrolling row
+    letters = system_font(o)
+    wide = lambda sc: lambda t: letters.width(t, 0, sc)
     ws = []
     nothing = not (artist or title)
     bottom = HEIGHT - 8
@@ -891,7 +920,7 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
             ws.append(Widget(T_STRING, x, y, 0, 2, LEFT, fg=c_artist, bg=back, slot=STR_ARTIST, dec=fit(2)))
             y += 18
         else:
-            for r in _cut(wrap(artist, fit(2))[0], 2, fit(2)):
+            for r in _cut(wrap(artist, width, wide(2), TEXT_MAX)[0], 2, width, wide(2), TEXT_MAX):
                 ws.append(Widget(T_TEXT, x, y, 0, 2, LEFT, fg=c_artist, bg=back, text=r))
                 y += 18
         y += 6
@@ -900,10 +929,10 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
         return ws
     for sc in (3, 2):
         n = min(title_rows, 2 if sc == 3 else 4, max(1, (bottom - y + 2 * sc) // (9 * sc)))
-        rows, cut = wrap(title, fit(sc))
+        rows, cut = wrap(title, width, wide(sc), TEXT_MAX)
         if sc == 2 or (len(rows) <= n and not cut):
             break
-    for r in _cut(rows, n, fit(sc)):
+    for r in _cut(rows, n, width, wide(sc), TEXT_MAX):
         ws.append(Widget(T_TEXT, x, y, 0, sc, LEFT, fg=c_title, bg=back, text=r))
         y += 9 * sc
     return ws
@@ -921,55 +950,95 @@ def now_playing_page(o, artist="", title="") -> bytes:
 NOTIF_APP, NOTIF_SENDER, NOTIF_MESSAGE = 0, 1, 2      # option nt_show: how much of a notification the screen shows
 
 
+NOTIF_KEYS = ("nt_show", "bg", "accent", "text", "dim", "back_kind", "back_c1", "back_c2", "screen_font")       # the options these pages use
+NOTIF_PAGES = 18                        # pages the screen keeps for browsing (screen.c NT_MAX)
+_LEFT, _RIGHT, _LINE = 10, WIDTH - 10, 22
+_ROW_MAX = 47                           # letters the firmware draws in a row of a paragraph (theme.h th_para)
+
+
+class _NotifPage:
+    """A notifications page in the colours and letters of the main page."""
+
+    def __init__(self, o):
+        o = {**DEFAULT_OPTIONS, **o}
+        self.bg = hex565(o["bg"])
+        self.accent, self.text, self.dim = (hex565(o[k]) for k in ("accent", "text", "dim"))
+        self.letters, self.ws = system_font(o), []
+        kind = int(o["back_kind"])
+        self.flags = F_TRANS if kind in (B_VGRADIENT, B_HGRADIENT) else 0        # patterns would make small text hard to read
+        if self.flags:
+            self.ws.append(Widget(T_BACKDROP, w=8, fg=hex565(o["back_c1"]), bg=hex565(o["back_c2"]), flags=kind))
+
+    def wide(self, t):
+        return self.letters.width(t)
+
+    def put(self, x, y, t, fg, align=LEFT, scale=0):
+        """One row: body text, or system letters of this scale."""
+        if t:
+            self.ws.append(Widget(T_TEXT, x, y, 0 if scale else sysfont.BODY, scale or 1, align, fg=fg, bg=self.bg, text=t, flags=self.flags))
+
+    def line(self, y):
+        self.ws.append(Widget(T_RECT, _LEFT, y, w=_RIGHT - _LEFT, h=1, fg=self.dim))
+
+    def rows(self, y, rows, fg, scale=0, pitch=_LINE):
+        if rows:
+            self.ws.append(Widget(T_PARA, _LEFT, y, 0 if scale else sysfont.BODY, scale or 1, h=pitch, fg=fg, bg=self.bg, text="\n".join(rows), flags=self.flags))
+
+    def wrap(self, t):
+        return wrap(t, _RIGHT - _LEFT, self.wide, _ROW_MAX)[0]
+
+    def one(self, t, chars=TEXT_MAX):
+        return _one(t, _RIGHT - _LEFT, self.wide, chars)
+
+    def cut(self, rows, n):
+        return _cut(rows, n, _RIGHT - _LEFT, self.wide, _ROW_MAX)
+
+    def build(self):
+        return Theme(self.bg, 0, self.ws).build()
+
+    def fits(self):
+        return all(len(w.text) <= 255 for w in self.ws) and len(self.build()) <= PC_PAGE_MAX
+
+
 def notifications_page(o, items) -> bytes:
     """The notifications page as command 0x7B carries it. items: [(app, title, text)], newest first, already in the
     screen's letters. Nothing scrolls: what is too long goes on rows or ends in "..."."""
     show = {**DEFAULT_OPTIONS, **o}["nt_show"]
-    chars = 25                                             # a row of size 2 letters across the screen
     counts = {}
     for app, _, _ in items:
         counts[app] = counts.get(app, 0) + 1
     by_app = sorted(counts.items(), key=lambda kv: -kv[1])
 
-    def one(s, n=chars):
-        return s if len(s) <= n else s[:n - 3].rstrip() + "..."
-
-    def build(rows, summary):
+    def make(n, summary):
+        p = _NotifPage(o)
         number = str(len(items))
-        ws = [Widget(T_TEXT, 6, 8, 0, 4, LEFT, fg=GREEN if items else _DIM, bg=BLACK, text=number)]
-
-        def text(x, y, sc, s, fg):
-            if s:
-                ws.append(Widget(T_TEXT, x, y, 0, sc, LEFT, fg=fg, bg=BLACK, text=s))
-        text(16 + 24 * len(number), 16, 2, ("NOTIFICATION" + "S" * (len(items) > 1)) if items else "NO NOTIFICATIONS", _DIM)
+        p.put(_LEFT, 4, number, p.accent if items else p.dim, scale=4)
+        p.put(_LEFT + 10 + p.letters.width(number, 0, 4), 12, ("notification" + "s" * (len(items) > 1)) if items else "notifications", p.dim)
         if items and show != NOTIF_APP:
-            text(230, 3, 1, "FN+ENTER: READ", _DIM)
+            p.put(_RIGHT, 12, "Fn+Enter", p.dim, RIGHT)
+        p.line(41)
         if not items:
-            return ws
+            return p
         app, title, body = items[0]
         if show == NOTIF_APP:
-            for i, (a, n) in enumerate(by_app[:4]):
-                text(6, 54 + 29 * i, 3, one("%d %s" % (n, a), 17), WHITE)
-        elif show == NOTIF_SENDER:
-            for i, (a, t, _) in enumerate(items[:5 if summary else rows]):
-                text(6, 54 + 23 * i, 2, one("%s: %s" % (a, t) if t else a), CYAN if i == 0 else WHITE)
+            p.rows(50, [_one("%d  %s" % (c, a), _RIGHT - _LEFT, lambda t: p.letters.width(t, 0, 3), _ROW_MAX) for a, c in by_app[:4]], p.text, 3, 30)
+            return p
+        names = ["%s: %s" % (a, t) if t else a for a, t, _ in items]
+        p.put(_LEFT, 49, p.one(names[0]), p.accent)
+        if show == NOTIF_SENDER:
+            p.rows(73, [p.one(t, _ROW_MAX) for t in names[1:1 + n]], p.text)
         else:
-            text(6, 48, 2, one("%s: %s" % (app, title) if title else app), CYAN)
-            for i, r in enumerate(_cut(wrap(body, chars)[0], rows, chars)):
-                text(6, 70 + 18 * i, 2, r, WHITE)
+            p.rows(73, p.cut(p.wrap(body), n), p.text)
             if summary and len(items) > 1:
-                text(6, 150, 2, one("  ".join("%d %s" % (n, a) for a, n in by_app)), _DIM)
-        return ws
+                p.put(_LEFT, 148, p.one("  ".join("%d %s" % (c, a) for a, c in by_app)), p.dim)
+        return p
     # a long message takes the place of the row with the other apps
-    short = len(wrap(items[0][2], chars)[0]) <= 4 if items else True
-    for rows, summary in (((4, True),) if short else ()) + ((5, False), (4, False), (3, False), (2, False)):
-        img = Theme(BLACK, 0, build(rows, summary)).build()
-        if len(img) <= PC_PAGE_MAX:
+    short = bool(items) and len(_NotifPage(o).wrap(items[0][2])) <= 3
+    for n, summary in (((3, True),) if short and show == NOTIF_MESSAGE else ()) + tuple((n, False) for n in (4, 3, 2, 1)):
+        p = make(n, summary)
+        if p.fits():
             break
-    return img
-
-
-NOTIF_PAGES = 18                        # pages the screen keeps for browsing (screen.c NT_MAX)
+    return p.build()
 
 
 def notification_pages(o, items) -> list:
@@ -977,32 +1046,27 @@ def notification_pages(o, items) -> list:
     items, page image)]. Nothing if the option shows app names only: there is nothing to read then."""
     if {**DEFAULT_OPTIONS, **o}["nt_show"] == NOTIF_APP:
         return []
-    chars, rows_per = 25, 6
-
-    def one(s, n):
-        return s if len(s) <= n else s[:n - 3].rstrip() + "..."
 
     def page(i, rows, more):
         app, title, _ = items[i]
-        place = "%d/%d" % (i + 1, len(items))
-        ws = [Widget(T_TEXT, 6, 5, 0, 3, LEFT, fg=CYAN, bg=BLACK, text=one(app, 17 - len(place) * 2 // 3)),
-              Widget(T_TEXT, 314, 9, 0, 2, RIGHT, fg=_DIM, bg=BLACK, text=place)]
-        if title:
-            ws.append(Widget(T_TEXT, 6, 36, 0, 2, LEFT, fg=GREEN, bg=BLACK, text=one(title, chars)))
-        ws += [Widget(T_TEXT, 6, 62 + 18 * r, 0, 2, LEFT, fg=WHITE, bg=BLACK, text=t) for r, t in enumerate(rows) if t]
-        if more:
-            ws.append(Widget(T_TEXT, 314, 28, 0, 1, RIGHT, fg=_DIM, bg=BLACK, text="MORE"))
-        return Theme(BLACK, 0, ws).build()
-    out = []
-    for i, (_, _, body) in enumerate(items):
-        rows = wrap(body, chars)[0]
+        p = _NotifPage(o)
+        place = "%d/%d%s" % (i + 1, len(items), " >" if more else "")
+        p.put(_LEFT, 6, _one(app, _RIGHT - _LEFT - 12 - p.wide(place), lambda t: p.letters.width(t, 0, 3), TEXT_MAX), p.accent, scale=3)
+        p.put(_RIGHT, 9, place, p.dim, RIGHT)
+        p.line(34)
+        p.put(_LEFT, 38, p.one(title), p.dim)
+        p.rows(60 if title else 40, rows, p.text)
+        return p
+    out, metrics = [], _NotifPage(o)
+    for i, (_, title, body) in enumerate(items):
+        rows = metrics.wrap(body)
         while True:
-            n = rows_per
-            while len(page(i, rows[:n], True)) > PC_PAGE_MAX:
+            n = 5 if title else 6
+            while n > 1 and not page(i, rows[:n], True).fits():
                 n -= 1
             if len(out) + 2 + len(items) - 1 - i > NOTIF_PAGES:   # keep room for the others
-                rows = _cut(rows, n, chars)
-            out.append((i, page(i, rows[:n], len(rows) > n)))
+                rows = metrics.cut(rows, n)
+            out.append((i, page(i, rows[:n], len(rows) > n).build()))
             rows = rows[n:]
             if not rows or len(out) >= NOTIF_PAGES:
                 break
@@ -1042,53 +1106,53 @@ def _builtin_widgets(k: int) -> list:
     S = SLOTS
     ws = []
 
-    def text(x, y, sc, t, fg=_DIM, align=LEFT):
-        ws.append(Widget(T_TEXT, x, y, 0, sc, align, fg=fg, bg=BLACK, text=t))
+    def body(x, y, t, fg=_DIM, align=LEFT):
+        ws.append(Widget(T_TEXT, x, y, sysfont.BODY, 1, align, fg=fg, bg=BLACK, text=t))
 
     def val(x, y, sc, slot, unit="", dec=0, fg=WHITE, warn=0, crit=0, flags=0, align=LEFT):
         ws.append(Widget(T_VALUE, x, y, 0, sc, align, fg=fg, bg=BLACK, alt=YELLOW, alt2=RED, slot=S[slot], dec=dec,
                          warn=warn, crit=crit, text=unit, flags=flags))
 
     def string(x, y, sc, slot, chars, fg=WHITE):
-        ws.append(Widget(T_STRING, x, y, 0, sc, LEFT, fg=fg, bg=BLACK, slot=slot, dec=chars))
+        ws.append(Widget(T_STRING, x, y, 0 if sc else sysfont.BODY, sc or 1, LEFT, fg=fg, bg=BLACK, slot=slot, dec=chars))
 
     def bar(x, y, w, h, slot, warn=0, crit=0):
         ws.append(Widget(T_BAR, x, y, w=w, h=h, fg=GREEN, bg=_TRACK, alt=YELLOW, alt2=RED, slot=S[slot], warn=warn, crit=crit))
     if k == 0:
         return system_page(options(), BLACK)[1:]
     if k == 1:                                                              # weather
-        string(6, 6, 2, STR_WEATHER, 17, CYAN)                              # the city; the icon says the rest
-        val(8, 36, 8, "wx_temp", "C", fg=WHITE, warn=30, crit=38)
+        string(6, 4, 0, STR_WEATHER, 19, CYAN)                              # the city; the icon says the rest
+        val(8, 36, 8, "wx_temp", DEGREE + "C", fg=WHITE, warn=30, crit=38)
         ws.append(Widget(T_ICON, 218, 6, fg=WHITE, bg=BLACK, slot=S["wx_code"]))
-        for x, y, label, slot, unit in ((6, 116, "HI", "wx_hi", "C"), (150, 116, "LO", "wx_lo", "C"),
-                                        (6, 146, "HUM", "wx_hum", "%"), (150, 146, "WIND", "wx_wind", "KMH")):
-            text(x, y + 6, 2, label)
-            val(x + 54, y, 3, slot, unit)
+        for x, y, label, slot, unit in ((6, 114, "High", "wx_hi", DEGREE + "C"), (156, 114, "Low", "wx_lo", DEGREE + "C"),
+                                        (6, 144, "Humid", "wx_hum", "%"), (156, 144, "Wind", "wx_wind", " km/h")):
+            body(x, y + 3, label)
+            val(x + (74 if label == "Humid" else 62), y, 3, slot, unit)
     elif k == 2:                                                            # notifications
-        text(6, 6, 2, "NOTIFICATIONS")
+        body(6, 5, "Notifications")
         val(8, 32, 8, "notif_count", fg=GREEN, warn=1, crit=10)
-        string(6, 100, 2, STR_NOTIF, 25, CYAN)
-        string(6, 132, 2, STR_NOTIF_SUM, 25, _DIM)
+        string(6, 108, 0, STR_NOTIF, 27, CYAN)
+        string(6, 138, 0, STR_NOTIF_SUM, 27, _DIM)
     elif k == 3:                                                            # now playing
-        string(6, 10, 2, STR_ARTIST, 12, CYAN)          # the cover takes COVER x COVER at COVER_X, COVER_Y
+        string(6, 8, 0, STR_ARTIST, 12, CYAN)          # the cover takes COVER x COVER at COVER_X, COVER_Y
         string(6, 36, 3, STR_TITLE, 8, WHITE)
         val(6, 84, 3, "media_pos", flags=1, fg=WHITE)
         val(6, 112, 3, "media_left", flags=1, fg=_DIM)  # the time left, negative: -2:31
         bar(6, 146, 144, 18, "media_progress")
     elif k == 6:                                                            # audio spectrum (command 0x75)
-        text(6, 6, 2, "SPECTRUM")
+        body(6, 4, "Spectrum")
         ws.append(Widget(T_SPECTRUM, 6, 28, 0, 2, LEFT, w=308, h=136, fg=GREEN, bg=BLACK, alt=YELLOW, alt2=RED, dec=SPECTRUM_BARS,
                          warn=60, crit=85))
     elif k == 5:                                                            # typing pet
         ws.append(Widget(T_PET, 16, 24, 0, 8, LEFT, fg=rgb565(255, 170, 60), bg=BLACK, alt=rgb565(255, 120, 140), slot=S["wpm"]))
-        text(168, 24, 2, "WORDS/MIN")
+        body(168, 22, "Words/min")
         val(168, 48, 6, "wpm")
-        text(168, 104, 2, "KEYS")
+        body(168, 102, "Keys")
         val(168, 128, 4, "keys")
     else:                                                                   # timer
         ws.append(Widget(T_TIMER, 160, 10, 0, 3, CENTRE, fg=_DIM, bg=BLACK, flags=2))
         ws.append(Widget(T_TIMER, 160, 50, 0, 7, CENTRE, fg=WHITE, bg=BLACK))
-        text(160, 140, 2, "START IT FROM THE APP", align=CENTRE)
+        body(160, 138, "Start it from the app", align=CENTRE)
     return ws
 
 
@@ -1151,7 +1215,9 @@ def _motion(cv, w, ms, boxes):
 def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
     """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page. media,
     notif: the pages from the PC (now_playing_page, notifications_page), instead of the built-in ones."""
-    bg, _, all_widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
+    theme = theme.build() if isinstance(theme, Theme) else theme
+    bg, _, all_widgets, fonts = parse(theme)
+    system = system_of(theme)
     s = state or State()
     pages = split_pages(all_widgets, bg)
     pc = {2: notif, 3: media}
@@ -1170,6 +1236,13 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
             continue
         if w.type == T_BAR:
             _bar(cv, w, s)
+            continue
+        if w.type == T_PARA:
+            for i, row in enumerate(w.text.split("\n")):
+                x, (font, scale) = w.x, system.face(w.font, w.scale, row)
+                for ch in row:
+                    _draw_char(cv, font, scale, x, w.y + i * w.h, ch, w.fg, w.bg, bool(w.flags & F_TRANS))
+                    x += _glyph_width(font, scale, ch)
             continue
         if w.type == T_SPECTRUM:
             _spectrum(cv, w, s.bands)
@@ -1195,17 +1268,17 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
         if c is None:
             continue
         text, fg, tbg = c
-        font = fonts[w.font - 1] if w.font else None
-        tw = sum(_glyph_width(font, w.scale, ch) for ch in text)
+        font, scale = (fonts[w.font - 1], w.scale) if 0 < w.font <= MAX_FONTS else system.face(w.font, w.scale, text)
+        tw = sum(_glyph_width(font, scale, ch) for ch in text)
         x = w.x
         if w.align == CENTRE:
             x = x - tw // 2 if x > tw // 2 else 0
         elif w.align == RIGHT:
             x = x - tw if x > tw else 0
         for ch in text:
-            _draw_char(cv, font, w.scale, x, w.y, ch, fg, tbg, bool(w.flags & F_TRANS))
-            x += _glyph_width(font, w.scale, ch)
-        boxes.append((x - tw, w.y, tw, (font.height if font else 8) * w.scale))
+            _draw_char(cv, font, scale, x, w.y, ch, fg, tbg, bool(w.flags & F_TRANS))
+            x += _glyph_width(font, scale, ch)
+        boxes.append((x - tw, w.y, tw, (font.height if font else 8) * scale))
     for w in widgets:
         if w.type == T_MOTION:
             _motion(cv, w, s.ms, boxes)
@@ -1247,6 +1320,7 @@ DEFAULT_OPTIONS = {
     "bars": False, "bars_anim": 0, "bars_anim_t": 30, "bars_c1": "#00ffff", "bars_c2": "#ff00ff",
     # fonts a preset likes, tried in order (file names in the usual font folders); none found = built-in font
     "clock_font_try": "", "text_font_try": "",
+    "screen_font": "",       # the letters of the whole screen: "" = Ubuntu, "own" = each look its own, "pixel", or a font file
     "font_soft": 0,          # 0 as the font is drawn, 1 to 3 rounder and softer
 }
 
@@ -1323,11 +1397,27 @@ def find_font(names) -> str:
     return ""
 
 
+def look_font(o, names) -> str:
+    """The font file for a look that would like one of `names`: by the option screen_font. "" = the system letters."""
+    want = o.get("screen_font", "")
+    if want == "own":
+        return find_font(names)
+    if want == "pixel":
+        return ""
+    return want if want and os.path.isfile(want) else sysfont.bundled(names)
+
+
+def system_font(o) -> "sysfont.SystemFont":
+    """The letters of everything without a font of its own, by the option screen_font."""
+    want = o.get("screen_font", "")
+    return sysfont.PIXELS if want == "pixel" else sysfont.from_file(want) if want not in ("", "own") and os.path.isfile(want) else sysfont.default()
+
+
 def _face(o, which):
     """-> (Font or None, font id or 0) for 'clock' or 'text' from the options."""
     path, px = o[which + "_font"], int(o[which + "_font_px"])
     if not path and o.get(which + "_font_try"):
-        path = find_font(o[which + "_font_try"])
+        path = look_font(o, o[which + "_font_try"])
     if not path:
         return None
     return font_from_file(path, px, int(o["font_bpp"]), soft=int(o.get("font_soft", 0)))
@@ -1385,14 +1475,14 @@ SPOTS = {"Weather temperature": ("wx_temp", DEGREE + "C", "", "-20"), "Weather, 
 SPOT_KEYS = ("spot_top", "spot_mid", "spot_low")
 
 
-def _spot(name, left, right, y, font, fid, scale, fg, bg):
+def _spot(name, left, right, y, wide, fid, scale, fg, bg):
     """The widget for SPOTS[name] between the pixels left and right of a row: in the middle of the screen if it fits there,
     else in the middle of the gap; with the shorter text if the long one does not fit. None: no room."""
     if name not in SPOTS:
         return None
     slot, long, short, widest = SPOTS[name]
     for unit in (long, short):
-        w = sum(_glyph_width(font, scale, c) for c in widest + unit)
+        w = wide(widest + unit)(scale)
         if unit and w <= right - left:
             x = 160 if left <= 160 - w // 2 and 160 + w // 2 <= right else (left + right) // 2
             return Widget(T_VALUE, x, y, fid, scale, CENTRE, fg=fg, bg=bg, slot=SLOTS[slot], text=unit)
@@ -1427,6 +1517,13 @@ def spots_without_room(o: dict) -> list:
 def theme_from_options(o: dict) -> Theme:
     """The options (see DEFAULT_OPTIONS) -> a Theme. With no custom font and the Classic options the result draws
     exactly what the screen shows without a theme."""
+    th = _from_options(o)
+    system = system_font(o)
+    th.system = sysfont.PIXEL if system is sysfont.PIXELS else None if system is sysfont.default() else system
+    return th
+
+
+def _from_options(o: dict) -> Theme:
     made = _design(o)
     if made:
         th = made[0]
@@ -1440,7 +1537,7 @@ def theme_from_options(o: dict) -> Theme:
             page.insert(1, Widget(T_BACKDROP, w=int(o["back_period"]), fg=hex565(o["back_c1"]), bg=hex565(o["back_c2"]), flags=int(o["back_kind"])))
             th.widgets += page
         return th
-    fonts, ids = [], {}
+    fonts, ids, system = [], {}, system_font(o)
     for which in ("clock", "text"):
         f = _face(o, which)
         if f:
@@ -1480,18 +1577,18 @@ def theme_from_options(o: dict) -> Theme:
     if o["show_battery_icon"]:
         ws.append(Widget(T_BATTERY_ICON, 268, 12, 0, 1, LEFT, fg=text, bg=bg, alt=charging, alt2=low))
     def wide(*texts):                            # the widest of the texts a row's neighbour can show
-        return lambda sc: max(sum(_glyph_width(tfont, sc, c) for c in t) for t in texts)
+        return lambda sc: max(sum(_glyph_width(tfont, sc, c) for c in t) if tfont else system.width(t, 0, sc) for t in texts)
     gap, vs = 8, 1 if tfont else 2               # free pixels around a value; its scale (the built-in font one size smaller)
     lift = 0 if tfont else 4
     months = [_MONTHS[i:i + 3] for i in range(0, 36, 3)]
     bat = (260 if o["show_battery_icon"] else 312) - wide("100%")(ss) if o["show_battery_text"] else 268 if o["show_battery_icon"] else 320
     spots = [_spot(o["spot_top"], (8 + wide("2.4G", "USB", "BT2")(cns) if o["show_conn"] else 0) + gap, bat - gap,
-                   12 + lift if not tfont else top + max(0, (24 - small_h) // 2), tfont, tf, vs, text, bg)]
+                   12 + lift if not tfont else top + max(0, (24 - small_h) // 2), wide, tf, vs, text, bg)]
     band_top, band_bottom = 44, 132
     if o["spot_mid"] in SPOTS:
         days = wide(*[_DAYS[i:i + 3] for i in range(0, 21, 3)])(ss) + 8 if o["show_weekday"] else 0
         date = wide(*(["28 " + m for m in months] if int(o["date_format"]) & 3 == 3 else ["2028-08-28"]))(ss) + 8 if o["show_date"] else 0
-        spots.append(_spot(o["spot_mid"], days + gap, WIDTH - date - gap, 112 + lift, tfont, tf, vs, text, bg))
+        spots.append(_spot(o["spot_mid"], days + gap, WIDTH - date - gap, 112 + lift, wide, tf, vs, text, bg))
     if o["show_date"] or o["show_weekday"] or spots[-1] is not None and len(spots) > 1:
         band_bottom = 110
         dy = 112
@@ -1516,7 +1613,7 @@ def theme_from_options(o: dict) -> Theme:
             low_left = max(8, low_left + gap)
             caps_w = ws[-1]
             caps_x, low_left = low_left, low_left + wide("CAPS")(ss)
-        spots.append(_spot(o["spot_low"], low_left + gap, (312 - wide("WIN", "MAC")(ss) if o["show_os"] else 320) - gap, by + lift, tfont, tf, vs, text, bg))
+        spots.append(_spot(o["spot_low"], low_left + gap, (312 - wide("WIN", "MAC")(ss) if o["show_os"] else 320) - gap, by + lift, wide, tf, vs, text, bg))
         if o["show_caps"] and spots[-1]:
             caps_w.x = caps_x
     ws += [w for w in spots if w]

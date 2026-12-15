@@ -13,6 +13,7 @@ listed in `THIRD_PARTY.md`.
 | `LibreHardwareMonitor-THIRD-PARTY-NOTICES.txt` | Upstream notices of LibreHardwareMonitor v0.9.6, including the embedded PawnIO.Modules (LGPL-2.1) |
 | `tkdnd-license.terms` | tkdnd (Tcl extension inside tkinterdnd2) |
 | `zoom-sync-LICENSE.txt` | zoom-sync (credit for the screen frame format; no source included) |
+| `Ubuntu-Font-Licence-1.0.txt` | Ubuntu Font Family (the screen's letters, in the app and, as a bitmap version, in the screen firmware) |
 | `python-packages/` | Pillow, darkdetect, psutil, tkinterdnd2, bleak, PyInstaller, Python (PSF), Tcl and Tk: texts bundled in the PC app exe |
 
 Release rules:

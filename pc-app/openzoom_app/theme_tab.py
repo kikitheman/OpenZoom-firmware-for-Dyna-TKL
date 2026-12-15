@@ -11,6 +11,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 from . import brightness_card, designkit, designs, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme     # noqa: F401  (designs fills the list of presets)
 
 BUILTIN = "Built-in pixel font"
+SYS_UBUNTU, SYS_OWN, SYS_PIXEL = "Ubuntu (default)", "Each look's own font", "Old pixel letters"
 TEXT_SIZES = ("Small", "Medium", "Large")      # option text_size, for the picture designs
 NOTHING = "Nothing"
 QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
@@ -206,6 +207,17 @@ class ThemeTab(ttk.Frame):
         scb.bind("<<ComboboxSelected>>", lambda e: self._set("start_page", 1 if self.start_var.get() == "Picture" else 0))
 
         c = self._card(parent, "Fonts")
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(0, 2))
+        ttk.Label(row, text="Screen font", width=10).pack(side="left")
+        self.sysfont_var = tk.StringVar(value=self._sys_label(self.o.get("screen_font", "")))
+        self.sysfont_cb = ttk.Combobox(row, textvariable=self.sysfont_var, width=24, values=[SYS_UBUNTU, SYS_OWN, SYS_PIXEL, "Browse for a font file..."])
+        self.sysfont_cb.pack(side="left", padx=4)
+        self.sysfont_cb.bind("<<ComboboxSelected>>", lambda e: self._sysfont_chosen())
+        self.sysfont_cb.bind("<Button-1>", lambda e: self._load_fonts(), add="+")
+        ttk.Label(c, text="The letters of every page on the screen: the main page, the built-in pages, the menu and the notifications. "
+                          "Send the theme to put it on the screen. Ubuntu font by Canonical, under the Ubuntu Font Licence.",
+                  foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(0, 8))
         ttk.Label(c, text="Any font installed on this PC becomes a bitmap font on the screen.", foreground="gray",
                   wraplength=330).pack(anchor="w", pady=(0, 6))
         self.font_cb = {}
@@ -332,6 +344,7 @@ class ThemeTab(ttk.Frame):
         self.send_btn = ttk.Button(row, text="Send theme to screen", style="Accent.TButton", command=self.send)
         self.send_btn.pack(side="left")
         ttk.Button(row, text="Back to default", command=self.reset_default).pack(side="left", padx=8)
+        ttk.Button(row, text="Update screen firmware...", command=self.update_screen_firmware).pack(side="left")
         row = ttk.Frame(c)
         row.pack(fill="x", pady=(8, 0))
         ttk.Button(row, text="Save settings file...", command=self.save_file).pack(side="left")
@@ -348,6 +361,29 @@ class ThemeTab(ttk.Frame):
             self._fonts = T.installed_fonts()
             for cb in self.font_cb.values():
                 cb.config(values=[BUILTIN] + list(self._fonts) + ["Browse for a font file..."])
+            self.sysfont_cb.config(values=[SYS_UBUNTU, SYS_OWN, SYS_PIXEL] + list(self._fonts) + ["Browse for a font file..."])
+
+    def _sys_label(self, want):
+        return {"": SYS_UBUNTU, "own": SYS_OWN, "pixel": SYS_PIXEL}.get(want) or want.replace("\\", "/").rsplit("/", 1)[-1]
+
+    def _sysfont_chosen(self):
+        label = self.sysfont_var.get()
+        self._load_fonts()
+        if label == SYS_UBUNTU:
+            self._set("screen_font", "")
+        elif label == SYS_OWN:
+            self._set("screen_font", "own")
+        elif label == SYS_PIXEL:
+            self._set("screen_font", "pixel")
+        elif label.startswith("Browse"):
+            path = filedialog.askopenfilename(title="Choose a font for the whole screen", filetypes=[("Fonts", "*.ttf *.otf"), ("All files", "*.*")])
+            if not path:
+                self.sysfont_var.set(self._sys_label(self.o.get("screen_font", "")))
+                return
+            self.sysfont_var.set(self._sys_label(path))
+            self._set("screen_font", path)
+        else:
+            self._set("screen_font", (self._fonts or {}).get(label, ""))
 
     def _font_chosen(self, which):
         label = self.v[which + "_font_label"].get()
@@ -405,7 +441,7 @@ class ThemeTab(ttk.Frame):
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
         if T.PRESETS[name].get("design"):        # a picture design fits any form of the clock: keep the user's
             keep.update({k: self.o[k] for k in ("hour12", "ampm", "seconds", "date_format")})
-        keep.update({k: self.o[k] for k in ("motion", "text_size", "big_clock")})
+        keep.update({k: self.o[k] for k in ("motion", "text_size", "big_clock", "screen_font")})
         self._applying = True
         try:
             self.o = T.options(name, **keep)
@@ -485,7 +521,7 @@ class ThemeTab(ttk.Frame):
             self.size_text.set(str(e))
             self.send_btn.config(state="disabled")
         self.look_msg.set("%s is a picture design: it has its own colours and fonts, so the colour, background and font settings below do "
-                          "not change it. Text size, \"Show\" and \"Clock\" do. A row that would not fit gets smaller letters." % self.o["design"] if self.o.get("design") else "")
+                          "not change it (the Screen font does). Text size, \"Show\" and \"Clock\" do. A row that would not fit gets smaller letters." % self.o["design"] if self.o.get("design") else "")
         self._spot_note()
         settings.update(screen_theme=self.o)
 
@@ -519,6 +555,7 @@ class ThemeTab(ttk.Frame):
                 self.v[key + "_label"].set(names[int(self.o[key]) % len(names)])
             self.date_var.set(DATE_FORMATS[int(o["date_format"]) & 3])
             self.size_var.set(TEXT_SIZES[min(max(int(o["text_size"]), 0), 2)])
+            self.sysfont_var.set(self._sys_label(o.get("screen_font", "")))
             self.start_var.set("Picture" if o["start_page"] else "Status")
             self.q_var.set(next((k for k, v in QUALITY.items() if v == int(o["font_bpp"])), "Smooth (4 bits, larger)"))
         finally:
@@ -584,6 +621,10 @@ class ThemeTab(ttk.Frame):
         img = self._img
         self._work(lambda link: oza.upload(link, img, target=1, log=lambda m: None),
                    "Sending the theme (%d KB)" % max(1, len(img) // 1024), "Theme sent. The status page shows it now.")
+
+    def update_screen_firmware(self):
+        from .screenflash_dialog import ScreenUpdate
+        ScreenUpdate(self).start()
 
     def reset_default(self):
         def job(link):

@@ -34,6 +34,7 @@
 #define TH_STRINGS 6u  // string slots fed by the PC (command 0x71)
 #define TH_BANDS_MAX 24u // spectrum bands (command 0x75)
 #define THEME_FONTS 4u
+#define TH_SYS_BODY 5u // font number of the body text of the system letters (sysfont.h)
 #define TH_TEXT_MAX 31u
 #define TF_TRANS 0x100u     // widget flag: the text has no background box, the page's backdrop shows through
 #define TF_BACKERASE 0x200u // widget flag: the widget keeps its box, but what it leaves behind is the backdrop
@@ -69,6 +70,7 @@ enum {
     TW_ICON,         // weather icon, 96 x 96: the value in `slot` is its number in wxicons.h from 1 (else only bg)
     TW_MOTION,       // moving dots over the background of a theme page: flags = kind (TM_*), box x y w h, `dec` dots of `scale` pixels,
                      // colour fg (every fourth alt, if not 0), aperiod = speed. They pass behind everything else on the page
+    TW_PARA,         // rows of text, split by newlines (255 characters at most), each h pixels below the one before; left aligned
     TW_TYPES
 };
 enum { TM_FALL, TM_RISE, TM_TWINKLE, TM_DRIFT, TM_RAIN, TM_KINDS };
@@ -160,7 +162,7 @@ static const uint8_t th_default[TH_DEFAULT_SIZE] TH_DATA = {
     TH_WIDGET(TW_CONN, 0, 4, 0, 8, 8, 0, 0, 0x07FF, 0x0000, 0, 0, 0, 0),
     TH_WIDGET(TW_BATTERY, 0, 3, 2, 260, 12, 0, 0, 0xFFFF, 0x0000, 0x07E0, 0xF800, 0, 0),
     TH_WIDGET(TW_BATTERY_ICON, 0, 1, 0, 268, 12, 0, 0, 0xFFFF, 0x0000, 0x07E0, 0xF800, 0, 0),
-    TH_WIDGET(TW_TIME, 0, 6, 0, 16, 64, 0, 0, 0xFFE0, 0x0000, 0, 0, 1, 0),
+    TH_WIDGET(TW_TIME, 0, 6, 1, 160, 64, 0, 0, 0xFFE0, 0x0000, 0, 0, 1, 0),
     TH_WIDGET(TW_LAYER, 0, 3, 0, 8, 140, 0, 0, 0x8410, 0x0000, 0, 0, 0, TH_DEFAULT_TEXT),
     TH_WIDGET(TW_CAPS, 0, 3, 0, 136, 140, 0, 0, 0x0000, 0x0000, 0xFFE0, 0, 0, 0),
     TH_WIDGET(TW_OS, 0, 3, 2, 312, 140, 0, 0, 0x8410, 0x0000, 0, 0, 0, 0),
@@ -215,6 +217,30 @@ TH_CODE static int th_font_ok(const uint8_t *img, uint32_t size, uint32_t off) {
     return 1;
 }
 
+// The system letters: all text in font 0 (by scale) and TH_SYS_BODY. A set is 9 offsets from its start (scale 1 to 8, body text;
+// 0 = none) and fonts as in a theme, glyph offsets from the start of the set. The firmware's own is made from the Ubuntu font
+// (sysfont.h, under the Ubuntu Font Licence); a theme may bring another one: offset at 36, 1 = the 5 x 7 pixel letters.
+#include "sysfont.h"
+#define TH_SYS_AT 36u
+#define TH_SYS_K 9u
+static const uint8_t *th_sys = th_sysfont; // 0 = pixel letters
+
+TH_CODE static int th_sys_ok(const uint8_t *img, uint32_t size, uint32_t off) {
+    if (off < 2u) {
+        return 1;
+    }
+    if (off < THEME_HEADER || off > size || size - off < 4u * TH_SYS_K) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < TH_SYS_K; i++) {
+        uint32_t f = th_u32(img + off + 4u * i);
+        if (!th_font_ok(img + off, size - off, f) || (f && (img[off + f + 2u] > 32u || img[off + f + 2u] + img[off + f + 3u] < 33u))) {
+            return 0; // every font has a space, the stand-in for what it lacks
+        }
+    }
+    return 1;
+}
+
 // Checks every offset and size a theme uses, so drawing never reads outside it. The upload already checked
 // the CRC; the magic word is written last.
 TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
@@ -229,6 +255,9 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
         return 0;
     }
     uint32_t markers = 0;
+    if (!th_sys_ok(img, size, th_u32(img + TH_SYS_AT))) {
+        return 0;
+    }
     for (uint32_t i = 0; i < THEME_FONTS; i++) {
         if (!th_font_ok(img, size, th_u32(img + 20 + 4 * i))) {
             return 0;
@@ -242,7 +271,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
             (w[0] == TW_MOTION && (w[25] == 0 || w[25] > TH_DOTS_MAX || th_u16(w + 20) >= TM_KINDS || !th_u16(w + 8) || !th_u16(w + 10) ||
                                    (uint32_t)th_u16(w + 4) + th_u16(w + 8) > TH_W || (uint32_t)th_u16(w + 6) + th_u16(w + 10) > TH_H)) ||
             (w[0] == TW_SPECTRUM && (w[25] == 0 || w[25] > TH_BANDS_MAX)) ||
-            w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
+            w[0] == 0 || w[0] >= TW_TYPES || w[1] > TH_SYS_BODY || (w[1] && w[1] != TH_SYS_BODY && th_u32(img + 16 + 4 * w[1]) == 0) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) == TB_PICTURE &&
              (size < THEME_HEADER + TH_PICTURE || th_u32(w + 4) < THEME_HEADER || th_u32(w + 4) > size - TH_PICTURE)) || (wsize == 32u && w[30] >= TA_KINDS) ||
@@ -328,6 +357,8 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
         img = th_default;
     }
     th_ctx_load(img);
+    uint32_t sys  = th_u32(img + TH_SYS_AT);
+    th_sys        = sys > 1u ? img + sys : sys ? 0 : th_sysfont;
     th_own_values = 0;
     for (uint8_t i = th_pages > 1u ? th_page_at[1] : th_count; i < th_count; i++) { // not the first page: that is the status page
         uint8_t t = th_widget_at(i)[0];
@@ -481,7 +512,8 @@ TH_CODE static void th_page_paint(uint8_t page) {
 }
 
 typedef struct {
-    const uint8_t *font; // NULL = built-in
+    const uint8_t *font; // NULL = pixel letters
+    const uint8_t *base; // what the glyph offsets count from
     uint8_t        scale;
     uint8_t        trans; // 1: pixels without ink show the backdrop instead of the widget's background
 } th_face;
@@ -514,7 +546,37 @@ TH_CODE static uint32_t th_char_width(th_face *face, char c) {
         return 6u * face->scale;
     }
     const uint8_t *e = th_entry(face->font, c);
-    return e ? (uint32_t)(e[0] + face->font[4]) * face->scale : 0u;
+    return e && e[0] ? (uint32_t)(e[0] + face->font[4]) * face->scale : 0u;
+}
+
+// The face for a text: a font of the theme, or system letters, enlarged if the size asked for lacks one of them.
+TH_CODE static void th_face_for(th_face *face, uint32_t font, uint32_t scale, uint32_t trans, const char *s) {
+    static const uint8_t place[4] TH_DATA = {9, 3, 3, 4}; // instead of scale 5 to 8: twice the size of these
+    face->scale = (uint8_t)scale;
+    face->trans = (uint8_t)trans;
+    face->base  = th_img;
+    if (font && font != TH_SYS_BODY) {
+        face->font = th_img + th_u32(th_img + 16 + 4u * font);
+        return;
+    }
+    face->base = th_sys;
+    for (uint32_t k = font ? TH_SYS_K : scale; th_sys && k; k = k == 7u ? 6u : 0u) {
+        uint32_t f = th_u32(th_sys + 4u * (k - 1u));
+        if (f) {
+            const char *c = s;
+            face->font    = th_sys + f;
+            face->scale   = 1;
+            while (*c && th_char_width(face, *c)) {
+                c++;
+            }
+            if (!*c) {
+                return;
+            }
+        }
+    }
+    uint32_t f = th_sys && !font && scale > 4u ? th_u32(th_sys + 4u * (place[scale - 5u] - 1u)) : 0;
+    face->font  = f ? th_sys + f : 0;
+    face->scale = (uint8_t)(f || font ? 2u : scale);
 }
 
 TH_CODE static uint32_t th_text_width(th_face *face, const char *s) {
@@ -547,7 +609,7 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
     } else {
         const uint8_t *f = face->font, *e = th_entry(f, c);
         uint32_t       bpp = f[1], gw = e[0], rowbytes = (gw * bpp + 7u) / 8u, mask = (1u << bpp) - 1u;
-        const uint8_t *bits = th_img + th_u32(e + 4);
+        const uint8_t *bits = face->base + th_u32(e + 4);
         for (uint32_t row = 0; row < ch; row++) {
             const uint8_t *r = bits + (row / sc) * rowbytes;
             for (uint32_t col = 0; col < cw; col++) {
@@ -568,19 +630,59 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
     TH_POLL();
 }
 
-// A banner over the bottom of the screen (toasts): the text in the built-in font, 26 characters at most.
-TH_CODE __attribute__((unused)) static void th_toast(const char *text) {
-    th_face  face = {0, 2, 0};
-    uint32_t n    = 0;
-    while (text[n] && n < 26u) {
-        n++;
+TH_CODE static void th_shades(th_face *face, uint16_t fg, uint16_t bg, uint16_t *shade) {
+    if (face->font) {
+        uint32_t top = (1u << face->font[1]) - 1u;
+        for (uint32_t v = 0; v <= top; v++) {
+            shade[v] = th_blend(bg, fg, v, top);
+        }
     }
-    uint32_t x = (TH_W - n * 12u) / 2u;
+}
+
+// One row of text with its left edge at x.
+TH_CODE static void th_print(uint32_t x, uint32_t y, uint32_t font, uint32_t scale, uint32_t trans, const char *s, uint16_t fg, uint16_t bg) {
+    th_face  face;
+    uint16_t shade[16];
+    th_face_for(&face, font, scale, trans, s);
+    th_shades(&face, fg, bg, shade);
+    for (; *s; s++) {
+        th_char(&face, x, y, *s, fg, bg, shade);
+        x += th_char_width(&face, *s);
+    }
+}
+
+TH_CODE static void th_para(const uint8_t *w) {
+    const char *s = (const char *)th_img + th_u16(w + 22), *end = (const char *)th_img + th_size;
+    uint32_t    y = th_u16(w + 6), left = 255;
+    if (!th_u16(w + 22)) {
+        return;
+    }
+    while (s < end && *s && left) {
+        char     row[48]; // Python: screentheme._ROW_MAX + 1
+        uint32_t n = 0;
+        for (; s < end && *s && *s != '\n' && left; s++, left--) {
+            if (n < sizeof row - 1u) {
+                row[n++] = *s;
+            }
+        }
+        row[n] = 0;
+        th_print(th_u16(w + 4), y, w[1], w[2], (th_u16(w + 20) & TF_TRANS) != 0, row, th_u16(w + 12), th_u16(w + 14));
+        y += th_u16(w + 10);
+        if (s < end && *s == '\n' && left) {
+            s++;
+            left--;
+        }
+    }
+}
+
+// A banner over the bottom of the screen (toasts): the text in the middle.
+TH_CODE __attribute__((unused)) static void th_toast(const char *text) {
+    th_face face;
+    th_face_for(&face, TH_SYS_BODY, 1, 0, text);
+    uint32_t tw = th_text_width(&face, text);
     TH_FILL(0, 128, TH_W, 44, 0x2124);
     TH_FILL(0, 128, TH_W, 2, 0x07FF);
-    for (uint32_t i = 0; i < n; i++) {
-        th_char(&face, x + i * 12u, 142, text[i], 0xFFFF, 0x2124, 0);
-    }
+    th_print(tw < TH_W ? (TH_W - tw) / 2u : 0u, 141, TH_SYS_BODY, 1, 0, text, 0xFFFF, 0x2124);
 }
 
 // ---------------------------------------------------------------- widgets
@@ -1317,6 +1419,12 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             }
             continue;
         }
+        if (w[0] == TW_PARA) {
+            if (all) {
+                th_para(w); // it never changes
+            }
+            continue;
+        }
         if (w[0] == TW_SPECTRUM) {
             th_spectrum(w, i, s->ms);
             continue;
@@ -1364,7 +1472,8 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             continue;
         }
         uint32_t trans = (th_u16(w + 20) & TF_TRANS) != 0;
-        th_face face = {w[1] ? th_img + th_u32(th_img + 16 + 4u * w[1]) : 0, w[2], (uint8_t)trans};
+        th_face face;
+        th_face_for(&face, w[1], w[2], trans, text);
         uint32_t tw = th_text_width(&face, text), th = th_text_height(&face), x = th_u16(w + 4), y = th_u16(w + 6);
         if (w[3] == 1) {
             x = x > tw / 2u ? x - tw / 2u : 0u;
@@ -1372,12 +1481,7 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             x = x > tw ? x - tw : 0u;
         }
         uint16_t shade[16];
-        if (face.font) {
-            uint32_t top = (1u << face.font[1]) - 1u;
-            for (uint32_t v = 0; v <= top; v++) {
-                shade[v] = th_blend(bg, fg, v, top);
-            }
-        }
+        th_shades(&face, fg, bg, shade);
         uint32_t cx = x;
         for (const char *c = text; *c; c++) {
             th_char(&face, cx, y, *c, fg, bg, shade);

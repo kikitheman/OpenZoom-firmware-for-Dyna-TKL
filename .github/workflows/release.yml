@@ -41,9 +41,16 @@ jobs:
         run: |
           mkdir -p qmk/keyboards/meletrix/zoom_dyna out
           cp -r firmware/qmk/keyboards/meletrix/zoom_dyna/. qmk/keyboards/meletrix/zoom_dyna/
-          ( cd qmk && make meletrix/zoom_dyna:default ZD_RELEASE=yes )
+          # with the screen update (ZD_SCREEN_ROM*): the PC app's "Update screen firmware" needs it (docs/screen-update.md)
+          ( cd qmk && make meletrix/zoom_dyna:default ZD_RELEASE=yes ZD_SCREEN_ROM=yes ZD_SCREEN_ROM_RESTORE=yes )
           cp qmk/meletrix_zoom_dyna_default.bin out/openzoom_tkl_dyna.bin
           ( cd out && sha256sum openzoom_tkl_dyna.bin | tee openzoom_tkl_dyna.bin.sha256 )
+      - name: Screen firmware
+        run: |
+          ( cd firmware/screen/app && PYTHON=python3 sh build.sh )
+          cp firmware/screen/app/screen.bin "out/openzoom_screen_$TAG.bin"
+          ( cd out && sha256sum "openzoom_screen_$TAG.bin" | tee "openzoom_screen_$TAG.bin.sha256" )
+          [ "$(stat -c %s "out/openzoom_screen_$TAG.bin")" = 155648 ] && grep -c "OpenZoom screen firmware v5" "out/openzoom_screen_$TAG.bin"
       - uses: actions/upload-artifact@v7
         with:
           name: firmware
@@ -104,7 +111,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/release
-          cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 build/release/
+          cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 firmware-out/openzoom_screen_*.bin firmware-out/openzoom_screen_*.bin.sha256 build/release/
           # dfu-util (GPL-2.0) and libusb (LGPL-2.1) from MSYS2, the same projects the flasher has always shipped
           PAC=/c/msys64/usr/bin/pacman.exe
           $PAC -Sy --noconfirm || true
@@ -131,6 +138,8 @@ jobs:
             build/release/*-windows-flasher.zip.sha256
             build/release/openzoom_tkl_dyna.bin
             build/release/openzoom_tkl_dyna.bin.sha256
+            build/release/openzoom_screen_*.bin
+            build/release/openzoom_screen_*.bin.sha256
 
   draft-release:
     needs: app

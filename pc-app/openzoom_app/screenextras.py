@@ -276,22 +276,27 @@ class PaneSource:
         return [(a, t if show >= T.NOTIF_SENDER else "", x if show >= T.NOTIF_MESSAGE else "") for a, t, x in got
                 if not any(h in a.lower() for h in hide)]
 
+    def look(self) -> dict:
+        o = self.options()
+        return {k: o[k] for k in T.NOTIF_KEYS if k in o}
+
     def page(self) -> bytes:
-        key = (self.items(), self.show())
+        look = self.look()
+        key = (self.items(), look)
         if key != self._page[0]:
-            self._page = (key, T.notifications_page({"nt_show": key[1]}, key[0]))
+            self._page = (key, T.notifications_page(look, key[0]))
         return self._page[1]
 
     def reading(self) -> list:
         """[(which notification and part, page)] for browsing on the screen."""
-        items, show = self.items(), self.show()
-        if (items, show) != self._reading[0]:
+        items, look = self.items(), self.look()
+        if (items, look) != self._reading[0]:
             pages, keys = [], []
-            for i, img in T.notification_pages({"nt_show": show}, items):
+            for i, img in T.notification_pages(look, items):
                 part = sum(k[0] == items[i] for k in keys)
                 keys.append((items[i], part))
                 pages.append((keys[-1], img))
-            self._reading = ((items, show), pages)
+            self._reading = ((items, look), pages)
         return self._reading[1]
 
     def values(self):
@@ -552,7 +557,7 @@ class MediaSource:
         with self._lock:
             m = self.info
         names = (screen_text(m["artist"]), screen_text(m["title"])) if m else ("", "")
-        o = {k: v for k, v in dict(self.options()).items() if k.startswith("np_")}
+        o = {k: v for k, v in dict(self.options()).items() if k.startswith("np_") or k == "screen_font"}
         key = (names, tuple(sorted(o.items())))
         if key != self._page[0]:
             self._page = (key, T.now_playing_page(o, *names))
