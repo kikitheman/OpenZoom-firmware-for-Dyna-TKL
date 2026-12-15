@@ -265,6 +265,9 @@ class SettingsTab(ttk.Frame):
             return
         settings.reset_prefs()
         self.load()
+        import threading
+        from . import screenbright
+        threading.Thread(target=screenbright.sync().push, daemon=True).start()   # the screen gets the default level too
         self.restart_lbl.config(text="Appearance changes apply after restarting the app.")
         self.restart_btn.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
         for k in settings.DEFAULTS:

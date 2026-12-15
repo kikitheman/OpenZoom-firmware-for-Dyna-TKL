@@ -107,3 +107,14 @@ Every command is answered with `A5 cmd 00 06 FE status value(4)`:
 
 The screen cancels an upload after 15 s without a command. The first 4 bytes are sent as FF and the magic is
 written only after the checksum matched, so a broken or cancelled upload never plays.
+
+## Time-aware fit (PC app)
+
+`oza.build_fit(..., smooth=True)` does not only make the animation fit in the animation area (0xB40000..0xFB0000, 0x470000 bytes): it also checks that the screen can *draw* it at its own frame rate. The screen draws about 540
+pixels a millisecond (measured: 1.85 µs a pixel plus 14 µs a window), so a frame that changes more pixels than the
+previous frame's delay allows would run late and the animation would stutter or slow down. `build(speed=...)` then
+limits the pixels each frame may change to that share of the previous frame's delay (`speed` = 0.7, then 0.5); busy
+frames lose detail first (colour tolerance, fewer colours), then whole frames are dropped (the remaining ones are
+shown for as long as before). `play_cost()` / `plays_smoothly()` give the screen-side estimate; the result text says
+what was given up. The drawing cost (1.85 µs a pixel, 14 µs a window) was measured on the screen; whether a fitted clip really plays
+at its own speed on the owner's screen has not been checked yet, and the estimate is a model, not a guarantee.

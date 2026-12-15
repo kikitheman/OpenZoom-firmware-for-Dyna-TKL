@@ -273,6 +273,7 @@ CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
     0x7E0D: "2.4 GHz mode",
     0x7E10: "Screen up", 0x7E11: "Screen down", 0x7E12: "Screen enter", 0x7E13: "Screen back",
     0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now", 0x7E1A: "SOCD on/off",
+    0x7E1B: "Screen dimmer", 0x7E1C: "Screen brighter", 0x7E1D: "Screen stopwatch", 0x7E1E: "Screen Pomodoro", 0x7E1F: "Screen timer reset",
 }
 EXTRAS = {  # QMK features switched on in keyboard.json: Caps Word, Repeat Key (values from quantum/keycodes.h)
     0x7C73: "Caps Word", 0x7C79: "Repeat key", 0x7C7A: "Alt repeat key",

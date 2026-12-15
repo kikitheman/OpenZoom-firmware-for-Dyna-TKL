@@ -118,7 +118,7 @@ static uint8_t        th_page_at[THEME_PAGES_MAX + 1]; // index of each page's f
 static uint16_t       th_bg;
 static struct {
     uint32_t hash; // of what was drawn last (0 = nothing)
-    uint16_t x, w, h;
+    uint32_t x : 9, w : 9, h : 8; // the box it covered: x <= 319, w <= 320, h <= 172 (8 bytes a widget instead of 12)
 } th_drawn[THEME_WIDGETS_MAX];
 
 TH_CODE static uint16_t th_u16(const uint8_t *p) {
