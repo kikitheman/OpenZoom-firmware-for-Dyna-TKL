@@ -93,7 +93,7 @@ class Rom:
     def ask(self, sub, extra=b""):
         """-> the keyboard's 32 byte answer: [0] 0x2C, [1] sub, [2] accepted (or the step), [3] error and flags (0x80 data, 0x40 restore build)."""
         pkt = (bytes([HID_ID, sub]) + bytes(extra)).ljust(32, b"\0")
-        while self.t.read(0.01):                     # what the keyboard sent on its own
+        while self.t.read(0):                        # what the keyboard sent on its own (already there, no waiting: ~4000 asks per update)
             pass
         if not self.t.write(pkt):
             raise FlashError("Writing to the keyboard failed (was it unplugged?).")
@@ -119,7 +119,7 @@ class Rom:
                 break
             if self.clock() > end:
                 raise FlashError("%s: no answer from the module." % what)
-            self.sleep(0.01)
+            self.sleep(0.002)
         if step != OPEN:
             raise FlashError("%s: the session ended (%s)." % (what, ERRORS[err & 0x3F] if (err & 0x3F) < len(ERRORS) else "error %d" % (err & 0x3F)))
         return r
