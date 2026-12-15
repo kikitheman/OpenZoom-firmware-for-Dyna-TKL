@@ -1,8 +1,8 @@
 """Writes the OpenZoom screen firmware to the screen module through the keyboard, and fetches it from the GitHub releases.
 
 How it works (docs/screen-update.md, docs/investigation-screen-firmware.md): the keyboard talks to the module's boot ROM, which
-only listens for a short time after the module starts. So the user takes the screen cable out, the app arms the keyboard
-(HID command 0x2C), and the keyboard answers the module's greeting as soon as the cable is back in. The firmware area of
+only listens for a short time after the module starts. So the user takes the top half of the keyboard off (which unplugs the screen), the app arms the keyboard
+(HID command 0x2C), and the keyboard answers the module's greeting as soon as the screen is connected again. The firmware area of
 the module (the first 0x26000 bytes of its flash, where the boot ROM looks for its program) is then read, saved if it holds
 somebody else's firmware, erased and written block by block and read back, block 0 (the image header) last. The boot ROM
 itself cannot be written, so a failed write is repaired by running the same steps again.
@@ -25,8 +25,8 @@ ARM_WAIT_S = 125                 # the keyboard gives up after 2 minutes
 (IDLE, ARMED, WAIT_OK, WAIT_ENABLE, WAIT_DATA, OPEN, WAIT_LEAVE, DONE, FAILED, WAIT_ERASE, WAIT_WRITE, STUCK, WAIT_INFO,
  WAIT_STATUS, WAIT_HASH) = range(15)
 BUSY = {WAIT_ERASE, WAIT_WRITE, WAIT_INFO, WAIT_STATUS, WAIT_DATA, WAIT_HASH}
-ERRORS = ("none", "The screen module did not greet the keyboard within 2 minutes. Was the cable out and put back in?",
-          "The screen module did not answer (put the cable in a little later, or earlier).", "The module refused to read.",
+ERRORS = ("none", "The screen module did not greet the keyboard within 2 minutes. Was the top half of the keyboard taken off and put back on?",
+          "The screen module did not answer (connect the screen a little later, or earlier).", "The module refused to read.",
           "The module's answer was wrong.", "The module did not leave its boot loader.", "Cancelled.",
           "The keyboard could not talk to the module.", "The module refused to erase or write.")
 
@@ -211,7 +211,7 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
         raise NotSupported("This keyboard's firmware cannot write the screen module. Update the keyboard firmware first "
                            "(Settings > Update firmware), then try again.")
     start = clock()
-    progress(0.0, "Take the screen cable out now if it is still in, and put it back in.")
+    progress(0.0, "Take the top half of the keyboard off so the screen is disconnected, then put it back on.")
     while True:
         step, err, _ = rom.step()
         if step == OPEN:
@@ -222,7 +222,7 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
             rom.ask(3)
             raise Cancelled("Cancelled. Nothing was written.")
         left = max(0, int(ARM_WAIT_S - (clock() - start)))
-        progress(0.0, "Waiting for the module: put the screen cable back in (%d s left)" % left)
+        progress(0.0, "Waiting for the module: put the top half of the keyboard back on (%d s left)" % left)
         sleep(0.3)
     modified = False
     try:
@@ -249,7 +249,8 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
         if sr1 & 0x7C or sr2 != 0x02:
             rom.protect(True)
             raise FlashError("The flash chip did not unlock. Nothing was written.")
-        order = list(range(BLOCK, FW_END, BLOCK)) + [0]           # the image header last: a half written image never starts
+        order = [a for a in list(range(BLOCK, FW_END, BLOCK)) + [0]       # the image header last: a half written image never starts
+                 if current[a:a + BLOCK] != bytes(image[a:a + BLOCK])]                 # blocks that are already right are left alone
         modified = True
         for n, a in enumerate(order):
             if cancelled() and n == 0:
@@ -274,11 +275,12 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
     except FlashError as e:
         if modified:
             raise FlashError("%s\n\nThe module stays in its boot loader and the screen stays dark. Nothing is broken for good: take the "
-                             "screen cable out, start the update again and put the cable back in." % e)
+                             "top half of the keyboard off, start the update again and put it back on." % e)
         try:
             rom.leave()
         except FlashError:
             pass
         raise
     progress(1.0, "Done")
-    return "Written and read back identical: %d blocks.%s" % (len(order), (" The module's own firmware is saved in " + saved) if saved else "")
+    return "Written and read back identical: %d of %d blocks (the others were already right).%s" % (
+        len(order), FW_END // BLOCK, (" The module's own firmware is saved in " + saved) if saved else "")

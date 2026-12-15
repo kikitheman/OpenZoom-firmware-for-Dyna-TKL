@@ -13,10 +13,11 @@ Theme tab, card "Keyboard screen", **Update screen firmware...**:
 2. Downloads both and checks: SHA-256, size (exactly 0x26000 = 155,648 bytes) and that the file holds our tag
    `OpenZoom screen firmware v5` exactly once. Anything else is never written.
 3. Explains what is about to happen and asks for a yes.
-4. Arms the keyboard (HID command 0x2C). **You take the screen cable out, then put it back in within 2 minutes**: the
+4. Arms the keyboard (HID command 0x2C). **You remove the top half of the keyboard so the screen is disconnected, then put it back on within 2 minutes**: the
    module's boot ROM greets only for a moment after it starts, and the keyboard answers it.
 5. Reads the module's firmware area. If it is not ours (the original firmware, or a blank module) it is **saved first** in
    `OpenZoom\backups` in your user folder. If it is already identical to the new file nothing is written.
+   Only blocks that differ from the new file are written; if none differ nothing is written.
 6. Unlocks the flash chip (volatile, a power loss locks it again), erases and writes the area block by block, reads every block
    back and writes it again once if it differs. The image header (block 0) goes last, so a half written image never starts.
    Locks the chip again and starts the screen.
@@ -27,12 +28,12 @@ The app keeps the live feed and the spectrum quiet while this runs (they hold th
 - A keyboard firmware built with `ZD_SCREEN_ROM=yes ZD_SCREEN_ROM_RESTORE=yes`. The release workflow builds it that way. The
   keyboard refuses to write the module unless the app arms it with the restore request, and it only talks to the module in the
   few minutes after that, so nothing writes to the screen in the background. If your keyboard firmware cannot do it, the app
-  says so before you touch the cable; update the keyboard first (Settings > Update firmware).
+  says so before you open the keyboard; update the keyboard first (Settings > Update firmware).
 - The keyboard on its USB cable. Windows or Linux (any system with the app's raw HID access).
 
 ## Risks, honestly
-- The module's boot ROM cannot be overwritten, so a failed write is repaired by running the update again (cable out, start,
-  cable in). That is the design and it was tried on the owner's module, but it has not been tried on every unit.
+- The module's boot ROM cannot be overwritten, so a failed write is repaired by running the update again (top half off, start,
+  top half on). That is the design and it was tried on the owner's module, but it has not been tried on every unit.
 - If the module is running the original (vendor) firmware, this replaces it. The backup file is the only copy: keep it, never
   publish it (it is proprietary). Writing it back needs `tools/winhid.py screen romrestore --image <backup> --force`.
 - Do not unplug the keyboard's USB cable during the write.

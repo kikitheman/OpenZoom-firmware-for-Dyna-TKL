@@ -115,6 +115,16 @@ def test_an_update_of_our_own_firmware_needs_no_backup(tmp_path):
     assert bytes(kb.flash) == IMAGE and not list(tmp_path.iterdir())
 
 
+def test_only_the_blocks_that_differ_are_written(tmp_path):
+    old = bytearray(IMAGE)
+    old[0x5010] ^= 1                                      # one block of 38 differs
+    old[0x0100] ^= 1                                      # and the header block
+    kb = Keyboard(bytes(old))
+    result, _ = run(kb, backup_dir=str(tmp_path))
+    assert bytes(kb.flash) == IMAGE and "2 of 38" in result
+    assert sorted({a & ~0xFFF for a in kb.writes}) == [0, 0x5000] and kb.writes[-1] < 0x1000       # the header last
+
+
 def test_the_same_firmware_is_not_written_again(tmp_path):
     kb = Keyboard(IMAGE)
     result, _ = run(kb, backup_dir=str(tmp_path))
