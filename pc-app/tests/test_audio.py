@@ -102,6 +102,30 @@ def test_meter_reason_is_text_or_none():
     assert r is None or "sounddevice" in r
 
 
+def test_meter_windows_polls_a_capture_source(monkeypatch):
+    import types
+    from openzoom_app import spectrum
+    class Src:
+        paced = False
+        stopped = False
+        def read(self):
+            return [0.5] * 256
+        def stop(self):
+            self.stopped = True
+    src = Src()
+    monkeypatch.setattr(A, "_is_windows", lambda: True)
+    monkeypatch.setattr(spectrum, "open_source", lambda: src)
+    m = A.LoopbackMeter()
+    m.start()
+    for _ in range(100):
+        if m.level():
+            break
+        time.sleep(0.01)
+    assert m.level() > 0
+    m.stop()
+    assert src.stopped and m.level() == 0
+
+
 def _firmware_effect_order():
     """Custom RGB effect names in the order rgb_matrix_kb.inc declares them (QMK numbers them after the built-ins)."""
     text = open(os.path.join(FW, "rgb_matrix_kb.inc"), encoding="utf-8").read()

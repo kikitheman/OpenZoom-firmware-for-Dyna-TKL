@@ -84,40 +84,71 @@ class AudioClient:
 
 
 class LoopbackMeter:
-    """Optional system-audio level meter (needs the `sounddevice` package). Level is read with level().
+    """Optional system-audio level meter (needs `sounddevice`, or on Windows `pyaudiowpatch`). Level is read with level().
 
-    On Windows it captures the default output device as a loopback (WASAPI). Elsewhere it opens the default
+    On Windows it captures what the PC plays through the spectrum module's back ends (pyaudiowpatch, soundcard or a
+    "Stereo Mix" device; the stock sounddevice has no WASAPI loopback). Elsewhere it opens the default
     input device, which on Linux is the monitor source if the system is set up that way. Not hardware-tested.
     """
 
     def __init__(self):
         self._sd = None
         self._stream = None
+        self._src = None
+        self._stop = None
         self._level = 0
         self._lock = threading.Lock()
 
     @staticmethod
     def missing_reason():
         """None if the meter can be used, else a short reason for the UI."""
-        try:
-            import sounddevice  # noqa: F401
-        except Exception:
-            return "install the optional package sounddevice to use audio effects"
-        return None
+        import importlib.util
+        names = ("sounddevice", "pyaudiowpatch", "soundcard") if _is_windows() else ("sounddevice",)
+        if any(importlib.util.find_spec(n) for n in names):
+            return None
+        return "install the optional package sounddevice to use audio effects"
 
     def start(self):
+        if _is_windows():
+            # The stock sounddevice has no WASAPI loopback (WasapiSettings(loopback=True) raises TypeError), so use the
+            # capture back ends of the spectrum module (pyaudiowpatch, soundcard, Stereo Mix) and poll them.
+            from . import spectrum
+            src = spectrum.open_source()
+            self._src = src
+            self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._poll, args=(src,), daemon=True)
+            self._thread.start()
+            return
         import sounddevice as sd
         self._sd = sd
-        kwargs = {"channels": 2, "dtype": "float32", "callback": self._callback}
-        if _is_windows():
-            info = sd.query_devices(kind="output")
-            kwargs["device"] = info["index"]
-            kwargs["channels"] = max(1, min(2, int(info["max_output_channels"])))
-            kwargs["extra_settings"] = sd.WasapiSettings(loopback=True)
-        self._stream = sd.InputStream(**kwargs)
+        self._stream = sd.InputStream(channels=2, dtype="float32", callback=self._callback)
         self._stream.start()
 
+    def _poll(self, src):
+        while not self._stop.is_set():
+            try:
+                samples = list(src.read())
+            except Exception:
+                break
+            if getattr(src, "paced", False) is False:
+                self._stop.wait(0.05)
+            if samples:
+                lvl = level_from_samples(samples)
+                with self._lock:
+                    self._level = lvl
+
     def stop(self):
+        ev = getattr(self, "_stop", None)
+        src, self._src = getattr(self, "_src", None), None
+        if ev is not None:
+            ev.set()
+        if src is not None:
+            try:
+                src.stop()
+            except Exception:
+                pass
+            with self._lock:
+                self._level = 0
         s, self._stream = self._stream, None
         if s is not None:
             try:

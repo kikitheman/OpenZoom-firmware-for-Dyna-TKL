@@ -3,7 +3,7 @@
 The screen forgets the level whenever it restarts (cable unplugged, keyboard reset), so the app sends the saved level
 when it starts and again whenever a send fails and later works. Changes go out at once. The keyboard also remembers the
 last level it saw and sends it again after the screen wakes, and its brightness keys change it (the app does not see
-that; the slider shows what the app last set).
+that; "Read from screen" in the card asks the screen for its level and adopts it).
 """
 import threading
 import time
@@ -16,7 +16,8 @@ RETRIES = 4
 
 
 class BrightnessSync:
-    def __init__(self, send=None, sleep=time.sleep):
+    def __init__(self, send=None, sleep=time.sleep, read=None):
+        self._read = read                     # read() -> percent or None; None = ask the screen over USB
         self._send = send                     # send(frames); None = the keyboard over USB (screenfeed.usb_sender)
         self._sleep = sleep
         self._lock = threading.Lock()
@@ -49,6 +50,22 @@ class BrightnessSync:
             self.pending = False
             self.note = "Screen brightness %d %%." % self.level
             return True
+
+    def read_back(self):
+        """Ask the screen for its level (blocking) and adopt it as the saved level, so the slider can follow a change
+        made with the keyboard keys or the screen menu. -> the level, or None if the screen did not answer."""
+        try:
+            v = (self._read or _read_usb)()
+        except Exception as e:
+            self.note = str(e)
+            return None
+        if v is None:
+            return None
+        v = oza.clamp_brightness(v)
+        settings.update(screen_brightness=v)
+        self._gen += 1                        # a pending start() retry must not send the old level over it
+        self.pending = False
+        return v
 
     def set(self, percent, background: bool = True) -> int:
         """Save a new level and send it (on a thread unless background is False). -> the level."""
@@ -86,6 +103,22 @@ class BrightnessSync:
                 raise
             self.pending = False
         return wrapped
+
+
+def _read_usb():
+    from . import hid as hidt, weather
+    with weather._send_lock:
+        path = hidt.find_raw_path()
+        if not path:
+            raise oza.OzaError("Keyboard not found (USB cable).")
+        t = hidt.Transport(path)
+        try:
+            link = oza.UsbLink(t)
+            if not oza.is_openzoom_screen(link):
+                raise oza.OzaError("The screen does not run the OpenZoom screen firmware.")
+            return oza.get_brightness(link)
+        finally:
+            t.close()
 
 
 _sync = None

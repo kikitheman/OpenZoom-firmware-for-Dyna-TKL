@@ -1,4 +1,5 @@
 """The "Screen brightness" card (slider and 25/50/75/100 presets) for the Theme tab. Built by theme_tab with one call."""
+import threading
 import tkinter as tk
 from tkinter import ttk
 
@@ -36,6 +37,20 @@ def build(owner, parent):
             var.set(p)
             shown.set("%d %%" % s.set(p))
         ttk.Button(prow, text="%d %%" % p, width=6, command=pick).pack(side="left", padx=(0, 6))
+    def adopt(v):
+        if v is None:
+            shown.set("%d %%" % s.level)
+            return
+        var.set(v)
+        shown.set("%d %%" % v)
+
+    def read_screen():
+        def work():
+            v = s.read_back()
+            owner.after(0, lambda: adopt(v))
+        threading.Thread(target=work, daemon=True, name="openzoom-bright-read").start()
+
+    ttk.Button(prow, text="Read from screen", command=read_screen).pack(side="left", padx=(6, 0))
     ttk.Label(c, text="Dims the backlight of the keyboard screen (needs the OpenZoom screen firmware and the USB cable). "
                       "The lowest setting is %d %%; the screen is never fully black. The keyboard has keys for it too." % oza.BRIGHT_MIN,
               foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(6, 0))

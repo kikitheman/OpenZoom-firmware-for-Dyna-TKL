@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Brightness slider can read the screen** **[built]**: a "Read from screen" button in the brightness card asks the screen for its level (command 0x77 query) and moves the slider, so a change made with the Fn keys or the screen menu shows in the app.
 - **Quick settings menu, album art, lighting colour from the theme** **[built]**: Fn+Enter opens a menu on the screen (brightness, banners, stopwatch, pet page); the now-playing page draws the track's picture (64 x 64); a Theme-tab button sets the keyboard lighting colour from the theme's accent colour. Also: the app's "Reset to defaults" now sends the default brightness to the screen, the new Fn keys have names in the keymap list, and the redraw table in the screen firmware uses 192 bytes less RAM. Not yet seen on hardware.
 - **Audio spectrum page** **[built]**: a seventh built-in screen page with 16 bars, fed by new screen command 0x75 (one byte a band, one keyboard report per frame, no answer); the screen raises bars at once, lets them fall by itself and redraws only the bars that changed (about 52 bytes of its nearly full RAM). PC side `spectrum.py`: captures what the PC plays (`pyaudiowpatch`, `soundcard` or `sounddevice`), log-spaced bands with numpy's FFT or a small pure Python FFT, 20 frames a second on one worker thread, only while the "Audio spectrum" card's checkbox is ticked (off by default; nothing listens otherwise). Pixel-for-pixel against the host renderer; the capture and the screen path are not tested on hardware. Numbers and limits: [docs/screen-spectrum.md](docs/screen-spectrum.md).
 - **Typing pet, timer keys, volume banners, keystroke counter** **[built]**: a "Typing pet" screen page (a cat that types faster with your WPM; sixth built-in page); keyboard keys Fn+F5 stopwatch, Fn+F6 Pomodoro, Fn+Home reset timer; banners for volume, mute and media keys; a key-press counter (since power-up) on the pet page. Sent only to the OpenZoom screen firmware. Not yet seen on hardware. Feed CPU use measured at 0.58 % of one core.
@@ -57,6 +58,9 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ### Fixed
 - The effect dropdown on the Lighting tab turned into a text box after the keyboard connected; it is pick-only again.
 - **[built]** Firmware: the screen clock could stand still over a deep sleep (it came back showing the time the keyboard went to sleep). Causes found in the code: ChibiOS reset the ERTC, the clock that counts the sleep, at every processor start, so a reset during or after a sleep lost the count and the clock restarted from the copy saved before the sleep; only the seconds of the day were counted (sleeps over 24 h lost days); and a sleep that could not be measured still sent the old time to the screen as if it were right. Now the ERTC and a time anchor in its battery-powered registers survive a processor reset, the count includes days, and a time that is known to be wrong is not sent to the screen or saved until the PC app sends the real time. Built, not hardware-tested; which cause the owner hit is not known yet. Owner test and trace fields in [docs/battery-optimizations.md](docs/battery-optimizations.md). Date arithmetic is unit tested (`tests/clock`).
+
+### Fixed
+- The RGB audio effect on Windows used a loopback call the stock `sounddevice` does not have; it now uses the spectrum module's capture back ends (pyaudiowpatch, soundcard or Stereo Mix). Not tried with real audio yet.
 
 ## v1.0.0-rc.5 (release candidate, 2026-12-08)
 

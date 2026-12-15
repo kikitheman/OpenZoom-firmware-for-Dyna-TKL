@@ -138,3 +138,18 @@ def test_firmware_brightness_code_in_c(tmp_path):
     subprocess.run([gcc, "-O1", "-Wall", "-Wextra", "-Werror", "-o", exe, src], check=True, env=env)
     r = subprocess.run([exe], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
+
+
+def test_read_back_adopts_the_screens_level():
+    b = screenbright.BrightnessSync(send=lambda f: None, read=lambda: 40)
+    S.update(screen_brightness=100)
+    assert b.read_back() == 40 and S.get("screen_brightness") == 40 and not b.pending
+
+
+def test_read_back_keeps_the_level_when_the_screen_is_silent():
+    S.update(screen_brightness=75)
+    assert screenbright.BrightnessSync(read=lambda: None).read_back() is None and S.get("screen_brightness") == 75
+    def boom():
+        raise oza.OzaError("Keyboard not found (USB cable).")
+    b = screenbright.BrightnessSync(read=boom)
+    assert b.read_back() is None and "not found" in b.note and S.get("screen_brightness") == 75
