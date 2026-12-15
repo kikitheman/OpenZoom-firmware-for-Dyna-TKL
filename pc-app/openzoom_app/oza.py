@@ -721,7 +721,8 @@ def cover_frames(pixels: bytes) -> list:
 
 def put_cover(link: UsbLink, cover, before=None) -> bool:
     """Makes `cover` = (sum, pixels) the album cover the screen keeps; (0, b"") removes it. Sends the pixels only if the
-    screen has another one. before() runs first in that case (fast link). -> False: this screen cannot keep a cover."""
+    screen has another one. before() then runs first and every few frames
+    (FastLink.tick: a cover takes over 2 s and the fast link ends 3 s after its last keep-alive). -> False: this screen cannot keep a cover."""
     want, pixels = cover
     st = _status(link.request(CMD_FAST, bytes((0, COVER_ASK)), timeout=0.8))
     if not st or st[0]:
@@ -730,10 +731,10 @@ def put_cover(link: UsbLink, cover, before=None) -> bool:
         return True
     if not want:
         return bool(link.request(CMD_FAST, bytes((0, COVER_REMOVE)), timeout=0.8))
-    if before:
-        before()
     for _ in range(2):
-        for f in cover_frames(pixels):
+        for i, f in enumerate(cover_frames(pixels)):
+            if before and i % 6 == 0:
+                before()
             link.send(f)
         st = _status(link.request(CMD_FAST, bytes((0, COVER_ACCEPT)) + struct.pack(">I", want), timeout=0.8))
         if st and st[0] == 0 and st[1] == want:

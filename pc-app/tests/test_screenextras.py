@@ -285,3 +285,30 @@ def test_cover_data_keeps_the_colours_close():
         worst += abs((c >> 11) - (want >> 11)) + abs((c >> 5 & 63) - (want >> 5 & 63)) / 2 + abs((c & 31) - (want & 31))
     assert worst / T.COVER ** 2 < 6                         # of 93: a picture with far more than 256 colours
     assert X.cover_data(b"no picture") == b""
+
+
+def test_the_apps_own_feed_can_send_the_large_cover(monkeypatch):
+    """Through the Theme tab's set-up: the brightness wrapper once dropped send.cover, so only the small picture went out."""
+    from types import SimpleNamespace as NS
+    from openzoom_app import extras_card, oza, screenbright
+    monkeypatch.setattr(X.MediaSource, "start", lambda self: None)
+    send = screenbright.Sync().wrap(F.usb_sender()) if hasattr(screenbright, "Sync") else screenbright.sync().wrap(F.usb_sender())
+    assert callable(getattr(send, "cover", None))
+    tab = NS(o=dict(T.DEFAULT_OPTIONS))
+    col = F.Collector()
+    extras_card.attach(tab, col)
+    assert col.cover() == (0, b"")
+    puts = []
+    send.cover = lambda c: puts.append(c) or True
+    f = F.Feeder(col, send)
+    f._cover()
+    assert puts == [(0, b"")] and f._cover_kept
+
+    def lost(c):
+        raise oza.OzaError("lost")
+    send.cover, f._cover_at, f._cover_kept = lost, -1e9, False
+    try:
+        f._cover()
+    except oza.OzaError:
+        pass
+    assert f._cover_kept                                     # no small picture just because one transfer failed

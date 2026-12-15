@@ -116,7 +116,8 @@ Risk: if a module stopped at 96 MHz it would do so at every start, so replugging
 screen write through the ROM boot loader, which does not depend on this firmware. The owner's module passed the test
 with the three images it was run on (`selftest1`, `weather1`, `fast96`); there is no long-term test yet. Battery use at 96 MHz is not measured.
 
-## 5. First use of the RAM: the album cover (image `cover1`, built 2026-12-15, not yet run)
+## 5. First use of the RAM: the album cover (image `cover1`, 2026-12-15, runs on the owner's module)
 
 0x11005C00 to 0x11005DFF holds the clock code (it was at 0x11006000), 0x11005E00 to 0x1100BF0F the cover (24,848 bytes).
 It is only written after the RAM test passed; running the test again drops the cover and the PC sends it once more.
+On the module: 15 of 15 covers of random data arrived with the right sum, 2.2 s each at 921600 baud; the ring lost nothing.

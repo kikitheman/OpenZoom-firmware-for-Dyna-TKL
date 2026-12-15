@@ -102,6 +102,8 @@ class BrightnessSync:
                 self.pending = True
                 raise
             self.pending = False
+        if hasattr(send, "cover"):
+            wrapped.cover = send.cover                       # the album cover goes its own way (screenfeed.Feeder)
         return wrapped
 
 

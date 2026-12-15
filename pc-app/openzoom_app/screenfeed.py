@@ -342,7 +342,11 @@ class Feeder:
         if cover is None or (cover[0] == self._cover_id and now - self._cover_at < COVER_CHECK_S):
             return
         self._cover_id, self._cover_at = cover[0], now
-        self._cover_kept = put(cover)
+        try:
+            self._cover_kept = put(cover)
+        except oza.OzaError:
+            self._cover_kept = True                        # it can, this one only got lost: not the small picture instead
+            raise
 
     def run(self):
         while not self._stop.is_set():
