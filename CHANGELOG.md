@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Quick settings menu, album art, lighting colour from the theme** **[built]**: Fn+Enter opens a menu on the screen (brightness, banners, stopwatch, pet page); the now-playing page draws the track's picture (64 x 64); a Theme-tab button sets the keyboard lighting colour from the theme's accent colour. Also: the app's "Reset to defaults" now sends the default brightness to the screen, the new Fn keys have names in the keymap list, and the redraw table in the screen firmware uses 192 bytes less RAM. Not yet seen on hardware.
 - **Typing pet, timer keys, volume banners, keystroke counter** **[built]**: a "Typing pet" screen page (a cat that types faster with your WPM; sixth built-in page); keyboard keys Fn+F5 stopwatch, Fn+F6 Pomodoro, Fn+Home reset timer; banners for volume, mute and media keys; a key-press counter (since power-up) on the pet page. Sent only to the OpenZoom screen firmware. Not yet seen on hardware. Feed CPU use measured at 0.58 % of one core.
 - **Built-in screen pages** **[built]**: besides the system monitor, the screen firmware now has weather, notification
   counts, now playing and a timer page after the theme's own pages, for every theme; the Theme tab's "Screen extras" card
