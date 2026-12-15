@@ -525,7 +525,7 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         clk.weekday    = p[9];
         dirty_time = 1;
     } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2) && !up.active) {
-        uint8_t pages = (uint8_t)(th_pages + 1u); // status, picture, and the theme's other pages
+        uint8_t pages = (uint8_t)(th_page_total() + 1u); // status, picture, and the theme's other pages
         page          = p[1] == 1 ? (uint8_t)((page + 1u) % pages) : (uint8_t)((page + pages - 1u) % pages);
         page_change   = 1;
     } else if (cmd == 0x70 && n >= 3) { // values from the PC: 00 first count, then count x i16 (0x8000 = no value)
@@ -922,7 +922,7 @@ static void app(void) {
         if (theme_changed) {
             theme_changed = 0;
             load_theme();
-            if (page > th_pages) {
+            if (page > th_page_total()) {
                 page = 0; // the new theme has fewer pages
             }
             page_change = PAGE_IS_THEME(page);

@@ -380,7 +380,12 @@ class ThemeTab(ttk.Frame):
             th = self._theme()
             img = th.build()
             from PIL import ImageTk
-            names = ["Status page"] + (["System monitor"] if T.page_count(img) > 1 else [])
+            n_pages = T.page_count(img)
+            has_own = T.has_live_widgets(T.parse(img)[2])
+            names = ["Status page"] + ["Theme page %d" % i for i in range(1, n_pages - (0 if has_own else 1))]
+            names += ["System monitor"] if has_own else ["System monitor (built into the screen)"]
+            if has_own and len(names) > 2:
+                names[-1] = "System monitor"
             self.page_cb.config(values=names)
             if self.page_v.get() not in names:
                 self.page_v.set(names[0])

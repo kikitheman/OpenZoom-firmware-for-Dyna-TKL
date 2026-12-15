@@ -229,11 +229,13 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
     return 1;
 }
 
-// Uses img if it is a valid theme, else the built-in one. Everything is drawn again at the next th_draw.
-TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
-    if (!img || !th_valid(img, area)) {
-        img = th_default;
-    }
+// The built-in system monitor page (an image of its own, generated from the PC app's layout). It is appended after the
+// pages of any theme that shows no live values itself, so every theme gets it.
+#include "sysimg.h"
+static uint8_t th_extra; // 1: the built-in system page is the last page
+
+// Makes img the theme whose widgets are drawn (it must be valid). Does not touch what th_draw remembers.
+TH_CODE static void th_ctx_load(const uint8_t *img) {
     th_img   = img;
     th_size  = th_u32(img + 4);
     th_count = img[9];
@@ -247,10 +249,59 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
         }
     }
     th_page_at[th_pages] = (uint8_t)(th_count + 1u);
+}
+
+struct th_ctx {
+    const uint8_t *img;
+    uint32_t       size;
+    uint16_t       bg;
+    uint8_t        count, wsize, pages, page_at[THEME_PAGES_MAX + 1u];
+};
+TH_CODE static void th_ctx_save(struct th_ctx *c) {
+    c->img = th_img;
+    c->size = th_size;
+    c->bg = th_bg;
+    c->count = th_count;
+    c->wsize = th_wsize;
+    c->pages = th_pages;
+    for (uint32_t i = 0; i <= THEME_PAGES_MAX; i++) {
+        c->page_at[i] = th_page_at[i];
+    }
+}
+TH_CODE static void th_ctx_restore(const struct th_ctx *c) {
+    th_img = c->img;
+    th_size = c->size;
+    th_bg = c->bg;
+    th_count = c->count;
+    th_wsize = c->wsize;
+    th_pages = c->pages;
+    for (uint32_t i = 0; i <= THEME_PAGES_MAX; i++) {
+        th_page_at[i] = c->page_at[i];
+    }
+}
+
+// Uses img if it is a valid theme, else the built-in one. Everything is drawn again at the next th_draw.
+TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
+    if (!img || !th_valid(img, area)) {
+        img = th_default;
+    }
+    th_ctx_load(img);
+    th_extra = 1;
+    for (uint8_t i = 0; i < th_count; i++) {
+        uint8_t t = th_widget_at(i)[0];
+        if (t == TW_VALUE || t == TW_BAR) {
+            th_extra = 0; // the theme has its own live page
+        }
+    }
     for (uint32_t i = 0; i < THEME_WIDGETS_MAX; i++) {
         th_drawn[i].hash = 0;
         th_drawn[i].w    = 0;
     }
+}
+
+// Pages of the theme in use, the built-in system page included.
+TH_CODE __attribute__((unused)) static uint8_t th_page_total(void) {
+    return (uint8_t)(th_pages + th_extra);
 }
 
 TH_CODE static uint8_t th_start_page(void) {
@@ -355,6 +406,14 @@ TH_CODE static void th_set_page(uint8_t page) {
 
 // Paints the whole page background (backdrop included).
 TH_CODE static void th_page_paint(uint8_t page) {
+    if (page == th_pages && th_extra) { // the built-in page: its own image
+        struct th_ctx c;
+        th_ctx_save(&c);
+        th_ctx_load(th_sysimg);
+        th_page_paint(0);
+        th_ctx_restore(&c);
+        return;
+    }
     if (page >= th_pages) {
         page = 0;
     }
@@ -784,6 +843,17 @@ TH_CODE static uint16_t th_page_bg(uint8_t page) {
 // Draws the widgets whose content changed (all of them after th_use or with all = 1). The caller fills the
 // screen with the theme's background first when all = 1.
 TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
+    if (page == th_pages && th_extra) { // the built-in page: draw page 0 of its own image
+        struct th_ctx c;
+        th_ctx_save(&c);
+        th_ctx_load(th_sysimg);
+        uint8_t extra = th_extra;
+        th_extra = 0;
+        th_draw(s, 0, all);
+        th_extra = extra;
+        th_ctx_restore(&c);
+        return;
+    }
     if (page >= th_pages) {
         page = 0;
     }

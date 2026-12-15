@@ -623,9 +623,20 @@ def split_pages(widgets, bg):
     return pages
 
 
+def has_live_widgets(widgets) -> bool:
+    return any(w.type in (T_VALUE, T_BAR) for w in widgets)
+
+
+def builtin_system_theme() -> "Theme":
+    """The system monitor page that the screen firmware carries itself (firmware/screen/app/sysimg.h is generated
+    from this). It is appended after the pages of any theme that has no live-value widgets of its own."""
+    o = options()
+    return Theme(BLACK, 0, system_page(o, BLACK)[1:])           # without the page marker: it is page 0 of its own image
+
+
 def page_count(theme) -> int:
     parsed = parse(theme.build() if isinstance(theme, Theme) else theme)
-    return len(split_pages(parsed[2], parsed[0]))
+    return len(split_pages(parsed[2], parsed[0])) + (0 if has_live_widgets(parsed[2]) else 1)
 
 
 def render(theme, state=None, page=0):
@@ -633,6 +644,8 @@ def render(theme, state=None, page=0):
     bg, _, all_widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
     s = state or State()
     pages = split_pages(all_widgets, bg)
+    if not has_live_widgets(all_widgets):
+        pages.append((BLACK, builtin_system_theme().widgets))      # the firmware's own system page, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
     back = next(((w.flags, w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
     cv = _Canvas(bg, back)
@@ -720,8 +733,8 @@ PRESETS = {
              "bars": True, "bars_c1": "#ff00ff", "bars_c2": "#00ffff", "bars_anim": A_PULSE, "bars_anim_t": 20},
     "Sunset": {"bg": "#5b1e8c", "clock": "#ffffff", "accent": "#ffe0a0", "text": "#fff0d8", "dim": "#ffd0a0",
                "caps": "#ffffff", "back_kind": B_HGRADIENT, "back_c1": "#ff5e3a", "back_c2": "#5b1e8c",
-               "clock_font_try": "gadugib.ttf,segoeuisb.ttf,seguisb.ttf,arialbd.ttf", "clock_font_px": 58, "font_soft": 1,
-               "text_font_try": "gadugib.ttf,seguisb.ttf,segoeui.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
+               "clock_font_try": "ubuntu-m.ttf,gadugib.ttf,seguisb.ttf,arialbd.ttf", "clock_font_px": 58, "font_soft": 1,
+               "text_font_try": "ubuntu-r.ttf,gadugi.ttf,segoeui.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
                "hour12": True, "ampm": True, "show_date": True, "show_weekday": True, "date_format": 3},
     "Arcade": {"bg": "#100020", "clock": "#ffe000", "accent": "#ff4080", "text": "#ffffff", "dim": "#c080ff",
                "caps": "#ff4080", "back_kind": B_CHECKER, "back_c1": "#12002a", "back_c2": "#1c0040", "back_period": 12,
@@ -915,10 +928,11 @@ def installed_fonts() -> dict:
     """{display name: path} of the TrueType/OpenType fonts found in the usual folders."""
     dirs = []
     if os.name == "nt":
-        dirs += [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+        dirs += [os.path.join(os.path.expanduser("~"), "OpenZoom", "fonts"),          # fonts put here are found first
+                 os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
                  os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")]
     else:
-        dirs += ["/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts"),
+        dirs += [os.path.join(os.path.expanduser("~"), "OpenZoom", "fonts"), "/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts"),
                  os.path.expanduser("~/.local/share/fonts"), "/Library/Fonts", os.path.expanduser("~/Library/Fonts")]
     found = {}
     for d in dirs:

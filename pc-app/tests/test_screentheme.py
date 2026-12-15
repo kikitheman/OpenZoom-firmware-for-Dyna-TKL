@@ -257,7 +257,7 @@ def test_system_page_theme_has_two_pages_and_fits():
     assert T.page_count(img) == 2 and len(img) <= T.MAX_IMAGE
     pic = T.render(img, T.State(values={T.SLOTS["cpu_temp"]: 70}), 1)
     assert pic != T.render(img, T.State(), 1)           # the value reaches the picture
-    assert T.page_count(T.theme_from_options(T.options()).build()) == 1
+    assert T.page_count(T.theme_from_options(T.options()).build()) == 2     # the firmware adds its own system page
 
 
 ANIM_MS = (0, 400, 1300, 2750, 6100, 9999)
@@ -300,3 +300,31 @@ def test_a_theme_with_a_bad_background_or_animation_is_refused():
 def test_old_saved_settings_do_not_switch_the_live_feed_off():
     o = T.options(**{k: v for k, v in {"feed": False, "clock": "#ffffff"}.items() if k in T.DEFAULT_OPTIONS})
     assert o["live_feed"] is True and o["clock"] == "#ffffff"
+
+
+def test_builtin_system_page_is_appended_to_themes_without_live_widgets(c_renderer, tmp_path):
+    values = {T.SLOTS[k]: v for k, v in dict(cpu_temp=58, gpu_temp=71, cpu_load=34, gpu_load=82, ram_pct=61,
+                                              cpu_fan=1180, gpu_fan=1650, disk_pct=72).items()}
+    st = T.State(values=values)
+    for name in ("Classic", "Sunset", "Terminal"):
+        img = T.theme_from_options(T.options(name)).build()
+        assert T.page_count(img) == 2 and not T.has_live_widgets(T.parse(img)[2])
+        assert T.render(img, st, 1) == c_picture(c_renderer, tmp_path, img, st, 1), name
+        assert T.render(img, st, 1) != T.render(img, T.State(), 1)
+        assert T.render(img, st, 1) == c_picture(c_renderer, tmp_path, img, st, 1, before=True), name
+    own = T.theme_from_options(T.options("Neon", page_system=True)).build()       # has its own: no second one
+    assert T.page_count(own) == 2
+    two = T.Theme(widgets=[T.Widget(T.T_TIME, 160, 60), T.Widget(T.T_PAGE, fg=0x0010), T.Widget(T.T_TEXT, 8, 8, text="HI")]).build()
+    assert T.page_count(two) == 3                                                # status, theme page, built-in
+    assert T.render(two, st, 2) == c_picture(c_renderer, tmp_path, two, st, 2)
+
+
+def test_sysimg_header_is_what_the_generator_writes():
+    import importlib.util
+    import os
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "firmware", "screen", "app")
+    spec = importlib.util.spec_from_file_location("gen_sysimg", os.path.join(root, "gen_sysimg.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    with open(os.path.join(root, "sysimg.h"), encoding="utf-8", newline="") as f:
+        assert f.read().replace("\r\n", "\n") == mod.header_text()
