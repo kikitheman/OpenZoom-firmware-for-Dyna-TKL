@@ -170,6 +170,11 @@ class ThemeTab(ttk.Frame):
             ttk.Spinbox(row, from_=8, to=64, width=4, textvariable=self._var(which + "_font_px", "int")).pack(side="left")
         row = ttk.Frame(c)
         row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Rounded", width=10).pack(side="left")
+        ttk.Spinbox(row, from_=0, to=3, width=4, textvariable=self._var("font_soft", "int")).pack(side="left", padx=4)
+        ttk.Label(row, text="0 = as the font is drawn, 1 = softer corners (best for text this size), 2 and 3 = rounder, blurrier").pack(side="left", padx=4)
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(6, 0))
         ttk.Label(row, text="Quality", width=10).pack(side="left")
         self.q_var = tk.StringVar(value=next((k for k, v in QUALITY.items() if v == int(self.o["font_bpp"])), "Smooth (4 bits, larger)"))
         qcb = ttk.Combobox(row, textvariable=self.q_var, state="readonly", width=24, values=list(QUALITY))
@@ -346,13 +351,13 @@ class ThemeTab(ttk.Frame):
     def _theme(self):
         """The Theme for the current options; fonts are rendered once per (file, height, quality)."""
         o = dict(self.o)
-        key = tuple(o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp"))
+        key = tuple(o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp", "font_soft", "clock_font_try", "text_font_try"))
         if self._cache.get("key") != key:
             self._cache = {"key": key}
         orig = T.font_from_file
 
         def cached(path, px, bpp=4, *a, **kw):
-            k = (path, px, bpp)
+            k = (path, px, bpp, kw.get("soft", 0))
             if k not in self._cache:
                 self._cache[k] = orig(path, px, bpp, *a, **kw)
             return self._cache[k]

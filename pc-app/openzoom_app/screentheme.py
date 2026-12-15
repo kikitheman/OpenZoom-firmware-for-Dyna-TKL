@@ -144,8 +144,9 @@ class Font:
         return 8 + 8 * len(self.glyphs) + sum(len(b) for _, b in self.glyphs)
 
 
-def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int = 126, spacing: int = 1) -> Font:
-    """Render a TrueType/OpenType font into a bitmap font (anti-aliased with 2^bpp levels); px is the line height."""
+def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int = 126, spacing: int = 1, soft: int = 0) -> Font:
+    """Render a TrueType/OpenType font into a bitmap font (anti-aliased with 2^bpp levels); px is the line height.
+    soft 1-3 rounds the corners and softens the edges (any font looks friendlier); 0 keeps the font's own outline."""
     from PIL import Image, ImageDraw, ImageFont
     if bpp not in (1, 2, 4):
         raise ThemeError("Fonts have 1, 2 or 4 bits per pixel.")
@@ -174,6 +175,10 @@ def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int 
         # drawn 4 times larger and shrunk by averaging: smoother than the hinted outline at this size
         big = Image.new("L", (w * SS, height * SS), 0)
         ImageDraw.Draw(big).text((0, 0), ch, font=fbig, fill=255, anchor="la")
+        if soft:
+            from PIL import ImageFilter
+            big = big.filter(ImageFilter.GaussianBlur(soft * 1.6))     # round the corners ...
+            big = big.point(lambda v: max(0, min(255, int((v - 128) * 3 + 128))))   # ... then make the edge firm again
         im = big.resize((w, height), Image.BOX)
         pix = im.tobytes()
         rowbytes = (w * bpp + 7) // 8
@@ -690,6 +695,7 @@ DEFAULT_OPTIONS = {
     "bars": False, "bars_anim": 0, "bars_anim_t": 30, "bars_c1": "#00ffff", "bars_c2": "#ff00ff",
     # fonts a preset likes, tried in order (file names in the usual font folders); none found = built-in font
     "clock_font_try": "", "text_font_try": "",
+    "font_soft": 0,          # 0 as the font is drawn, 1 to 3 rounder and softer
 }
 
 PRESETS = {
@@ -714,8 +720,8 @@ PRESETS = {
              "bars": True, "bars_c1": "#ff00ff", "bars_c2": "#00ffff", "bars_anim": A_PULSE, "bars_anim_t": 20},
     "Sunset": {"bg": "#5b1e8c", "clock": "#ffffff", "accent": "#ffe0a0", "text": "#fff0d8", "dim": "#ffd0a0",
                "caps": "#ffffff", "back_kind": B_HGRADIENT, "back_c1": "#ff5e3a", "back_c2": "#5b1e8c",
-               "clock_font_try": "gadugi.ttf,segoeuisl.ttf,segoeuil.ttf,arial.ttf", "clock_font_px": 58,
-               "text_font_try": "gadugi.ttf,segoeuisl.ttf,segoeui.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
+               "clock_font_try": "gadugib.ttf,segoeuisb.ttf,seguisb.ttf,arialbd.ttf", "clock_font_px": 58, "font_soft": 1,
+               "text_font_try": "gadugib.ttf,seguisb.ttf,segoeui.ttf,arial.ttf", "text_font_px": 22, "seconds": False,
                "hour12": True, "ampm": True, "show_date": True, "show_weekday": True, "date_format": 3},
     "Arcade": {"bg": "#100020", "clock": "#ffe000", "accent": "#ff4080", "text": "#ffffff", "dim": "#c080ff",
                "caps": "#ff4080", "back_kind": B_CHECKER, "back_c1": "#12002a", "back_c2": "#1c0040", "back_period": 12,
@@ -772,7 +778,7 @@ def _face(o, which):
         path = find_font(o[which + "_font_try"])
     if not path:
         return None
-    return font_from_file(path, px, int(o["font_bpp"]))
+    return font_from_file(path, px, int(o["font_bpp"]), soft=int(o.get("font_soft", 0)))
 
 
 def system_page(o: dict, bg: int, font: int = 0, line: int = 24) -> list:
