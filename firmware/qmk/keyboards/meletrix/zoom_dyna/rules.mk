@@ -10,6 +10,7 @@ WEAR_LEVELING_DRIVER = embedded_flash
 COMBO_ENABLE = yes
 TAP_DANCE_ENABLE = yes
 KEY_OVERRIDE_ENABLE = yes
+WPM_ENABLE = yes              # words per minute for the OpenZoom screen firmware (status byte 19)
 
 # Screen module (USART5) and wireless radio module (USART2).
 UART_DRIVER_REQUIRED = yes

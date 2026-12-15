@@ -11,6 +11,13 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Built-in screen pages** **[built]**: besides the system monitor, the screen firmware now has weather, notification
+  counts, now playing and a timer page after the theme's own pages, for every theme; the Theme tab's "Screen extras" card
+  switches them on or off and feeds them (weather from open-meteo, unread badges from chat and mail window titles, the
+  Windows media session). Banners (layer change, low battery, text from the PC) and a screen-side stopwatch, countdown and
+  Pomodoro timer. New widgets: timer, lock key, layer names, m:ss values. Keyboard firmware sends WPM and the Win lock.
+  Commands 0x72 to 0x74; see [docs/screen-themes.md](docs/screen-themes.md). Pixel-for-pixel against the host renderer;
+  not yet on the screen or the keyboard.
 - **Screen themes with different fonts, backgrounds and animations** **[built]**: seven new presets (Ocean, Neon, Sunset,
   Arcade, Terminal, Blueprint, Pop) with gradient, grid, scan-line, checker, dot and stripe backgrounds, transparent text,
   blink / pulse / rainbow / typewriter animations and fonts from the PC's installed fonts. Pixel-for-pixel against the

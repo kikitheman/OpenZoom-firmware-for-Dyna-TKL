@@ -132,6 +132,8 @@ void zd_screen_status_user(uint8_t status[ZD_SCREEN_STATUS_LEN]) {
     status[14]      = percent == ZW_BATTERY_UNKNOWN ? 0 : percent;
     status[18]      = host_keyboard_led_state().raw; // host lock LEDs (bit 1 = Caps Lock) for the OpenZoom screen
                                                      // firmware; the stock screen firmware does not read byte 18
+    status[19]      = get_current_wpm() > 255 ? 255 : (uint8_t)get_current_wpm(); // OpenZoom screen firmware: words per minute
+    status[20]      = keymap_config.no_gui ? 1 : 0;                                // bit 0: Windows key locked
     zd_trace.run[0].batt_percent = percent;
     if (zw_output_is_wireless()) {
         uint8_t channel = zw_radio_channel();
