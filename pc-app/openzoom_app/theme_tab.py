@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from . import brightness_card, extras_card, oza, screenbright, screenfeed, screentheme as T, settings, theme
+from . import brightness_card, extras_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme
 
 BUILTIN = "Built-in pixel font"
 QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
@@ -182,6 +182,7 @@ class ThemeTab(ttk.Frame):
         qcb.bind("<<ComboboxSelected>>", lambda e: self._set("font_bpp", QUALITY[self.q_var.get()]))
         self._build_live(parent)
         extras_card.build(self, parent)
+        spectrum_card.build(self, parent)
         brightness_card.build(self, parent)
 
     def _build_live(self, parent):
@@ -224,6 +225,7 @@ class ThemeTab(ttk.Frame):
             self.after(1000, self._feed_poll)
 
     def destroy(self):
+        spectrum_card.stop(self)
         if self.feeder:
             self.feeder.stop()
         super().destroy()

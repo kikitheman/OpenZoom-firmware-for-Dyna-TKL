@@ -23,11 +23,12 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET) = range(1, 21)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM) = range(1, 22)
+BANDS_MAX = 24                    # spectrum bands the screen can show (command 0x75)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
-           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet"}
+           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum"}
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
 (B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL) = range(8)
 B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerboard", "Grid", "Dots", "Diagonal stripes")
@@ -222,6 +223,8 @@ class Theme:
         for w in self.widgets:
             if w.type in (T_VALUE, T_BAR) and not 0 <= w.slot < VALUES or w.type == T_STRING and not 0 <= w.slot < STRINGS:
                 raise ThemeError("An item reads a value slot the screen does not have.")
+            if w.type == T_SPECTRUM and not 1 <= w.dec <= BANDS_MAX:
+                raise ThemeError("A spectrum has 1 to %d bars." % BANDS_MAX)
         out = bytearray(HEADER)
         woff = len(out)
         out += bytes(32 * len(self.widgets))
@@ -294,9 +297,9 @@ def parse(img: bytes):
         if wsize == 32:
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t > T_PET or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+        if (t == 0 or t > T_SPECTRUM or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
-                or (t in (T_VALUE, T_BAR, T_STRING, T_PET) and slot >= VALUES)):
+                or (t in (T_VALUE, T_BAR, T_STRING, T_PET) and slot >= VALUES) or (t == T_SPECTRUM and not 1 <= dec <= BANDS_MAX)):
             bad()
         text = ""
         if toff:
@@ -312,13 +315,14 @@ class State:
     """What the status page shows: the keyboard's status frame, the clock and the date."""
 
     def __init__(self, charge=0, battery=87, os=1, conn=5, layer=1, leds=0, sod=13 * 3600 + 7 * 60 + 9, year=2026,
-                 month=12, day=14, weekday=1, values=None, strings=None, ms=0, tsecs=0, tmode=0, flags=0):
+                 month=12, day=14, weekday=1, values=None, strings=None, ms=0, tsecs=0, tmode=0, flags=0, bands=None):
         self.charge, self.battery, self.os, self.conn, self.layer, self.leds = charge, battery, os, conn, layer, leds
         self.sod, self.year, self.month, self.day, self.weekday = sod, year, month, day, weekday
         self.values = dict(values or {})                 # slot -> int16 (a slot that is missing shows "--")
         self.strings = list(strings or []) + [""] * STRINGS
         self.ms = ms
         self.tsecs, self.tmode, self.flags = tsecs, tmode, flags    # the screen's own timer; flags bit 0 = Win lock on
+        self.bands = list(bands or [])                   # spectrum levels 0-255 (what the screen shows; missing = 0)
 
 
 _MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
@@ -663,6 +667,53 @@ def _bar(cv, w, s):
         cv.fill(w.x + fill, w.y, w.w - fill, w.h, track)
 
 
+def _spectrum(cv, w, bands):
+    """Spectrum bars as the screen firmware draws them fresh (th_spectrum): `dec` bars of equal width with `scale` pixels
+    between, centred in the w x h box, the bar of level v (0-255) v * h // 255 pixels high, coloured by height zone
+    (fg below warn per cent of the height, alt from warn, alt2 from crit; 0 = zone unused)."""
+    n, gap = w.dec, w.scale
+    if not 1 <= n <= BANDS_MAX or not w.h or w.x + w.w > WIDTH or w.y + w.h > HEIGHT or w.w < gap * (n - 1) + n:
+        return
+    bw = (w.w - gap * (n - 1)) // n
+    off = (w.w - (bw * n + gap * (n - 1))) // 2
+    cv.fill(w.x, w.y, w.w, w.h, w.bg)
+    inf = 1 << 32
+    s2 = w.h * w.crit // 100 if w.crit > 0 else inf
+    t1 = w.h * w.warn // 100 if w.warn > 0 else inf
+    s1 = min(t1, s2) if w.warn > 0 else s2
+    zones = ((0, s1, w.fg), (s1, s2, w.alt), (s2, inf, w.alt2))
+    for k in range(n):
+        px = (bands[k] if k < len(bands) else 0) * w.h // 255
+        bx = w.x + off + k * (bw + gap)
+        for lo, hi, col in zones:
+            a, b = lo, min(px, hi)
+            if a < b:
+                cv.fill(bx, w.y + w.h - b, bw, b - a, col)
+
+
+class BandState:
+    """The screen's band levels over time (theme.h th_bands_feed and the idle fall in th_spectrum), for tests and previews:
+    a frame raises a bar at once and lowers it by a quarter of the gap; 200 ms without a frame, the bars sink one step
+    (an eighth plus 1) at every redraw that is at least 50 ms after the last step."""
+
+    def __init__(self, n=BANDS_MAX):
+        self.band = [0] * n
+        self.at = 0                       # ms of the last frame (the firmware keeps the low 16 bits)
+        self.last = 0                     # ms | 1 of the last idle step (0 = none since the page was drawn in full)
+
+    def feed(self, values, ms):
+        for i, nv in enumerate(values[:len(self.band)]):
+            cur = self.band[i]
+            self.band[i] = nv if nv >= cur else cur - ((cur - nv + 3) >> 2)
+        self.at = ms & 0xFFFF
+
+    def advance(self, ms):
+        """What a redraw at time ms does to the levels before drawing."""
+        if ((ms - self.at) & 0xFFFF) > 200 and (self.last == 0 or ((ms - self.last) & 0xFFFFFFFF) >= 50):
+            self.band = [v - ((v >> 3) + 1) if v else 0 for v in self.band]
+            self.last = ms | 1
+
+
 def split_pages(widgets, bg):
     """-> [(background, [widgets])]: widgets before the first page marker are page 0."""
     pages = [(bg, [])]
@@ -678,8 +729,10 @@ def has_live_widgets(widgets) -> bool:
     return any(w.type in (T_VALUE, T_BAR) for w in widgets)
 
 
-BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer", "Typing pet")
-BUILTIN_ALL = 0x3F                      # every built-in page enabled (the firmware's default mask, command 0x74)
+BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer", "Typing pet", "Audio spectrum")
+BUILTIN_ALL = 0x3F                      # the built-in pages enabled by default (the firmware's default mask, command 0x74)
+BUILTIN_SPECTRUM = 0x40                 # bit 6: the audio spectrum page, off until the PC asks for it (spectrum.py)
+BUILTIN_EVERY = 0x7F
 _DIM, _TRACK = 0x8410, rgb565(32, 36, 40)
 
 
@@ -725,6 +778,10 @@ def _builtin_widgets(k: int) -> list:
         bar(6, 108, 308, 12, "media_progress")
         val(6, 128, 3, "media_pos", flags=1, fg=_DIM)
         val(314, 128, 3, "media_len", flags=1, fg=_DIM, align=RIGHT)
+    elif k == 6:                                                            # audio spectrum (command 0x75)
+        text(6, 6, 2, "SPECTRUM")
+        ws.append(Widget(T_SPECTRUM, 6, 28, 0, 2, LEFT, w=308, h=136, fg=GREEN, bg=BLACK, alt=YELLOW, alt2=RED, dec=SPECTRUM_BARS,
+                         warn=60, crit=85))
     elif k == 5:                                                            # typing pet
         ws.append(Widget(T_PET, 16, 24, 0, 8, LEFT, fg=rgb565(255, 170, 60), bg=BLACK, alt=rgb565(255, 120, 140), slot=S["wpm"]))
         text(168, 24, 2, "WORDS/MIN")
@@ -736,6 +793,9 @@ def _builtin_widgets(k: int) -> list:
         ws.append(Widget(T_TIMER, 160, 50, 0, 7, CENTRE, fg=WHITE, bg=BLACK))
         text(160, 140, 2, "START IT FROM THE APP", align=CENTRE)
     return ws
+
+
+SPECTRUM_BARS = 16                      # bars of the built-in page: one 0x75 frame (23 bytes) fits one keyboard report
 
 
 def builtin_themes():
@@ -773,6 +833,9 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL):
             continue
         if w.type == T_BAR:
             _bar(cv, w, s)
+            continue
+        if w.type == T_SPECTRUM:
+            _spectrum(cv, w, s.bands)
             continue
         if w.type == T_RECT:
             vis, col = _animate(w, s.ms, w.fg)
@@ -821,7 +884,7 @@ DEFAULT_OPTIONS = {
     "clock_scale": 6, "show_conn": True, "show_battery_text": True, "show_battery_icon": True,
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
-    "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True,     # built-in screen pages
+    "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False,     # built-in screen pages (the spectrum only when asked for)
     "x_weather": True, "x_notif": True, "x_media": False, "x_city": "", "toast_layer": False, "toast_battery": True,
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour

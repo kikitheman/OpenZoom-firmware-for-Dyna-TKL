@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Audio spectrum page** **[built]**: a seventh built-in screen page with 16 bars, fed by new screen command 0x75 (one byte a band, one keyboard report per frame, no answer); the screen raises bars at once, lets them fall by itself and redraws only the bars that changed (about 52 bytes of its nearly full RAM). PC side `spectrum.py`: captures what the PC plays (`pyaudiowpatch`, `soundcard` or `sounddevice`), log-spaced bands with numpy's FFT or a small pure Python FFT, 20 frames a second on one worker thread, only while the "Audio spectrum" card's checkbox is ticked (off by default; nothing listens otherwise). Pixel-for-pixel against the host renderer; the capture and the screen path are not tested on hardware. Numbers and limits: [docs/screen-spectrum.md](docs/screen-spectrum.md).
 - **Typing pet, timer keys, volume banners, keystroke counter** **[built]**: a "Typing pet" screen page (a cat that types faster with your WPM; sixth built-in page); keyboard keys Fn+F5 stopwatch, Fn+F6 Pomodoro, Fn+Home reset timer; banners for volume, mute and media keys; a key-press counter (since power-up) on the pet page. Sent only to the OpenZoom screen firmware. Not yet seen on hardware. Feed CPU use measured at 0.58 % of one core.
 - **Built-in screen pages** **[built]**: besides the system monitor, the screen firmware now has weather, notification
   counts, now playing and a timer page after the theme's own pages, for every theme; the Theme tab's "Screen extras" card

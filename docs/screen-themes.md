@@ -140,9 +140,10 @@ which exist (default all) and which banners show by themselves (bit 0 layer chan
 | `0x71` | `00 slot len text` | strings: 0 now playing, 1 weather, 2 latest notification, 3 summary |
 | `0x72` | `00 seconds text` | banner over the bottom of the page (not over a picture) |
 | `0x73` | `00 op a b` | timer: 0 reset, 1 stopwatch, 2 pause/resume, 3 countdown (a:b seconds), 4 Pomodoro (a/b minutes) |
-| `0x74` | `00 mask toastflags` | built-in pages and automatic banners |
+| `0x74` | `00 mask toastflags` | built-in pages and automatic banners (mask bit 6 = the audio spectrum page, off by default) |
+| `0x75` | `00 n b0 .. b(n-1)` | audio spectrum levels, n = 1 to 24 bytes of 0-255; no answer. [screen-spectrum.md](screen-spectrum.md) |
 
 Slots 0-23 and 32-34 show `--` ten seconds after the PC stops sending; the rest stay. Keyboard status frame `0x35`:
 byte 19 = WPM, byte 20 bit 0 = Windows key locked (OpenZoom keyboard firmware only).
 New widgets: `T_TIMER` (18, flags 2 = mode name), `T_LOCK` (19, `dec` 0 Num / 1 Caps / 2 Scroll / 3 Win), `T_PET` (20, a 16 x 14 unit cat, WPM in `slot`; the page mask gained bit 5 "typing pet"), `T_LAYER` flag 1
-(names list `BASE|GAME|FN`), `T_VALUE` flag 1 (seconds as m:ss).
+(names list `BASE|GAME|FN`), `T_VALUE` flag 1 (seconds as m:ss), `T_SPECTRUM` (21, `dec` bars in a w x h box, `scale` = gap, colours by height; see [screen-spectrum.md](screen-spectrum.md)).

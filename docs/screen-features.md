@@ -25,7 +25,7 @@ keyboard firmware flashed for the keyboard-side items.
 | Weather | built | built-in weather page (city, temperature, high/low, humidity, wind); the PC fetches from open-meteo every 15 min. The stock frame 0xFE is still ignored |
 | Pomodoro, stopwatch, countdown | built | timer runs on the screen (command 0x73), started from the Theme tab or by keys: Fn+F5 stopwatch start/pause, Fn+F6 Pomodoro 25/5, Fn+Home reset (keyboard firmware, not flashed); a banner shows when it ends |
 | Now playing, progress | built (unproven with a real player) | built-in page; source is a PowerShell helper on the Windows media session. Album art: not built |
-| Audio spectrum | not built | `audio.py` exists for RGB; needs a fast frame path |
+| Audio spectrum | built (not on hardware) | built-in page 7 + command 0x75 + `spectrum.py` (PC audio capture, off by default); numbers and limits: [screen-spectrum.md](screen-spectrum.md) |
 | Volume pop-up, mic mute | partly | banners for volume up/down, mute and media keys pressed on the keyboard (they do not show the level: the keyboard does not know it). Mic mute: no key exists on this keyboard, not built |
 | GIF fps / scaling / static images | screen | animation upload, fit modes, speed levels (the PC app sets the frame timing); no separate fps number |
 | Pixel pet / Bongo Cat | built | "Typing pet" built-in page: a cat that blinks at rest and alternates paws faster with the WPM (widget `T_PET`); pixel-exact against the host renderer, not seen on the screen |
