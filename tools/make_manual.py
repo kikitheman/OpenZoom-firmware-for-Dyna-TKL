@@ -157,16 +157,16 @@ def build(out):
 
     s += [PageBreak(), section("3. Screen commands (OpenZoom screen firmware)"), Spacer(1, 1 * mm),
           P("Keys and knob that act on the keyboard screen. They are sent only to the OpenZoom screen firmware. The screen menu "
-            "is not seen on the screen yet and its settings are kept in the screen's memory only (lost at power-off)."), Spacer(1, 1.5 * mm),
+            "was opened on a real screen (open, move, close) but its items are not each tested yet; its settings are kept in the screen's memory only (lost at power-off)."), Spacer(1, 1.5 * mm),
           keytable([
               ("Pages", [
                   ("Ctrl + knob turn, Fn+PgDn / Fn+PgUp", "Turn / tap", "While no menu or notification is open: counter-clockwise or Fn+PgDn goes to the next page, clockwise or Fn+PgUp to the previous one. Order: status page, picture page, then the other pages of the look (the built-in pages that are switched on).", NT),
               ]),
               ("Screen menu", [
-                  ("Fn+Enter", "Tap", "Open the menu on any page except the picture page. It closes by itself after 12 s without a key. On the notifications page it opens the menu only while no notification is stored (otherwise it starts the reader, below).", NT),
-                  ("Ctrl + knob turn / Fn+PgUp / Fn+PgDn", "Turn / tap", "Move up (counter-clockwise or Fn+PgDn) or down (clockwise or Fn+PgUp) in the list, wrapping round.", NT),
-                  ("Fn+Enter or Fn+knob press", "Tap", "Change the highlighted item (below).", NT),
-                  ("Fn+Esc (or Fn+Backspace)", "Tap", "Close the menu and return to the page.", NT),
+                  ("Fn+Enter", "Tap", "Open the menu on any page except the picture page. It closes by itself after 12 s without a key. On the notifications page it opens the menu only while no notification is stored (otherwise it starts the reader, below).", OK),
+                  ("Ctrl + knob turn / Fn+PgUp / Fn+PgDn", "Turn / tap", "Move up (counter-clockwise or Fn+PgDn) or down (clockwise or Fn+PgUp) in the list, wrapping round.", OK),
+                  ("Fn+Enter or Fn+knob press", "Tap", "Change the highlighted item (below).", OK),
+                  ("Fn+Esc (or Fn+Backspace)", "Tap", "Close the menu and return to the page.", OK),
               ]),
               ("Menu items", [
                   ("Brightness", "Select", "Cycles the backlight 100%, 75%, 50%, 25%, 10%, then 100% again.", NT),
