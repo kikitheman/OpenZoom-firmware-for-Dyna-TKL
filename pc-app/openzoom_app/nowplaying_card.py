@@ -98,6 +98,8 @@ def build_notifications(tab, parent):
     ttk.Label(row, text="Leave out", width=12).pack(side="left")
     ttk.Entry(row, textvariable=tab._var("nt_hide", "str"), width=26).pack(side="left", padx=4)
     note = tk.StringVar(value="")
+    ttk.Label(c, foreground="gray", wraplength=330, justify="left", text="With senders or messages shown, Fn+Enter on this page opens them one by "
+              "one: Ctrl + knob or Fn+PgUp / Fn+PgDn go through them, Fn+Esc goes back.").pack(anchor="w", pady=(4, 0))
     for kw in ({"text": "Apps to leave out, separated by commas, for example: Claude, Steam"}, {"textvariable": note},
                {"text": "The page shows what is in the Windows notification pane; clear a notification there and it leaves the screen. "
                         "Anyone who sees the keyboard can read what the screen shows. The texts go to the screen only and are not saved."}):

@@ -155,3 +155,8 @@ The ROM routines we call (flash erase and write, clock) keep their variables in 
 upload, a theme change and some hours of use, checks that the pattern is untouched: then no ROM routine uses the area either.
 It runs on request only. If the area did not exist or mirrored other RAM, the screen could stop: unplugging its cable is the cure.
 If both pass, the linker can have 0x11001000 to 0x11005BFF in one piece and the top 8 KB for buffers. Until then nothing is placed there.
+
+**First use (image `design3`):** 0x1100C000 to 0x1100DF7F holds the notifications that can be browsed (18 pages of 448 bytes, command
+0x7C, `notif_read.h`). The test of the 16 KB now runs at every start, like the one of the area above the stack; without a pass nothing is
+placed there. `rest-kept` checks the lower 8 KB only while the upper ones are in use. The pattern was intact after 13 minutes of
+normal use with the app and two theme uploads; the lower 8 KB stay unused and can be checked again after a longer time.

@@ -787,6 +787,39 @@ def put_page(link: UsbLink, cmd: int, img: bytes):
     raise OzaError("The screen did not take the page.")
 
 
+CMD_NOTIF_READ = 0x7C
+
+
+def put_notifications(link: UsbLink, pages, new=0, before=None):
+    """Gives the screen the notifications to browse (screentheme.notification_pages: the images), if it does not have them.
+    new: how many pages stand in front of those it had, so that who is reading stays at the same notification (less than 0: some went).
+    before() runs every few pages (FastLink.tick). -> True; False: it cannot keep them; None: no answer (an older firmware)."""
+    def ask(payload):
+        return _status(link.request(CMD_NOTIF_READ, b"\0" + payload, timeout=0.8))
+    sums, s = [], 0
+    for img in pages:
+        for b in img:
+            s = ((s << 1 | s >> 31) + b) & 0xFFFFFFFF
+        sums.append(s)
+    st = ask(b"")
+    if not st:
+        return None
+    if st[0]:
+        return False
+    if st[1] == s:
+        return True
+    for _ in range(3):
+        for i, img in enumerate(pages):
+            if before and i % 4 == 0:
+                before()
+            if ask(bytes((i,)) + img) != (0, sums[i]):
+                break
+        else:
+            if ask(bytes((0xFF, len(pages), max(-99, min(99, new)) & 0xFF)) + struct.pack(">I", s)) == (0, s):
+                return True
+    raise OzaError("The screen did not take the notifications.")
+
+
 class FastLink:
     """Keeps the keyboard-to-screen link at 921600 baud while live data flows (both ends drop back to 115200 3 s
     after the last upload command, 0x60-0x64). tick(link) every frame: it switches once, then sends a harmless

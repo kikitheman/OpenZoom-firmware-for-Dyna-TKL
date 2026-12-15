@@ -263,6 +263,10 @@ class Collector:
         """[(command, image)]: the pages the sources design (now playing, notifications)."""
         return [(src.page_cmd, src.page()) for src in self.extras if hasattr(src, "page_cmd")]
 
+    def reading(self):
+        """The notifications to browse on the screen, or None when no source knows them."""
+        return next((src.reading() for src in self.extras if hasattr(src, "reading")), None)
+
     def strings(self) -> dict:
         out = {}
         for src in self.extras:
@@ -311,6 +315,7 @@ def usb_sender():
                 t.close()
     send.cover = lambda cover: connected(lambda link: oza.put_cover(link, cover, before=lambda: fast.tick(link)))
     send.page = lambda cmd, img: connected(lambda link: oza.put_page(link, cmd, img))
+    send.read = lambda pages, new: connected(lambda link: oza.put_notifications(link, pages, new, before=lambda: fast.tick(link)))
     return send
 
 
@@ -327,6 +332,7 @@ class Feeder:
         self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
         self._strings, self._strings_at, self._periodic_at, self._art_at = {}, -1e9, -1e9, -1e9
         self._cover_id, self._cover_at, self._cover_kept = 0, -1e9, False
+        self._read_sent = (None, -1e9)
         self._pages_sent = {}                       # command -> (image, when)
 
     def start(self):
@@ -350,6 +356,22 @@ class Feeder:
             self._pages_sent[cmd] = (img, now)
             if put(cmd, img) is None:
                 self._pages_sent[cmd] = (img, now + 30.0)      # an older screen firmware: it has its own page only
+
+    def _read(self):
+        """The same for the notifications that can be browsed on the screen: [(key, image)]."""
+        put, get = getattr(self.send, "read", None), getattr(self.collector, "reading", None)
+        pages = get() if put and get else None
+        now, (old, at) = time.monotonic(), self._read_sent
+        if pages is None or now < at or (pages == old and now - at < COVER_CHECK_S):
+            return
+        keys, new = [k for k, _ in pages], 0
+        for i, (k, _) in enumerate(old or ()):               # the first old one that is still there
+            if k in keys:
+                new = keys.index(k) - i
+                break
+        self._read_sent = (pages, now)
+        if put([img for _, img in pages], new) is None:
+            self._read_sent = (pages, now + 30.0)
 
     def _cover(self):
         """Keep the screen's album cover right. Screens that cannot keep one get the small picture again and again."""
@@ -390,6 +412,7 @@ class Feeder:
                 self._strings = dict(strs)
                 self.send(frames)
                 self._page()
+                self._read()
                 self._cover()
                 self.sent += 1
                 self.note = "Sending every %g s (%d sent)." % (self.interval, self.sent)

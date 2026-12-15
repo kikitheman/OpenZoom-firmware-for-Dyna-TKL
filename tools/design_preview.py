@@ -17,6 +17,7 @@ SPOTS = {"spot_top": "CPU temperature", "spot_mid": "Weather temperature", "spot
 CASES = (dict(hour12=True, ampm=True, seconds=True, show_date=True, show_weekday=True, date_format=3, **SPOTS),
          dict(hour12=False, ampm=False, seconds=False, show_date=True, show_weekday=True, date_format=3, spot_mid="Weather temperature"),
          dict(hour12=False, ampm=False, seconds=True, show_date=True, show_weekday=True, date_format=0, **SPOTS))
+CASES += tuple(dict(c, text_size=s) for c in CASES for s in (0, 2))
 
 
 def state(worst=False):
@@ -87,7 +88,7 @@ def main():
     os.makedirs(outdir, exist_ok=True)
     shots = []
     for n in names:
-        row = [T.to_image(T.render(K.build(options(n, c))[0], state())) for c in CASES[:2]]
+        row = [T.to_image(T.render(K.build(options(n, c))[0], state())) for c in (CASES[0], CASES[4])]
         big = Image.new("RGB", (640, 344 * 2 + 8), "#808080")
         for i, im in enumerate(row):
             big.paste(im.resize((640, 344), Image.LANCZOS), (0, 352 * i))

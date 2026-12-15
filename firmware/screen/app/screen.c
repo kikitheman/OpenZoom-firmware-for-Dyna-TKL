@@ -829,13 +829,23 @@ TH_CODE static uint32_t cover_sum(void) { // never 0; Python: oza.cover_sum
 // one) that page; `00` alone asks. Answer: the sum of the page in place, 0 = the built-in one; status 1: this screen
 // cannot (RAM not tested), 4: not a valid page. From the main loop only, so a page never changes while it is drawn.
 static uint32_t pc_page_id[2];
+TH_CODE static void nt_drop(void);
 TH_CODE static void pc_pages_drop(void) {
     pc_page_id[0] = pc_page_id[1] = 0;
     th_pc_img[0] = th_pc_img[1] = 0;
+    nt_drop();
 }
+
+#define NT_RAM 0x1100C000UL
+_Static_assert(NT_RAM + 18u * PC_PAGE_MAX <= 0x1100E000UL, "the notifications must fit the RAM");
+#include "notif_read.h" // reading the notifications one by one (command 0x7C, Fn+Enter)
 
 TH_CODE static void pc_page_command(const uint8_t *p, uint32_t n) {
     uint8_t  cmd = up_cmd, status = 0;
+    if (cmd == 0x7C) {
+        nt_command(p, n);
+        return;
+    }
     uint32_t k   = cmd == 0x7A;
     up_cmd       = 0;
     if (!hi_ram_ok()) {
@@ -856,9 +866,10 @@ TH_CODE static void pc_page_command(const uint8_t *p, uint32_t n) {
         } else {
             status = 4;
         }
-        if (builtin_shown((uint8_t)(k + 2u))) {
+        if (builtin_shown((uint8_t)(k + 2u)) && (k || !(nt_at || nt_was))) {
             page_change = 1;
         }
+        nt_pick();
     }
     send_reply(cmd, status, pc_page_id[k]);
 }
@@ -980,7 +991,7 @@ TH_CODE static void handle_values(uint8_t cmd, const uint8_t *p, uint16_t n) {
 static void handle_fast(const uint8_t *p, uint16_t n);
 
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
-    if ((cmd >= 0x60 && cmd <= 0x64) || cmd == 0x7A || cmd == 0x7B) {
+    if ((cmd >= 0x60 && cmd <= 0x64) || (cmd >= 0x7A && cmd <= 0x7C)) {
         if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
             uint8_t *b = (uint8_t *)up_buf;
             for (uint16_t i = 0; i < n; i++) {
@@ -1023,6 +1034,7 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         clk.day        = p[5];
         clk.weekday    = p[9];
         dirty_time = 1;
+    } else if (cmd == 0x39 && n >= 2 && nt_nav(p[1])) { // reading the notifications
     } else if (cmd == 0x39 && n >= 2 && (menu_on || p[1] == 3) && p[1] >= 1 && p[1] <= 4) {
         menu_nav(p[1]);
     } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2) && !up.active) {
@@ -1315,6 +1327,7 @@ TH_CODE static void self_test(void) {
     clk_normal();
     cover_id = 0; // the test writes over it and the pages
     pc_pages_drop();
+    rest_ok        = ram_test_rest(REST_WORDS) == REST_WORDS;
     uint32_t words = (HI_RAM_END - HI_RAM) / 4u, bad = ram_test(words);
     test_result = bad == words ? 3u : 1u | (bad / 256u) << 24;
     if (bad != words) {
@@ -1370,7 +1383,19 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
             send_reply(0x78, 1, 0);
             return;
         }
-        send_reply(0x78, 0, p[1] == 0xF7 ? ram_test_rest(REST_WORDS) : ram_kept(REST_WORDS));
+        uint32_t r = 0;
+        if (p[1] == 0xF7) { // it writes over the notifications
+            pc_pages_drop();
+            r           = ram_test_rest(REST_WORDS);
+            rest_ok     = r == REST_WORDS;
+            page_change = 1;
+        } else if (rest_ok == 2u) { // the upper half is in use
+            r = ram_kept(REST_WORDS / 2u);
+            r = r == REST_WORDS / 2u ? REST_WORDS : r;
+        } else {
+            r = ram_kept(REST_WORDS);
+        }
+        send_reply(0x78, 0, r);
         return;
     }
     if (p[1] >= 0xF8 && p[1] <= 0xFA) { // album cover: F8 remove, F9 sum(4) accept, FA which one
@@ -1689,6 +1714,9 @@ TH_CODE static void pages_task(void) {
         pc_gone();
     }
     timer_task();
+    if (nt_task()) {
+        return;
+    }
     if (menu_on) {
         if (ms_now >= menu_until) {
             menu_on     = 0;
@@ -1796,6 +1824,7 @@ static void app(void) {
             page_change = 0;
             if (PAGE_IS_THEME(page)) {
                 dirty_status = dirty_time = 0;
+                nt_pick();
                 uint32_t t0  = REG(0xE0001004UL);
                 draw_status(1);
                 cover_paint();

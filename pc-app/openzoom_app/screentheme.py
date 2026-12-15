@@ -13,6 +13,7 @@ import struct
 WIDTH, HEIGHT = 320, 172
 MAGIC = b"OZT1"
 HEADER = 64
+FONT_MAX = 96                # letters: pixels high and wide at most (firmware: theme.h TH_FONT_MAX; 64 before image design3)
 MAX_WIDGETS = 48
 MAX_PAGES = 8
 VALUES = 40                       # value slots the PC can feed (command 0x70)
@@ -210,8 +211,8 @@ def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int 
     from PIL import Image, ImageDraw, ImageFont
     if bpp not in (1, 2, 4):
         raise ThemeError("Fonts have 1, 2 or 4 bits per pixel.")
-    if not 4 <= px <= 64:
-        raise ThemeError("The text height is 4 to 64 pixels.")
+    if not 4 <= px <= FONT_MAX:
+        raise ThemeError("The text height is 4 to %d pixels." % FONT_MAX)
     try:
         size = px
         while True:                  # the largest size whose line (ascent + descent) fits px pixels
@@ -230,8 +231,8 @@ def font_from_file(path: str, px: int, bpp: int = 4, first: int = 32, last: int 
     for code in range(first, last + 1):
         ch = "\u00b0" if chr(code) == DEGREE else chr(code)
         w = max(1, math.ceil(max(fbig.getlength(ch), fbig.getbbox(ch, anchor="la")[2]) / SS - 0.15))
-        if w > 64:
-            raise ThemeError("A glyph is wider than 64 px: use a smaller size.")
+        if w > FONT_MAX:
+            raise ThemeError("A glyph is wider than 96 px: use a smaller size.")
         # drawn 4 times larger and shrunk by averaging: smoother than the hinted outline at this size
         big = Image.new("L", (w * SS, height * SS), 0)
         ImageDraw.Draw(big).text((0, 0), ch, font=fbig, fill=255, anchor="la")
@@ -344,13 +345,13 @@ def parse(img: bytes):
         if off > size or size - off < 8:
             bad()
         height, bpp, first, n, spacing = struct.unpack_from("<BBBBB", img, off)
-        if not 1 <= height <= 64 or bpp not in (1, 2, 4) or n == 0 or first + n > 256 or spacing > 16 or size - off - 8 < 8 * n:
+        if not 1 <= height <= FONT_MAX or bpp not in (1, 2, 4) or n == 0 or first + n > 256 or spacing > 16 or size - off - 8 < 8 * n:
             bad()
         glyphs = []
         for g in range(n):
             gw, goff = img[off + 8 + 8 * g], struct.unpack_from("<I", img, off + 12 + 8 * g)[0]
             row = (gw * bpp + 7) // 8
-            if gw > 64 or goff > size or size - goff < row * height:
+            if gw > FONT_MAX or goff > size or size - goff < row * height:
                 bad()
             glyphs.append((gw, img[goff:goff + row * height]))
         fonts.append(Font(height, bpp, first, glyphs, spacing))
@@ -941,6 +942,8 @@ def notifications_page(o, items) -> bytes:
             if s:
                 ws.append(Widget(T_TEXT, x, y, 0, sc, LEFT, fg=fg, bg=BLACK, text=s))
         text(16 + 24 * len(number), 16, 2, ("NOTIFICATION" + "S" * (len(items) > 1)) if items else "NO NOTIFICATIONS", _DIM)
+        if items and show != NOTIF_APP:
+            text(230, 3, 1, "FN+ENTER: READ", _DIM)
         if not items:
             return ws
         app, title, body = items[0]
@@ -964,6 +967,48 @@ def notifications_page(o, items) -> bytes:
         if len(img) <= PC_PAGE_MAX:
             break
     return img
+
+
+NOTIF_PAGES = 18                        # pages the screen keeps for browsing (screen.c NT_MAX)
+
+
+def notification_pages(o, items) -> list:
+    """One page per notification (two or three for a long message), newest first, for browsing on the screen: [(index in
+    items, page image)]. Nothing if the option shows app names only: there is nothing to read then."""
+    if {**DEFAULT_OPTIONS, **o}["nt_show"] == NOTIF_APP:
+        return []
+    chars, rows_per = 25, 6
+
+    def one(s, n):
+        return s if len(s) <= n else s[:n - 3].rstrip() + "..."
+
+    def page(i, rows, more):
+        app, title, _ = items[i]
+        place = "%d/%d" % (i + 1, len(items))
+        ws = [Widget(T_TEXT, 6, 5, 0, 3, LEFT, fg=CYAN, bg=BLACK, text=one(app, 17 - len(place) * 2 // 3)),
+              Widget(T_TEXT, 314, 9, 0, 2, RIGHT, fg=_DIM, bg=BLACK, text=place)]
+        if title:
+            ws.append(Widget(T_TEXT, 6, 36, 0, 2, LEFT, fg=GREEN, bg=BLACK, text=one(title, chars)))
+        ws += [Widget(T_TEXT, 6, 62 + 18 * r, 0, 2, LEFT, fg=WHITE, bg=BLACK, text=t) for r, t in enumerate(rows) if t]
+        if more:
+            ws.append(Widget(T_TEXT, 314, 28, 0, 1, RIGHT, fg=_DIM, bg=BLACK, text="MORE"))
+        return Theme(BLACK, 0, ws).build()
+    out = []
+    for i, (_, _, body) in enumerate(items):
+        rows = wrap(body, chars)[0]
+        while True:
+            n = rows_per
+            while len(page(i, rows[:n], True)) > PC_PAGE_MAX:
+                n -= 1
+            if len(out) + 2 + len(items) - 1 - i > NOTIF_PAGES:   # keep room for the others
+                rows = _cut(rows, n, chars)
+            out.append((i, page(i, rows[:n], len(rows) > n)))
+            rows = rows[n:]
+            if not rows or len(out) >= NOTIF_PAGES:
+                break
+        if len(out) >= NOTIF_PAGES:
+            break
+    return out
 
 
 def split_pages(widgets, bg):
@@ -1189,7 +1234,7 @@ DEFAULT_OPTIONS = {
     "np_artist": True, "np_rows": True, "np_elapsed": True, "np_left": False, "np_time_size": 2, "np_bar": True, "np_cover": True,
     "np_c1": "#00ffff", "np_c2": "#ffffff", "np_c3": "#ffffff", "np_c4": "#00ff00",     # now playing: artist, song, time, line
     "np_c5": "#ffffff", "np_c6": "#202428", "np_bg": "#000000",     # time left, empty part of the line, background
-    "design": "", "motion": True,    # a picture design (designs.py) for the status page, "" = none; its moving dots
+    "design": "", "motion": True, "text_size": 1, "big_clock": True,    # a picture design (designs.py) for the status page, "" = none; its moving dots
     "spot_top": "", "spot_mid": "", "spot_low": "",     # extra values on the status page (SPOTS), "" = nothing
     "nt_show": 0, "nt_hide": "",     # notifications: app only / and sender / and message; apps to leave out, comma separated
     "opt_ver": 2,            # set by versions whose options column scrolls (theme_tab)

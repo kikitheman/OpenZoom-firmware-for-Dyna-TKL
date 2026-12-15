@@ -15,6 +15,7 @@ All colours are "#rrggbb", all places are screen pixels (320 x 172)."""
 from . import screentheme as T
 from .screentheme import CENTRE, HEIGHT, LEFT, RIGHT, WIDTH     # noqa: F401  (for the designs)
 
+SIZES = (18, 22, 26)         # line heights of the text for the option text_size: small, medium, large
 SS = 4                       # the canvas is this many times larger than the screen
 DESIGNS = {}                 # name -> (function, preset options)
 
@@ -46,6 +47,7 @@ class Kit:
         self.fonts, self._ids = [], {}
         self.widgets = []
         self.pic = None
+        self.mid_row = False                     # rows() put something below the clock
         self.missing = []                        # spot_ options without a place or room here
 
     # ---- the picture
@@ -141,17 +143,20 @@ class Kit:
         return w
 
     # ---- the live parts. y is the top of the line; x its left edge, middle or right edge (align)
-    def clock(self, x, y, w, h, names, align, fg, pulse=None):
-        """The time, as large as fits w x h with the seconds and AM/PM the options ask for, centred in the height."""
+    def clock(self, x, y, w, h, names, align, fg, pulse=None, big=None):
+        """The time, as large as fits w x h with the seconds and AM/PM the options ask for, centred in the height.
+        big = (y, h): more height for it when the row below the clock is empty (and the option big_clock is on)."""
         o = self.o
+        if big and o.get("big_clock", True) and not self.mid_row:
+            y, h = big
         flags = (T.TIME_SECONDS if o["seconds"] else 0) | (T.TIME_12H if o["hour12"] else 0) | (T.TIME_AMPM if o["hour12"] and o["ampm"] else 0)
         widest = ("12:" if o["hour12"] else "20:") + "00" + (":00" if o["seconds"] else "") + (" PM" if o["hour12"] and o["ampm"] else "")
         kw = {"anim": T.A_PULSE, "aperiod": 40, "alt": T.hex565(pulse)} if pulse else {}
         if not T.find_font(names):
             sc = max(1, min(8, w // (6 * len(widest)), h // 8))
             return self._add(T.T_TIME, x, y + (h - 8 * sc) // 2, 0, align, fg, flags=flags, scale=sc, **kw)
-        for px in range(min(64, h), 15, -2):
-            f = T.font_from_file(T.find_font(names), px, 4, last=ord("P"))      # digits, ":", "-", A, M and P are enough
+        for px in range(min(T.FONT_MAX, h), 15, -2):
+            f = T.font_from_file(T.find_font(names), px, 4, last=ord("P" if o["hour12"] and o["ampm"] else ":"))      # digits, ":", "-" (A, M, P)
             if sum(T._glyph_width(f, 1, c) for c in widest) <= w:
                 break
         self.fonts.append(f)
@@ -207,6 +212,103 @@ class Kit:
                 return
         self.missing.append(key)
 
+    # ---- the rows of text
+    def _wide(self, names, px, *texts):
+        """Pixels the widest of the texts takes in this font and size."""
+        path = T.find_font(names)
+        if not path:
+            return max(12 * len(t) for t in texts)
+        if (path, px) not in _faces:
+            _faces[path, px] = T.font_from_file(path, px, 4)
+        return max(sum(T._glyph_width(_faces[path, px], 1, c) for c in t) for t in texts)
+
+    def rows(self, names, top, mid, low, x0, x1, conn, date, value, battery, label, caps, mid_at=CENTRE):
+        """All text around the clock, in the size the option text_size asks for, or smaller where it would not fit.
+        Top row: connection, weekday and date in the middle, "spot_top" next to the battery. Middle row: "spot_mid" (and the weekday
+        if the top row has no room for it). Low row: layer, Caps Lock, "spot_low", system. top, mid and low are the
+        middles of the rows, x0 and x1 their ends, caps = (letters, box); the rest are colours."""
+        o = self.o
+        steps = range(min(max(int(o.get("text_size", 1)), 0), 2), -1, -1)
+
+        def units(key):
+            s = T.SPOTS.get(o.get(key))
+            return [(T.SLOTS[s[0]], u, s[3] + u) for i, u in enumerate(s[1:3]) if u or not i] if s else [None]
+
+        def put_value(slot_unit, x, y, fid, align):
+            if slot_unit:
+                self._add(T.T_VALUE, x, y, fid, align, value, slot=slot_unit[0], text=slot_unit[1])
+
+        def line(px, centre):
+            fid = self.font(names, px)
+            return fid, centre - self.height(fid) // 2
+
+        # top row
+        dates = (("2028-08-28",), ("28.08.2028",), ("08/28/2028",), tuple("28 " + T._MONTHS[i:i + 3] for i in range(0, 36, 3)))[int(o["date_format"]) & 3]
+        days = [T._DAYS[i:i + 3] for i in range(0, 21, 3)]
+
+        def top_parts(px, day, icon, unit):
+            gap = px // 3
+            c = self._wide(names, px, "USB", "2.4G", "BT2") + gap if o["show_conn"] else 0
+            d = self._wide(names, px, *days) if day else 0
+            t = self._wide(names, px, *dates) if o["show_date"] else 0
+            v = self._wide(names, px, unit[2]) + gap if unit else 0
+            b = self._wide(names, px, "100%") + gap if o["show_battery_text"] else 0
+            i = 35 if icon else 0
+            return c, d, t, v, b, i, (px // 3 if d and t else 0)
+        wish = [(px, day, icon, u) for px in (SIZES[s] for s in steps) for day, icon, u in
+                [(o["show_weekday"], o["show_battery_icon"], u) for u in units("spot_top")] +
+                [(False, o["show_battery_icon"], u) for u in units("spot_top")] + [(False, False, units("spot_top")[-1])]]
+        for px, day, icon, unit in wish + [(SIZES[0], False, False, None)]:
+            c, d, t, v, b, i, space = top_parts(px, day, icon, unit)
+            if c + d + space + t + v + b + i <= x1 - x0:
+                break
+        if o.get("spot_top") in T.SPOTS and not unit:
+            self.missing.append("spot_top")
+        fid, y = line(px, top)
+        self.connection(x0, y, fid, LEFT, conn)
+        if icon:
+            self.battery_icon(x1, top - 6, battery)
+        self.battery(x1 - i, y, fid, RIGHT, battery)
+        put_value(unit, x1 - i - b, y, fid, RIGHT)
+        left, right = x0 + c, x1 - i - b - v
+        start = max(left, min(160 - (d + space + t) // 2, right - d - space - t))
+        if day:
+            self.weekday(start + d, y, fid, RIGHT, date)
+        self.date(start + d + space, y, fid, LEFT, date)
+
+        # middle row: empty unless something was chosen for it
+        moved = o["show_weekday"] and not day
+        for px, unit in [(SIZES[s], u) for s in steps for u in units("spot_mid")]:
+            if not unit or self._wide(names, px, unit[2]) + (self._wide(names, px, *days) * 2 + px if moved else 0) <= x1 - x0:
+                break
+        self.mid_row = bool(unit or moved)
+        if self.mid_row:
+            fid, y = line(px, mid)
+            if moved:
+                alone = not unit and mid_at == CENTRE
+                self.weekday(160 if alone else x0, y, fid, CENTRE if alone else LEFT, date)
+            put_value(unit, {LEFT: x0, CENTRE: 160, RIGHT: x1}[mid_at], y, fid, mid_at)
+
+        # low row
+        layer = o["label"][:T.TEXT_MAX] or ("LAYER 8" if o["show_layer"] else "")
+        for px, unit in [(SIZES[s], u) for s in steps for u in units("spot_low")] + [(SIZES[0], None)]:
+            gap = px // 3
+            a = self._wide(names, px, layer) + gap if layer else 0
+            c = self._wide(names, px, "CAPS") + 4 + gap if o["show_caps"] else 0
+            v = self._wide(names, px, unit[2]) + gap if unit else 0
+            s = self._wide(names, px, "WIN", "MAC") if o["show_os"] else 0
+            if a + c + v + s <= x1 - x0:
+                break
+        if o.get("spot_low") in T.SPOTS and not unit:
+            self.missing.append("spot_low")
+        fid, y = line(px, low)
+        self.layer(x0, y, fid, LEFT, label)
+        self.caps(x0 + a + 2, y, fid, LEFT, *caps)
+        if unit:
+            left, right, w = x0 + a + c, x1 - s - gap, v - gap
+            put_value(unit, max(left + w // 2 + 1, min(160, right - w // 2 - 1)), y, fid, CENTRE)
+        self.system(x1, y, fid, RIGHT, label)
+
     def theme(self):
         ws = [T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=self.pic)] + self.widgets
         return T.Theme(T.hex565(self.o["bg"]), int(self.o["start_page"]), ws, self.fonts)
@@ -227,5 +329,5 @@ def build(o):
     return th, list(k.missing)
 
 
-_made = {}
-_USED = ("design", "motion", "bg", "start_page", "hour12", "seconds", "ampm", "date_format", "label")
+_made, _faces = {}, {}
+_USED = ("design", "motion", "bg", "start_page", "hour12", "seconds", "ampm", "date_format", "label", "text_size", "big_clock")

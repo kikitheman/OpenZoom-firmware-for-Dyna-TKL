@@ -11,6 +11,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 from . import brightness_card, designkit, designs, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme     # noqa: F401  (designs fills the list of presets)
 
 BUILTIN = "Built-in pixel font"
+TEXT_SIZES = ("Small", "Medium", "Large")      # option text_size, for the picture designs
 NOTHING = "Nothing"
 QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
 CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
@@ -108,6 +109,14 @@ class ThemeTab(ttk.Frame):
         cb.pack(side="left", padx=8)
         cb.bind("<<ComboboxSelected>>", lambda e: self._apply_preset())
         ttk.Checkbutton(row, text="Motion", variable=self._var("motion", "bool")).pack(side="left")
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(6, 0))
+        ttk.Label(row, text="Text size").pack(side="left")
+        self.size_var = tk.StringVar(value=TEXT_SIZES[min(max(int(self.o["text_size"]), 0), 2)])
+        scb = ttk.Combobox(row, textvariable=self.size_var, state="readonly", width=9, values=TEXT_SIZES)
+        scb.pack(side="left", padx=8)
+        scb.bind("<<ComboboxSelected>>", lambda e: self._set("text_size", TEXT_SIZES.index(self.size_var.get())))
+        ttk.Checkbutton(row, text="Large clock", variable=self._var("big_clock", "bool")).pack(side="left")
         self.look_msg = tk.StringVar()
         ttk.Label(c, textvariable=self.look_msg, foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(4, 0))
         grid = ttk.Frame(c)
@@ -173,7 +182,7 @@ class ThemeTab(ttk.Frame):
         dcb.bind("<<ComboboxSelected>>", lambda e: self._set("date_format", DATE_FORMATS.index(self.date_var.get())))
         ttk.Label(c, text="Also show on the main page").pack(anchor="w", pady=(8, 0))
         self.spot_var = {}
-        for key, label in (("spot_top", "Top middle"), ("spot_mid", "Below the clock"), ("spot_low", "Bottom middle")):
+        for key, label in (("spot_top", "Top, by the battery"), ("spot_mid", "Below the clock"), ("spot_low", "Bottom middle")):
             row = ttk.Frame(c)
             row.pack(fill="x", pady=(2, 0))
             ttk.Label(row, text=label, width=15).pack(side="left")
@@ -396,7 +405,7 @@ class ThemeTab(ttk.Frame):
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
         if T.PRESETS[name].get("design"):        # a picture design fits any form of the clock: keep the user's
             keep.update({k: self.o[k] for k in ("hour12", "ampm", "seconds", "date_format")})
-        keep["motion"] = self.o["motion"]
+        keep.update({k: self.o[k] for k in ("motion", "text_size", "big_clock")})
         self._applying = True
         try:
             self.o = T.options(name, **keep)
@@ -476,7 +485,7 @@ class ThemeTab(ttk.Frame):
             self.size_text.set(str(e))
             self.send_btn.config(state="disabled")
         self.look_msg.set("%s is a picture design: it has its own colours and fonts, so the colour, background and font settings below do "
-                          "not change it. \"Show\" and \"Clock\" do." % self.o["design"] if self.o.get("design") else "")
+                          "not change it. Text size, \"Show\" and \"Clock\" do. A row that would not fit gets smaller letters." % self.o["design"] if self.o.get("design") else "")
         self._spot_note()
         settings.update(screen_theme=self.o)
 
@@ -509,6 +518,7 @@ class ThemeTab(ttk.Frame):
             for key, names in (("back_kind", T.B_NAMES), ("clock_anim", T.A_NAMES), ("text_anim", T.A_NAMES), ("bars_anim", T.A_NAMES)):
                 self.v[key + "_label"].set(names[int(self.o[key]) % len(names)])
             self.date_var.set(DATE_FORMATS[int(o["date_format"]) & 3])
+            self.size_var.set(TEXT_SIZES[min(max(int(o["text_size"]), 0), 2)])
             self.start_var.set("Picture" if o["start_page"] else "Status")
             self.q_var.set(next((k for k, v in QUALITY.items() if v == int(o["font_bpp"])), "Smooth (4 bits, larger)"))
         finally:

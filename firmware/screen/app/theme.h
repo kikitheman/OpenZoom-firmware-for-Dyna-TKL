@@ -27,6 +27,7 @@
 
 #define THEME_MAGIC 0x31545A4FUL // "OZT1"
 #define THEME_HEADER 64u
+#define TH_FONT_MAX 96u // letters: pixels high and wide at most
 #define THEME_WIDGETS_MAX 48u
 #define THEME_PAGES_MAX 8u
 #define TH_VALUES 40u  // value slots (command 0x70 from the PC; some are set by the screen itself)
@@ -199,7 +200,7 @@ TH_CODE static int th_font_ok(const uint8_t *img, uint32_t size, uint32_t off) {
     }
     const uint8_t *f = img + off;
     uint8_t height = f[0], bpp = f[1], count = f[3];
-    if (height == 0 || height > 64 || (bpp != 1 && bpp != 2 && bpp != 4) || count == 0 ||
+    if (height == 0 || height > TH_FONT_MAX || (bpp != 1 && bpp != 2 && bpp != 4) || count == 0 ||
         (uint32_t)f[2] + count > 256u || f[4] > 16 || size - off - 8u < 8u * count) {
         return 0;
     }
@@ -207,7 +208,7 @@ TH_CODE static int th_font_ok(const uint8_t *img, uint32_t size, uint32_t off) {
         const uint8_t *e    = f + 8 + 8 * i;
         uint32_t       row  = ((uint32_t)e[0] * bpp + 7u) / 8u;
         uint32_t       goff = th_u32(e + 4);
-        if (e[0] > 64 || goff > size || size - goff < row * height) {
+        if (e[0] > TH_FONT_MAX || goff > size || size - goff < row * height) {
             return 0;
         }
     }

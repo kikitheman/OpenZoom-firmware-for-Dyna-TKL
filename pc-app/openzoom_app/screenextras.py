@@ -209,6 +209,7 @@ class PaneSource:
         self._closed = False
         self._tried = -1e9
         self._page = (None, None)
+        self._reading = (None, [])
 
     def show(self) -> int:
         return int(self.options().get("nt_show", 0))
@@ -280,6 +281,18 @@ class PaneSource:
         if key != self._page[0]:
             self._page = (key, T.notifications_page({"nt_show": key[1]}, key[0]))
         return self._page[1]
+
+    def reading(self) -> list:
+        """[(which notification and part, page)] for browsing on the screen."""
+        items, show = self.items(), self.show()
+        if (items, show) != self._reading[0]:
+            pages, keys = [], []
+            for i, img in T.notification_pages({"nt_show": show}, items):
+                part = sum(k[0] == items[i] for k in keys)
+                keys.append((items[i], part))
+                pages.append((keys[-1], img))
+            self._reading = ((items, show), pages)
+        return self._reading[1]
 
     def values(self):
         return {S["notif_count"]: len(self.items())}
