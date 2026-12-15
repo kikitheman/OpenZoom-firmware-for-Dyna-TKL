@@ -85,7 +85,7 @@ ruled out: [investigation-sleep-reset.md](investigation-sleep-reset.md). The kee
 
 ## Not available
 
-- **Brightness / dimming:** no command known.
+- **Brightness / dimming:** no command in the stock firmware; the OpenZoom screen firmware dims the backlight with hardware PWM on PA4 (command 0x77), built and not yet tested on the module: [screen-brightness.md](screen-brightness.md).
 - **Pixel-level drawing:** not possible through the module.
 - **Per-key display (Fn+RShift+Del on the original keyboard):** not implemented, by decision.
 - **Panel controller, module MCU, backlight control:** unknown.

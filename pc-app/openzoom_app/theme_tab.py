@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from . import extras_card, oza, screenfeed, screentheme as T, settings, theme
+from . import brightness_card, extras_card, oza, screenbright, screenfeed, screentheme as T, settings, theme
 
 BUILTIN = "Built-in pixel font"
 QUALITY = {"Smooth (4 bits, larger)": 4, "Medium (2 bits)": 2, "Sharp (1 bit, smallest)": 1}
@@ -182,6 +182,7 @@ class ThemeTab(ttk.Frame):
         qcb.bind("<<ComboboxSelected>>", lambda e: self._set("font_bpp", QUALITY[self.q_var.get()]))
         self._build_live(parent)
         extras_card.build(self, parent)
+        brightness_card.build(self, parent)
 
     def _build_live(self, parent):
         c = self._card(parent, "Live PC data")
@@ -208,7 +209,7 @@ class ThemeTab(ttk.Frame):
                 from . import sysinfo
                 col = screenfeed.Collector(monitor=sysinfo.Monitor(), host=self.o.get("feed_host") or "1.1.1.1")
                 extras_card.attach(self, col)
-                self.feeder = screenfeed.Feeder(col, screenfeed.usb_sender())
+                self.feeder = screenfeed.Feeder(col, screenbright.sync().wrap(screenfeed.usb_sender()))
             self.feeder.collector.host = self.o.get("feed_host") or "1.1.1.1"
             self.feeder.start()
             self._feed_poll()

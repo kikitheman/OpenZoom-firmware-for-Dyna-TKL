@@ -21,8 +21,7 @@ Tags: **VERIFIED** (measured or owner-tested), **INFERRED**, **UNKNOWN**. Per-fe
 
 ## Screen
 - Done: on/off, menu navigation (knob and keys), status block, time and weather, image and GIF upload over BLE.
-- **Screen dimming:** no brightness command is known. Plan if one is found: dim after idle on battery plus a key or Tool-page
-  option; otherwise screen off after idle (already done). Do not probe unknown commands.
+- **Screen dimming:** built (OpenZoom screen firmware, command 0x77, hardware PWM on PA4; PC app slider, Fn+F3 / Fn+F4), not tested on the module: [screen-brightness.md](screen-brightness.md). Still open: dim after idle on battery.
 - **Fn+RShift+Del per-key display:** not implemented, by decision.
 - **Upload through the keyboard (USB):** parked ([investigation-usb-upload.md](investigation-usb-upload.md)).
 - Open: what each status field draws; which direction is "next page"; long-term stability.

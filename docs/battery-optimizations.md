@@ -42,7 +42,7 @@ about 1.3 s on the first key and is off.
 - Charging status indicator, low-battery warning, 80 % charge limit (no control path found).
 - Clock scaling on battery, gating the USB clock, LDO extra low power: higher risk for wake and timing, no measurement to
   justify them.
-- Screen brightness and radio TX power or connection interval: no known command; not probed.
+- Radio TX power or connection interval: no known command; not probed. Screen brightness: see [screen-brightness.md](screen-brightness.md) (built, not tested; its effect on battery life is not measured).
 
 ## Measurement plan (all open)
 1. A meter at the battery lead needs the case open. Without opening: battery percent over time from `winhid.py trace`.

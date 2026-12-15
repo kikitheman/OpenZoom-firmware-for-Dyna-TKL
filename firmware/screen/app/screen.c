@@ -135,6 +135,8 @@ static void tick_poll(void) {
     }
 }
 
+#include "bright.h"
+
 static void gpio_setup(void) {
     REG(SYS_BASE + 0x04) |= 0x20u | 0x1000u; // clock enables as the stock firmware sets them
     REG(SYS_BASE + 0x10) |= 0x04000000u | 0x00080000u;
@@ -281,9 +283,9 @@ static void lcd_power(int on) {
         lcd_cmd1(0x11, 0);
         delay_ms(50);
         lcd_cmd1(0x29, 0);
-        pa_write(PA4, 1);
+        bl_on(); // backlight at the set brightness (bright.h)
     } else {
-        pa_write(PA4, 0);
+        bl_off();
         lcd_cmd1(0x28, 0);
         delay_ms(50);
         lcd_cmd1(0x10, 0);
@@ -711,6 +713,10 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         page_change   = 1;
     } else if (cmd == 0x70 || cmd == 0x71) {
         handle_values(cmd, p, n);
+    } else if (cmd == 0x77) { // backlight brightness: 00 percent (0xFF = ask), see bright.h
+        if (bl_command(p, n)) {
+            send_reply(0x77, 0, bl_level); // status 0 = ok, value = percent
+        }
     } else if (cmd == 0x32 && n >= 2) {
         uint8_t on = p[1] == 1;
         if (on != power_on) {
@@ -1052,7 +1058,7 @@ static void app(void) {
         th_page_paint(0);
     }
     uart_putc('e');
-    pa_write(PA4, 1);
+    bl_on();
     uart_puts("C\r\n");
     if (page) {
         page_change = 1;

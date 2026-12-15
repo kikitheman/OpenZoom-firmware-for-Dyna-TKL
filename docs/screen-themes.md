@@ -24,6 +24,8 @@ Commands (see [screen-animation-format.md](screen-animation-format.md) for the c
 | `0x63` control | `00` `04` | theme area size (answers status 1 on firmware before v5) |
 | `0x63` control | `00` `03` | delete the stored theme |
 
+Brightness (`0x77`, `00 level`, percent 5 to 100; `00 FF` asks, answer status 0 and the percent) is described in [screen-brightness.md](screen-brightness.md).
+
 ## Image layout (little endian)
 
 Header, 64 bytes:

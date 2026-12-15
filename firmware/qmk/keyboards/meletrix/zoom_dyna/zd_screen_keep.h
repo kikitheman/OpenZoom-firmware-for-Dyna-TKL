@@ -16,5 +16,11 @@ void zd_keep_slept(uint32_t ms);
 // The processor slept for a time nobody measured: the stored date/time is wrong by an unknown amount. It is no longer
 // sent to the screen or saved until the host sends the real time again.
 void zd_keep_slept_unknown(void);
+// Screen backlight brightness (screen command 0x77, OpenZoom screen firmware only). Percent in steps; the level is kept in RAM
+// and sent again after the screen comes back. The keyboard first asks the screen (info query 0xFB) whether it runs the OpenZoom
+// firmware and sends nothing else to a stock screen.
+void zd_screen_bright_step(int8_t delta);
+// Every complete frame from the screen (zd_screen_hid_reply): spots the answer to the info query.
+void zd_screen_bright_frame(const uint8_t *frame, uint16_t len);
 // Current date/time as seconds since 2000-01-01 (zd_clock_core.h). False if unknown or stale.
 bool zd_keep_now_secs(uint32_t *secs);

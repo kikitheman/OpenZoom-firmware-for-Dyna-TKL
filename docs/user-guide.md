@@ -113,7 +113,7 @@ USB) and send the `trace` output.
 ## Known limitations
 
 - **Untested:** USB suspend and resume, host wake, reconnect after long sleep, Bluetooth battery reporting to the host, long-term stability (days), charging status and low-battery warning, battery life (not measured), and simultaneous use of all parts.
-- **Not done:** 80% charge limit (no control path found yet), screen brightness or dimming (no command known), charging indicator, custom screen drawing (the screen module draws its own screens).
+- **Not done:** 80% charge limit (no control path found yet), charging indicator, custom screen drawing (the screen module draws its own screens).
 - **Screen:** one user GIF slot. The screen module keeps its own firmware. The screen is not drawn pixel by pixel.
 - **Keys:** Fn+RShift+Del (the original keyboard's per-key screen display) is permanently unmapped. The Win/Mac layout hold, bottom light keys, factory reset  are built but not tested on hardware (Fn+N and Fn+Win are tested).
 - **Layout options:** other than Split Space they are kept in the app only.

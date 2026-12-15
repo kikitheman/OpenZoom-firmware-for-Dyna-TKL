@@ -615,6 +615,32 @@ def delete_theme(link: UsbLink) -> bool:
     return st[0] == 0
 
 
+CMD_BRIGHT = 0x77
+BRIGHT_MIN = 5          # the screen firmware raises anything lower to this: never fully black (use the power command for that)
+
+
+def clamp_brightness(percent) -> int:
+    return max(BRIGHT_MIN, min(100, int(round(percent))))
+
+
+def brightness_frame(percent) -> bytes:
+    """The backlight brightness frame (0x77, `00 percent`). Fire and forget on the screen side, like 0x70 and 0x71."""
+    return screen_frame(CMD_BRIGHT, bytes((0, clamp_brightness(percent))))
+
+
+def set_brightness(link: UsbLink, percent) -> int:
+    """Set the screen's backlight brightness (percent, 5 to 100). -> the value sent. The screen does not answer a
+    set; use get_brightness to read it back. Needs the OpenZoom screen firmware with command 0x77."""
+    link.send(brightness_frame(percent))
+    return clamp_brightness(percent)
+
+
+def get_brightness(link: UsbLink):
+    """-> the screen's current brightness in percent, or None if it did not answer (older screen firmware)."""
+    st = _status(link.request(CMD_BRIGHT, b"\x00\xff", timeout=0.8))
+    return st[1] if st and st[0] == 0 else None
+
+
 UPLOAD_ACTIVE = threading.Event()   # set while an upload runs: the live value feed (screenfeed) waits
 
 

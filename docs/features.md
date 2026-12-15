@@ -36,7 +36,7 @@ screen module over Bluetooth.
 | Fn+RShift+Del | Nothing (the original keyboard's per-key display; permanently not implemented by owner decision) | - |
 
 Limits: the screen module draws its own screens, so you cannot draw on it pixel by pixel. There is one user GIF slot,
-and no screen brightness control.
+and, with the stock screen firmware, no screen brightness control (the OpenZoom screen firmware has one, built and not tested: [screen-brightness.md](screen-brightness.md)).
 
 ## Connectivity
 
@@ -161,7 +161,7 @@ Only points the project documents are listed. Other areas are not compared yet.
 
 - **Experimental**, unreleased, one keyboard only. Flashing carries a risk; keep a backup of your own image.
 - **Untested on hardware:** the bottom light keys, Win/Mac layout hold, factory reset; the Linux PC app; tray menu clicks and Start with Windows; USB suspend and host wake, reconnect after a long sleep, Bluetooth battery reporting, long-term stability (days), battery life, and all subsystems running together.
-- **Not done:** charging status, low-battery warning, 80 % charge limit, screen brightness, custom screen drawing. Fn+RShift+Del (the original keyboard's per-key screen display) is permanently not implemented (owner decision).
+- **Not done:** charging status, low-battery warning, 80 % charge limit, custom screen drawing. Fn+RShift+Del (the original keyboard's per-key screen display) is permanently not implemented (owner decision).
 - **Screen:** one user GIF slot; the screen module draws its own UI.
 - **Settings:** keyboard settings saved from a VIA-style configurator or the PC app may reset after a reflash.
 - **USB ID:** the keyboard still uses the original USB ID (5542:C987) until it gets its own ([usb-id.md](usb-id.md)).

@@ -16,4 +16,6 @@ enum zd_screen_keycodes {
     ZD_MAC,    // Fn + W held 5 s: Mac layout (Alt and GUI swapped)
     ZD_FRESET, // Fn + Left Shift + R held 5 s: factory reset
     ZD_SOCD,   // turns SOCD cleaning (PC app: Settings > Keyboard) on or off
+    ZD_SCRB_DN, // Fn + F3: keyboard screen backlight dimmer (steps of 10 %), OpenZoom screen firmware only
+    ZD_SCRB_UP, // Fn + F4: keyboard screen backlight brighter
 };
