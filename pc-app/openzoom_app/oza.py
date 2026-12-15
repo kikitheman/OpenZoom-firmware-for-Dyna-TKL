@@ -641,6 +641,75 @@ def get_brightness(link: UsbLink):
     return st[1] if st and st[0] == 0 else None
 
 
+# Display speed switches (command 0x78, docs/screen-speed.md): quad SPI for pixels, DMA for solid fills, the
+# UART receive interrupt. The screen starts with all three on and does not keep a change across a restart.
+CMD_FAST = 0x78
+FAST_QUAD, FAST_DMA, FAST_IRQ = 1, 2, 4
+FAST_ALL = FAST_QUAD | FAST_DMA | FAST_IRQ
+
+
+def get_display_mode(link: UsbLink):
+    """-> (mode bits, DMA give-ups, bytes the receive ring lost) or None (screen firmware without command 0x78)."""
+    st = _status(link.request(CMD_FAST, b"\x00\xff", timeout=0.8))
+    if not st or st[0]:
+        return None
+    return st[1] & 0xFF, (st[1] >> 8) & 0xFF, st[1] >> 16
+
+
+def set_display_mode(link: UsbLink, mode: int):
+    """Switch quad / DMA / receive interrupt (bits FAST_*) until the screen restarts. -> the mode now, or None."""
+    if not 0 <= mode <= FAST_ALL:
+        raise ValueError("mode 0 to 7")
+    st = _status(link.request(CMD_FAST, bytes((0, mode)), timeout=0.8))
+    return st[1] & 0xFF if st and st[0] == 0 else None
+
+
+def draw_times(link: UsbLink):
+    """-> (last, slowest) full theme-page draw in ms since the mode was last set, or None."""
+    st = _status(link.request(CMD_FAST, b"\x00\xfe", timeout=0.8))
+    if not st or st[0]:
+        return None
+    return (st[1] & 0xFFFF) / 10, (st[1] >> 16) / 10
+
+
+class FastLink:
+    """Keeps the keyboard-to-screen link at 921600 baud while live data flows (both ends drop back to 115200 3 s
+    after the last upload command, 0x60-0x64). tick(link) every frame: it switches once, then sends a harmless
+    query (0x63 00 00) every KEEP_S seconds. If the screen does not answer at the fast speed, it leaves the link
+    alone for BACKOFF_S (both ends are back at 115200 by then)."""
+    KEEP_S, DROP_S, BACKOFF_S = 2.0, 2.5, 30.0
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.fast = False
+        self.at = -1e9
+        self.off_until = -1e9
+
+    def reset(self):
+        self.fast, self.at = False, -1e9
+
+    def tick(self, link: UsbLink) -> bool:
+        now = self.clock()
+        if now < self.off_until or now - self.at < self.KEEP_S:
+            return self.fast
+        if self.fast and now - self.at > self.DROP_S:
+            self.fast = False                          # too long since the last upload command: both ends dropped back
+        self.at = now
+        if self.fast:
+            st = _status(link.request(CMD_CONTROL, b"\x00\x00", timeout=0.5))
+            if not (st and st[0] == 0):
+                self.fast, self.off_until = False, now + self.BACKOFF_S
+            return self.fast
+        a = _status(link.request(CMD_SPEED, bytes((0, 2, 0)), timeout=0.5))
+        if a and a[0] == 0:
+            time.sleep(0.01)
+            ok = _status(link.request(CMD_CONTROL, b"\x00\x00", timeout=0.5))
+            self.fast = bool(ok and ok[0] == 0)
+        if not self.fast:
+            self.off_until = now + self.BACKOFF_S
+        return self.fast
+
+
 UPLOAD_ACTIVE = threading.Event()   # set while an upload runs: the live value feed (screenfeed) waits
 
 
@@ -752,6 +821,11 @@ def main(argv=None):
     ap.add_argument("--delete", action="store_true", help="delete the stored animation")
     ap.add_argument("--stats", action="store_true",
                     help="how long the screen takes to draw the playing animation's frames (screen firmware v5)")
+    ap.add_argument("--display-mode", type=int, metavar="N",
+                    help="display speed switches until the screen restarts: 1 quad SPI + 2 DMA + 4 receive interrupt "
+                         "(7 = all, the default; 0 = as before); -1 shows the current mode")
+    ap.add_argument("--draw-times", action="store_true",
+                    help="last and slowest full page draw since the display mode was set")
     a = ap.parse_args(argv)
     img = None
     if a.file:
@@ -769,7 +843,7 @@ def main(argv=None):
             MAX_IMAGE // 1024))
         if a.save:
             open(a.save, "wb").write(img)
-    if a.dry_run or (img is None and not a.delete and not a.stats):
+    if a.dry_run or (img is None and not a.delete and not a.stats and a.display_mode is None and not a.draw_times):
         return 0
     path = hidt.find_raw_path()
     if not path:
@@ -781,6 +855,28 @@ def main(argv=None):
         if not is_openzoom_screen(link):
             print("The screen does not run the OpenZoom screen firmware.")
             return 1
+        if a.display_mode is not None:
+            if a.display_mode >= 0:
+                m = set_display_mode(link, a.display_mode)
+                if m is None:
+                    print("This screen firmware has no display speed switches (command 0x78).")
+                    return 1
+            st = get_display_mode(link)
+            if st is None:
+                print("This screen firmware has no display speed switches (command 0x78).")
+                return 1
+            m, fails, lost = st
+            print("Display mode %d: quad SPI %s, DMA fills %s, receive interrupt %s; DMA gave up %d time(s), "
+                  "receive ring lost %d byte(s)" % (m, "on" if m & FAST_QUAD else "off", "on" if m & FAST_DMA else "off",
+                                                    "on" if m & FAST_IRQ else "off", fails, lost))
+            return 0
+        if a.draw_times:
+            d = draw_times(link)
+            if d is None:
+                print("This screen firmware does not time page draws (command 0x78).")
+                return 1
+            print("Full page draw: last %.1f ms, slowest %.1f ms (since the display mode was last set)" % d)
+            return 0
         if a.stats:
             st = play_stats(link)
             if st is None:

@@ -1,7 +1,7 @@
 # Screen speed: faster link and DMA (investigation, 2026-12-15)
 
 Two ideas were checked: running the keyboard-to-screen link at 921600 baud for live data, and DMA for the display.
-Nothing here is implemented or measured on the module yet. Tags: **V** verified (code, earlier hardware result),
+Steps 2 to 5 below are now implemented (see "Implementation"); none is measured or seen on the module yet. Tags: **V** verified (code, earlier hardware result),
 **S** from the FR800x SDK headers (addresses and register layouts only, no SDK code used), **E** estimate.
 
 ## 1. Faster link for live data
@@ -54,3 +54,29 @@ could keep the link fast with a 0x64 every 2 s. Album art would then be limited 
 5. **Optional:** the PC keeps the link at 921600 while the spectrum or album art runs.
 
 Each step needs a screen write and a check on the module before the next one.
+
+## Implementation (2026-12-15, built, not yet run on the module)
+
+| Part | What | Where |
+|---|---|---|
+| Quad SPI pixels | `px_begin`, `px_put`, `px_end`: header `32 00 2C 00` single-lane, then 16-bit quad frames, transmit only, the 16-bit instruction phase in quad too (so every FIFO entry is a pixel), back to 8-bit single-lane after the stream. Every pixel stream uses it: fills, text, theme widgets, animations, stored pictures, album art. Commands stay single-lane. | `screen.c` |
+| DMA fills | Solid fills of 64 pixels or more in quad mode: channel 0, request 1, fixed source word (colour twice), 32-bit reads, 16-bit writes, blocks of up to 4095 words. A block that does not finish in 100 ms switches DMA off until the next start and redraws the page. | `screen.c` `dma_fill` |
+| Receive interrupt and ring | UART0 interrupt (number 9) at FIFO half full or timeout, into a 512-byte ring; frames are handled only outside pixel streams and never inside the handling of another frame. This also fixes a bug: a banner or album-art frame that arrived during a draw used to be drawn in the middle of the other picture. The 50 ms "half frame" rule now uses arrival times. Vector table in RAM at 0x11003000, all other interrupts left off. The line-speed change blocks the interrupt while the divider latch is open. | `rx_ring.h`, `screen.c` |
+| Switches | Command `0x78`: `00 m` sets the mode for this start (1 quad, 2 DMA, 4 interrupt; default 7), `00 FF` answers mode, DMA give-ups << 8, bytes lost by the ring << 16; `00 FE` answers the last and slowest full page draw (0.1 ms units, low and high 16 bits). `python -m openzoom_app.oza --display-mode N` (-1 shows) and `--draw-times`. | `screen.c`, `oza.py` |
+| Fast link for live data | `oza.FastLink`: switches to 921600 baud, then a harmless query (`0x63 00 00`) every 2 s keeps both ends there; no answer at the fast speed: leave it for 30 s (both ends are back at 115200 after 3 s). Used by the spectrum sender for every frame and by the live feed for bursts of 8 or more frames (album art). | `oza.py`, `spectrum.py`, `screenfeed.py` |
+
+**Checks done (PC only):** both builds without warnings; the disassembly shows the flash routines, the receive
+interrupt and everything they call in RAM; the ring logic passes its host test (`test/rx_ring_host.c`, run by the PC
+tests); `FastLink` and the `0x78` helpers pass tests against fake links; RAM 8896 of 9216 bytes (320 free).
+
+**Not checked, and what to look at on the module:**
+- Quad: the picture must look the same as before. If it is noise or shifted, `--display-mode 6` (quad off) must bring
+  it back; that tells quad apart from the rest.
+- DMA: `--display-mode -1` shows "DMA gave up" > 0 if the request number or the clock write is wrong.
+- The DMA request level (15, from the SDK's display example) assumes a transmit FIFO deeper than 19 entries; not known.
+- Receive interrupt: if the screen stops reacting to the keyboard after start, the interrupt is the suspect (there is
+  no way to switch it off then; a screen write back to `themes7` restores it).
+- Fast link: whether 921600 holds while the screen draws heavily (the ring should cover it); `--display-mode -1`
+  shows bytes lost.
+- Speed: `--draw-times` with mode 7 and mode 0 gives the gain; `--stats` for the animation.
+

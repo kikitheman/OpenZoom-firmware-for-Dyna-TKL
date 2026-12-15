@@ -211,6 +211,79 @@ static void lcd_cmd1(uint8_t cmd, uint8_t v) {
     lcd_cmd(cmd, &v, 1);
 }
 
+// ---------------------------------------------------------------- pixel streams: single lane or quad, CPU or DMA
+//
+// Commands always go out single-lane (0x02, address 00 cmd 00). Pixel data (memory write 0x2C) can go out on all four
+// data lines, as the stock firmware does it (docs/screen-speed.md): the header 0x32 00 2C 00 single-lane, then the SPI
+// block switches to quad, 16-bit frames, transmit only, with a 16-bit "instruction" phase sent in quad too, so every
+// FIFO entry, the first included, is one pixel (and a FIFO that runs empty just starts the next pixel the same way).
+// fast_mode (command 0x78) switches quad, DMA and the receive interrupt on and off without a new firmware write.
+#define FM_QUAD 1u
+#define FM_DMA 2u
+#define FM_IRQ 4u
+#ifndef FAST_DEFAULT
+#    define FAST_DEFAULT (FM_QUAD | FM_DMA | FM_IRQ)
+#endif
+static uint8_t          fast_mode = FAST_DEFAULT;
+static uint8_t          px_q;      // the current pixel stream is quad
+static volatile uint8_t px_active; // inside a pixel stream: frames from the keyboard wait (see uart_rx_poll)
+
+#define SSI_SR (SSI_BASE + 0x28)
+#define SSI_DMACR (SSI_BASE + 0x4C)
+#define SSI_DMATDLR (SSI_BASE + 0x50)
+#define SSI_DR (SSI_BASE + 0x60)
+#define SSI_SPI_CTRLR0 (SSI_BASE + 0xF4)
+
+static void ssi_quad(int on) {
+    REG(SSI_BASE + 0x08) = 0; // registers change only while the block is off
+    uint32_t c = REG(SSI_BASE + 0x00) & ~(0xFu | 0x300u | 0x600000u);
+    if (on) {
+        REG(SSI_BASE + 0x00) = c | 0xFu | 0x100u | 0x400000u; // 16-bit frames, transmit only, quad
+        REG(SSI_SPI_CTRLR0) = (REG(SSI_SPI_CTRLR0) & ~(0x3u | 0x3Cu | 0x300u | 0xF800u)) | 2u | 3u << 8;
+    } else {
+        REG(SSI_BASE + 0x00) = c | 7u; // 8-bit frames, standard SPI (as ssi_setup)
+    }
+    REG(SSI_BASE + 0x08) = 1;
+}
+
+static void px_begin(void) {
+    px_active = 1;
+    if (fast_mode & FM_QUAD) {
+        pa_write(PA5, 0);
+        ssi_put(0x32);
+        ssi_put(0x00);
+        ssi_put(0x2C);
+        ssi_put(0x00);
+        ssi_done();
+        ssi_quad(1);
+        px_q = 1;
+    } else {
+        lcd_begin(0x2C);
+        px_q = 0;
+    }
+}
+
+static inline void px_put(uint16_t c) {
+    if (px_q) {
+        while (!(REG(SSI_SR) & 0x02)) {
+        }
+        REG(SSI_DR) = c;
+    } else {
+        ssi_put((uint8_t)(c >> 8));
+        ssi_put((uint8_t)c);
+    }
+}
+
+static void px_end(void) {
+    ssi_done();
+    if (px_q) {
+        ssi_quad(0);
+        px_q = 0;
+    }
+    pa_write(PA5, 1);
+    px_active = 0;
+}
+
 // JD9853 initialisation as used on this module (see firmware/screen/v1/v1.c). Length 0xFF = delay x 10 ms.
 TH_DATA static const uint8_t init_table[] = {
     0xDF, 2, 0x98, 0x53, 0xB2, 1, 0x23, 0xB7, 4, 0x00, 0x47, 0x00, 0x6F,
@@ -270,17 +343,22 @@ static void lcd_window(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
 
 static void uart_rx_poll(void);
 
+static uint32_t dma_fill(uint16_t colour, uint32_t n);
+
 static void lcd_fill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t colour) {
     lcd_window(x, y, w, h);
-    lcd_begin(0x2C);
-    for (uint32_t i = (uint32_t)w * h; i; i--) {
-        ssi_put(colour >> 8);
-        ssi_put(colour & 0xFF);
+    px_begin();
+    uint32_t i = (uint32_t)w * h;
+    if (px_q && (fast_mode & FM_DMA) && i >= 64u) {
+        i = dma_fill(colour, i); // the pixels it left (one, if the count is odd)
+    }
+    for (; i; i--) {
+        px_put(colour);
         if ((i & 63u) == 0) {
             uart_rx_poll(); // large fills take tens of ms: keep the keyboard's bytes flowing
         }
     }
-    lcd_end();
+    px_end();
 }
 
 static void lcd_power(int on) {
@@ -315,20 +393,19 @@ TH_CODE static const uint8_t *glyph(char c) {
 TH_CODE static void draw_char(uint16_t x, uint16_t y, char c, uint8_t scale, uint16_t fg, uint16_t bg) {
     const uint8_t *g = glyph(c);
     lcd_window(x, y, 6u * scale, 8u * scale);
-    lcd_begin(0x2C);
+    px_begin();
     for (uint8_t row = 0; row < 8; row++) {
         uint8_t bits = row < 7 ? g[row] : 0;
         for (uint8_t sy = 0; sy < scale; sy++) {
             for (uint8_t col = 0; col < 6; col++) {
                 uint16_t c16 = (col < 5 && (bits & (0x10 >> col))) ? fg : bg;
                 for (uint8_t sx = 0; sx < scale; sx++) {
-                    ssi_put(c16 >> 8);
-                    ssi_put(c16 & 0xFF);
+                    px_put(c16);
                 }
             }
         }
     }
-    lcd_end();
+    px_end();
     uart_rx_poll(); // keep up with the keyboard between characters
 }
 
@@ -359,9 +436,9 @@ static uint32_t val_at; // ms_now when the PC last sent a value or string
 #define TH_W W
 #define TH_H H
 #define TH_FILL(x, y, w, h, colour) lcd_fill((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h), (colour))
-#define TH_WINDOW(x, y, w, h) (lcd_window((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h)), lcd_begin(0x2C))
-#define TH_PUT(c) (ssi_put((uint8_t)((c) >> 8)), ssi_put((uint8_t)((c)&0xFF)))
-#define TH_END() lcd_end()
+#define TH_WINDOW(x, y, w, h) (lcd_window((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h)), px_begin())
+#define TH_PUT(c) px_put((uint16_t)(c))
+#define TH_END() px_end()
 #define TH_POLL() uart_rx_poll()
 // Theme code runs from flash through the cache (never while the flash is written: uploads run in the main loop
 // only, between draws), leaving the RAM for the code that must not read flash.
@@ -426,6 +503,8 @@ static void flash_erase_block(uint32_t offset) {
 static uint32_t uart_slow_div, uart_slow_frac;
 
 static void uart_divider(uint32_t div, uint32_t frac) {
+    uint32_t primask;
+    __asm__ volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory"); // the interrupt must not read +0x00 now
     for (uint32_t i = 0; i < 100000u && (REG(UART0_BASE + 0x7C) & 1u); i++) { // USR busy: wait for the line
     }
     REG(UART0_BASE + 0x0C) |= 0x80u; // DLAB
@@ -433,6 +512,7 @@ static void uart_divider(uint32_t div, uint32_t frac) {
     REG(UART0_BASE + 0x04) = (div >> 8) & 0xFFu;
     REG(UART0_BASE + 0xC0) = (REG(UART0_BASE + 0xC0) & ~0xFu) | (frac & 0xFu);
     REG(UART0_BASE + 0x0C) &= ~0x80u;
+    __asm__ volatile("msr primask, %0" ::"r"(primask) : "memory");
 }
 
 TH_CODE static void uart_keep_slow_divider(void) {
@@ -677,11 +757,11 @@ TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
         return;
     }
     lcd_window((uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h);
-    lcd_begin(0x2C);
-    for (uint32_t i = 0; i < 2u * w * h; i++) {
-        ssi_put(p[7 + i]);
+    px_begin();
+    for (uint32_t i = 0; i < 2u * w * h; i += 2) {
+        px_put((uint16_t)(p[7 + i] << 8 | p[8 + i])); // big-endian from the PC
     }
-    lcd_end();
+    px_end();
 }
 
 // Spectrum levels from the PC (docs/screen-spectrum.md): 00 count b0..b(count-1), one byte (0-255) a band. No answer is
@@ -778,6 +858,8 @@ TH_CODE static void handle_values(uint8_t cmd, const uint8_t *p, uint16_t n) {
     }
 }
 
+static void handle_fast(const uint8_t *p, uint16_t n);
+
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     if (cmd >= 0x60 && cmd <= 0x64) {
         if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
@@ -796,6 +878,10 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     }
     if (cmd == 0x31 || cmd == 0x32 || cmd == 0x35 || cmd == 0x38 || cmd == 0x39) {
         send_ack(cmd);
+    }
+    if (cmd == 0x78) {
+        handle_fast(p, n);
+        return;
     }
     if (cmd == 0x76) {
         handle_art(p, n);
@@ -841,14 +927,9 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
 static struct {
     uint8_t  buf[4 + MAX_PAYLOAD + 1];
     uint16_t have, want;
-    uint32_t at; // ms_now of the last byte
 } rx;
 
 static void rx_byte(uint8_t b) {
-    if (rx.have && ms_now - rx.at > 50u) {
-        rx.have = 0; // drop a half frame after 50 ms of silence
-    }
-    rx.at = ms_now;
     if (rx.have == 0 && b != 0xA5) {
         return;
     }
@@ -874,11 +955,156 @@ static void rx_byte(uint8_t b) {
     }
 }
 
+// Received bytes go into a ring (rx_ring.h): from the UART interrupt (fast_mode FM_IRQ), or from the poll itself.
+#define RXQ_SIZE 512u
+#define RX_HW_READY() (REG(UART0_BASE + 0x14) & 0x01)
+#define RX_HW_BYTE() REG(UART0_BASE)
+#define RX_NOW ms_now
+#define RX_DROP_HALF() (rx.have = 0)
+#define RX_BYTE(b) rx_byte(b)
+#include "rx_ring.h"
+
+static void uart0_isr(void) {
+    if ((REG(UART0_BASE + 0x08) & 0x0Fu) == 0x07u) { // busy detect (a line setting written while busy)
+        (void)REG(UART0_BASE + 0x7C);
+    }
+    rxq_fill();
+}
+
 static void uart_rx_poll(void) {
     tick_poll();
-    while (REG(UART0_BASE + 0x14) & 0x01) {
-        rx_byte((uint8_t)REG(UART0_BASE));
+    if (!(fast_mode & FM_IRQ)) {
+        rxq_fill();
     }
+    rxq_dispatch();
+}
+
+// The interrupt vector table for the receive interrupt, in RAM (flash cannot be read while it is written), at the
+// start of the RAM area (aligned, see screen.ld). Only the UART0 entry (interrupt 9, FR800x SDK numbering) is used.
+#define SCB_VTOR 0xE000ED08UL
+#define NVIC_ISER0 0xE000E100UL
+#define NVIC_ICER0 0xE000E180UL
+#define NVIC_ICPR0 0xE000E280UL
+#define UART0_IRQ 9u
+static void (*vtab[32])(void) __attribute__((section(".vtab")));
+
+static void fault_stop(void) {
+    for (;;) {
+    }
+}
+
+TH_CODE static void irq_rx(int on) {
+    __asm__ volatile("cpsid i" ::: "memory");
+    if (on) {
+        for (uint32_t i = 0; i < 32u; i++) {
+            vtab[i] = fault_stop;
+        }
+        vtab[16u + UART0_IRQ] = uart0_isr;
+        REG(SCB_VTOR)         = (uint32_t)vtab;
+        REG(NVIC_ICER0)       = 0xFFFFFFFFu; // nothing else the boot ROM may have enabled
+        REG(NVIC_ICER0 + 4u)  = 0xFFFFFFFFu;
+        REG(NVIC_ICPR0)       = 1u << UART0_IRQ;
+        REG(UART0_BASE + 0x08) = 0x81u; // FIFO on, interrupt at half full; the timeout interrupt fetches the rest
+        REG(UART0_BASE + 0x04) |= 0x01u; // received data interrupt
+        REG(NVIC_ISER0) = 1u << UART0_IRQ;
+        __asm__ volatile("cpsie i" ::: "memory");
+    } else {
+        REG(UART0_BASE + 0x04) &= ~0x01u;
+        REG(NVIC_ICER0)        = 1u << UART0_IRQ;
+        REG(UART0_BASE + 0x08) = 0x01u;
+        rxq_fill();
+    }
+}
+
+// ---------------------------------------------------------------- DMA for solid fills
+//
+// DesignWare AHB DMA controller at 0x20020000 (FR800x SDK register layout): channel 0, memory to the SPI block's data
+// register, hardware handshake request 1 (the SDK's display examples use it for this SPI block), source fixed (one
+// word holding the colour twice), 32-bit reads, 16-bit writes, at most 4095 words a block. Only in quad mode
+// (16-bit frames). If a block does not finish in 100 ms, DMA is switched off for this start and the page redrawn.
+#define DMA_BASE 0x20020000UL
+#define DMA_CH0 DMA_BASE
+#define DMA_CLEAR_TFR (DMA_BASE + 0x338)
+#define DMA_CLEAR_BLOCK (DMA_BASE + 0x340)
+#define DMA_CLEAR_ERR (DMA_BASE + 0x358)
+#define DMA_CFG (DMA_BASE + 0x398)
+#define DMA_CHEN (DMA_BASE + 0x3A0)
+static uint32_t dma_word;
+static uint16_t dma_fails;
+
+TH_CODE static void dma_setup(void) {
+    REG(SYS_BASE + 0x04) |= 0x80000u; // DMA clock (SDK: clk_gate.dma_clk_en)
+    // As the stock firmware's display DMA set-up writes it (bits 20-23 = 1; not documented in the SDK headers).
+    REG(SYS_BASE + 0x14) = (REG(SYS_BASE + 0x14) & ~0x00F00000u) | 0x00100000u;
+    REG(DMA_CFG)         = 1;
+}
+
+TH_CODE static uint32_t dma_fill(uint16_t colour, uint32_t n) {
+    dma_word           = (uint32_t)colour | (uint32_t)colour << 16;
+    REG(SSI_DMATDLR)   = 15;
+    REG(SSI_DMACR)     = 0x02; // transmit DMA
+    while (n >= 2u) {
+        uint32_t words = n / 2u > 4095u ? 4095u : n / 2u;
+        REG(DMA_CH0 + 0x00) = (uint32_t)&dma_word;
+        REG(DMA_CH0 + 0x08) = SSI_DR;
+        REG(DMA_CH0 + 0x10) = 0;
+        // to 16 bit, from 32 bit, destination fixed, source fixed, bursts 4 (to) and 16 (from), memory to peripheral
+        REG(DMA_CH0 + 0x18) = 1u << 1 | 2u << 4 | 2u << 7 | 2u << 9 | 1u << 11 | 3u << 14 | 1u << 20;
+        REG(DMA_CH0 + 0x1C) = words;
+        // priority 0, not suspended, hardware handshake both sides; the other fields keep their reset values
+        REG(DMA_CH0 + 0x40) &= ~(7u << 5 | 1u << 8 | 3u << 10);
+        REG(DMA_CH0 + 0x44) = (REG(DMA_CH0 + 0x44) & ~(1u << 1 | 0xFu << 11)) | 1u << 1 | 1u << 11; // FIFO mode 1, request 1
+        REG(DMA_CLEAR_TFR)   = 1;
+        REG(DMA_CLEAR_BLOCK) = 1;
+        REG(DMA_CLEAR_ERR)   = 1;
+        REG(DMA_CHEN)        = 0x101; // enable channel 0 (bit 8 = write enable)
+        uint32_t t0          = ms_now;
+        while (REG(DMA_CHEN) & 1u) {
+            uart_rx_poll(); // keeps the clock and the receive ring going; frames wait (pixel stream)
+            if (ms_now - t0 > 100u) {
+                REG(DMA_CHEN) = 0x100; // stop the channel
+                REG(SSI_DMACR) = 0;
+                fast_mode &= (uint8_t)~FM_DMA;
+                dma_fails++;
+                page_change = 1; // part of this fill is missing: draw the page again without DMA
+                return 0;
+            }
+        }
+        n -= 2u * words;
+    }
+    REG(SSI_DMACR) = 0;
+    return n;
+}
+
+// Command 0x78 (docs/screen-speed.md): 00 mode sets quad (1), DMA (2) and the receive interrupt (4) for this start;
+// 00 FF answers mode | DMA give-ups << 8 | bytes lost by the receive ring << 16; 00 FE answers the last and the
+// slowest full page draw in 0.1 ms (low and high 16 bits). Not kept: every start begins with FAST_DEFAULT.
+static uint16_t draw_last, draw_worst; // full page draws, 0.1 ms
+
+TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
+    if (n < 2) {
+        return;
+    }
+    if (p[1] == 0xFF) {
+        send_reply(0x78, 0, fast_mode | (uint32_t)(dma_fails > 255u ? 255u : dma_fails) << 8 | (uint32_t)rxq_lost << 16);
+        return;
+    }
+    if (p[1] == 0xFE) {
+        send_reply(0x78, 0, draw_last | (uint32_t)draw_worst << 16);
+        return;
+    }
+    if (p[1] > 7u) {
+        send_reply(0x78, 1, fast_mode);
+        return;
+    }
+    uint8_t m = p[1];
+    if ((m ^ fast_mode) & FM_IRQ) {
+        irq_rx(m & FM_IRQ);
+    }
+    fast_mode   = m;
+    draw_worst  = 0;
+    page_change = 1; // draw again in the new mode
+    send_reply(0x78, 0, fast_mode);
 }
 
 // ---------------------------------------------------------------- status page
@@ -968,19 +1194,15 @@ TH_CODE static int still_present(void) {
 // Streams one stored frame (little-endian RGB565) to the display; returns early if the page or power changes.
 static void draw_frame(const uint8_t *f) {
     lcd_window(0, 0, W, H);
-    lcd_begin(0x2C);
+    px_begin();
     for (uint32_t row = 0; row < H; row++) {
         const uint8_t *r = f + row * W * 2u;
         for (uint32_t i = 0; i < W * 2u; i += 2) {
-            ssi_put(r[i + 1]);
-            ssi_put(r[i]);
+            px_put((uint16_t)(r[i + 1] << 8 | r[i])); // stored little-endian
         }
-        uart_rx_poll();
-        if (page_change || power_change) {
-            break;
-        }
+        uart_rx_poll(); // only collects bytes: frames wait for the end of the picture
     }
-    lcd_end();
+    px_end();
 }
 
 // ---------------------------------------------------------------- OZA1 animations (docs/screen-animation-format.md)
@@ -1019,9 +1241,9 @@ static int oza_poll(void) {
     uart_rx_poll();
     return page_change || power_change; // an upload-protocol query waits for the end of the frame (a status query must not restart the animation)
 }
-#define OZA_WINDOW(x, y, w, h) (lcd_window((x), (y), (w), (h)), lcd_begin(0x2C))
-#define OZA_PUT(c) (ssi_put((uint8_t)((c) >> 8)), ssi_put((uint8_t)(c)))
-#define OZA_END() lcd_end()
+#define OZA_WINDOW(x, y, w, h) (lcd_window((x), (y), (w), (h)), px_begin())
+#define OZA_PUT(c) px_put((uint16_t)(c))
+#define OZA_END() px_end()
 #define OZA_POLL() oza_poll()
 #include "oza_decode.h"
 
@@ -1157,7 +1379,11 @@ static void app(void) {
     uart_putc('B');
     gpio_setup();
     ssi_setup();
+    dma_setup();
     lcd_init();
+    REG(0xE000EDFCUL) |= 1u << 24; // trace on: the cycle counter times the page draws (0x78 00 FE)
+    REG(0xE0001000UL) |= 1u;
+    irq_rx(fast_mode & FM_IRQ);
     uart_putc('c'); // progress letters: a boot capture shows how far the start-up got
     load_theme();
     uart_putc('d');
@@ -1210,7 +1436,11 @@ static void app(void) {
             page_change = 0;
             if (PAGE_IS_THEME(page)) {
                 dirty_status = dirty_time = 0;
+                uint32_t t0  = REG(0xE0001004UL);
                 draw_status(1);
+                uint32_t t = (REG(0xE0001004UL) - t0) / (CPU_HZ / 10000u);
+                draw_last  = (uint16_t)(t > 0xFFFFu ? 0xFFFFu : t);
+                draw_worst = draw_last > draw_worst ? draw_last : draw_worst;
             } else if (page == PAGE_UPLOAD) {
                 draw_upload(1);
             } else {

@@ -261,11 +261,15 @@ class Collector:
         return out
 
 
+BURST_FRAMES = 8   # this many frames in one send (album art: 22) first switch the link to 921600 baud
+
+
 def usb_sender():
     """-> send(frames): opens the keyboard's raw HID interface, checks that the screen runs the OpenZoom firmware
     (cached for 30 s), sends the frames. Raises oza.OzaError with a short reason."""
     from . import hid as hidt, weather
     state = {"checked": -1e9, "ok": False}
+    fast = oza.FastLink()                        # bursts (album art) go at 921600 baud (docs/screen-speed.md)
 
     def send(frames):
         if not state["ok"] and time.monotonic() - state["checked"] < 30:
@@ -282,6 +286,8 @@ def usb_sender():
                     state["checked"] = time.monotonic()
                 if not state["ok"]:
                     raise oza.OzaError("The screen does not run the OpenZoom screen firmware.")
+                if len(frames) >= BURST_FRAMES:
+                    fast.tick(link)
                 for f in frames:
                     link.send(f)
             finally:

@@ -227,7 +227,7 @@ def test_usb_sender_keeps_the_device_open_and_one_report_per_frame(monkeypatch):
     monkeypatch.setattr(hid, "find_raw_path", lambda: "fake")
     monkeypatch.setattr(hid, "Transport", lambda path: opened.append(FakeTransport()) or opened[-1])
     monkeypatch.setattr(oza, "is_openzoom_screen", lambda link: True)
-    s = S.UsbSender()
+    s = S.UsbSender(fast=False)
     for _ in range(3):
         s.send(S.spectrum_frame([10] * 16))
     assert len(opened) == 1 and len(opened[0].writes) == 3          # opened once, one 32-byte report a frame

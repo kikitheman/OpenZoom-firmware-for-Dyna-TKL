@@ -24,7 +24,7 @@ Commands (see [screen-animation-format.md](screen-animation-format.md) for the c
 | `0x63` control | `00` `04` | theme area size (answers status 1 on firmware before v5) |
 | `0x63` control | `00` `03` | delete the stored theme |
 
-Brightness (`0x77`, `00 level`, percent 5 to 100; `00 FF` asks, answer status 0 and the percent) is described in [screen-brightness.md](screen-brightness.md).
+Brightness (`0x77`, `00 level`, percent 5 to 100; `00 FF` asks, answer status 0 and the percent) is described in [screen-brightness.md](screen-brightness.md). Display speed switches (`0x78`: quad SPI, DMA fills, receive interrupt; also page-draw timings) are described in [screen-speed.md](screen-speed.md).
 
 ## Image layout (little endian)
 
@@ -167,6 +167,7 @@ into RAM code). The flash routines are `noinline` too, so they stay separate RAM
 |---|---|---|---|---|
 | Before (spectrum merge) | 6772 | 2432 | 9204 | 12 |
 | Cold code moved to flash (2026-12-15) | 5252 | 2432 | 7684 | 1532 |
+| Quad SPI, DMA fills, receive interrupt and ring (2026-12-15) | 5808 (+ 128 vectors) | 2960 | 8896 | 320 |
 
 Checked on the disassembly: every function that holds a flash or cache ROM address, and everything it calls, is in
 RAM and calls no flash code. Not yet run on the module: start-up, uploads and the picture page need checking there.

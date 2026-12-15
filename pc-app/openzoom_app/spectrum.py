@@ -306,12 +306,15 @@ class UsbSender:
     """send(frame): the frame to the screen over the keyboard's raw HID interface.  Keeps the device open between frames
     (the 1 s feed opens it every time, too slow for 20 a second) and takes the app's shared send lock per frame."""
 
-    def __init__(self):
+    def __init__(self, fast=True):
         self.t = self.link = None
         self.checked = False
+        self.fast = oza.FastLink() if fast else None      # 921600 baud while the spectrum runs (docs/screen-speed.md)
 
     def close(self):
         t, self.t, self.link, self.checked = self.t, None, None, False
+        if self.fast is not None:
+            self.fast.reset()
         if t is not None:
             t.close()
 
@@ -336,6 +339,8 @@ class UsbSender:
                 for _ in range(8):                     # reports the keyboard sent on its own (other handles' ACKs, screen replies)
                     if not self.t.read(0.0005):
                         break
+                if self.fast is not None:
+                    self.fast.tick(self.link)
                 self.link.replies.clear()
                 self.link.send(frame)
             except Exception:
