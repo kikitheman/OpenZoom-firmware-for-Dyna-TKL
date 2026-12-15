@@ -160,3 +160,6 @@ If both pass, the linker can have 0x11001000 to 0x11005BFF in one piece and the 
 0x7C, `notif_read.h`). The test of the 16 KB now runs at every start, like the one of the area above the stack; without a pass nothing is
 placed there. `rest-kept` checks the lower 8 KB only while the upper ones are in use. The pattern was intact after 13 minutes of
 normal use with the app and two theme uploads; the lower 8 KB stay unused and can be checked again after a longer time.
+
+Image `design3` on the owner's module [HW], 2026-12-15: the start-up tests passed, a 103 KB theme took 10.4 s, 16 notification pages arrived in
+1.1 s with the right sum, full page draw 148 ms, no bytes lost. The keys for reading them are not tried yet.
