@@ -35,6 +35,8 @@ class ThemeTab(ttk.Frame):
         self._busy = False
         self._fonts = None
         saved = settings.load().get("screen_theme")
+        if saved and "bp_spectrum" not in saved:       # saved by a version whose page did not scroll: "Now playing" could not
+            saved.pop("x_media", None)                 # be reached there, so its stored "off" was never a choice
         self.o = T.options(**{k: v for k, v in (saved or {}).items() if k in T.DEFAULT_OPTIONS})
         self.v = {}            # option name -> tk variable
         self.state_v = {"battery": tk.IntVar(value=87), "charging": tk.BooleanVar(value=False),
@@ -42,8 +44,7 @@ class ThemeTab(ttk.Frame):
         self.size_text = tk.StringVar(value="")
         self.preset = tk.StringVar(value="Classic" if not saved else "Custom")
 
-        left = ttk.Frame(self)
-        left.pack(side="left", fill="y", padx=(0, 14))
+        left = self._scroller()
         right = ttk.Frame(self)
         right.pack(side="left", fill="both", expand=True)
         self.page_v = tk.StringVar(value="Status page")
@@ -51,12 +52,38 @@ class ThemeTab(ttk.Frame):
         self.preview_ms = 0
         self.feeder = None
         self._build_options(left)
+        self._wheel_everywhere(left)
         self._build_preview(right)
         self._refresh_now()
         if self.o.get("live_feed"):
             self._feed_toggled()
 
     # ------------------------------------------------------------ layout of the controls
+    def _scroller(self):
+        """The options column: much taller than the window, so it scrolls; the preview beside it stays in view."""
+        col = ttk.Frame(self)
+        col.pack(side="left", fill="y", padx=(0, 14))
+        self._canvas = cv = tk.Canvas(col, highlightthickness=0, bd=0, bg=theme.colors()["bg"], height=300)
+        bar = ttk.Scrollbar(col, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        cv.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        body = ttk.Frame(cv)
+        cv.create_window(0, 0, window=body, anchor="nw")
+        body.bind("<Configure>", lambda e: cv.configure(scrollregion=(0, 0, e.width, e.height), width=e.width))
+        self._opt_body = body
+        return body
+
+    def _wheel(self, e):
+        if self._opt_body.winfo_reqheight() > self._canvas.winfo_height():
+            self._canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+        return "break"                                   # the wheel scrolls; it never changes a list or number it passes over
+
+    def _wheel_everywhere(self, w):
+        w.bind("<MouseWheel>", self._wheel)
+        for c in w.winfo_children():
+            self._wheel_everywhere(c)
+
     def _card(self, parent, title):
         c = ttk.Frame(parent, style="Card.TFrame", padding=12)
         c.pack(fill="x", pady=(0, 10))
@@ -226,6 +253,7 @@ class ThemeTab(ttk.Frame):
 
     def destroy(self):
         spectrum_card.stop(self)
+        extras_card.stop(self)
         if self.feeder:
             self.feeder.stop()
         super().destroy()

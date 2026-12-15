@@ -23,12 +23,12 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM) = range(1, 22)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON) = range(1, 23)
 BANDS_MAX = 24                    # spectrum bands the screen can show (command 0x75)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
-           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum"}
+           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon"}
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
 (B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL) = range(8)
 B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerboard", "Grid", "Dots", "Diagonal stripes")
@@ -69,7 +69,7 @@ SLOTS = {"cpu_temp": 0, "gpu_temp": 1, "cpu_load": 2, "gpu_load": 3, "ram_pct": 
          "ram_used": 20, "ram_total": 21, "vram_used": 22, "vram_total": 23,
          "wx_temp": 24, "wx_hi": 25, "wx_lo": 26, "wx_hum": 27, "wx_wind": 28, "wx_code": 29, "wx_feels": 36,
          "notif_count": 30, "media_progress": 32, "media_pos": 33, "media_len": 34, "wpm": 35, "keys": 37}
-# String slots: 0 now playing ("Artist - Title"), 1 weather ("City  Condition"), 2 latest notification, 3 notification summary
+# String slots: 0 now playing ("Artist - Title"), 1 weather (the city), 2 latest notification, 3 notification summary
 STR_MEDIA, STR_WEATHER, STR_NOTIF, STR_NOTIF_SUM = 0, 1, 2, 3
 # Slot lifetimes on the screen: 0-23 and 32-34 go back to "--" 10 s after the PC stops sending; the rest stay.
 # C and % as they are; MHz and RPM as they are; speeds in 0.1 MB/s; sizes in 0.1 GB; ping in ms.
@@ -297,9 +297,9 @@ def parse(img: bytes):
         if wsize == 32:
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t > T_SPECTRUM or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+        if (t == 0 or t > T_ICON or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
-                or (t in (T_VALUE, T_BAR, T_STRING, T_PET) and slot >= VALUES) or (t == T_SPECTRUM and not 1 <= dec <= BANDS_MAX)):
+                or (t in (T_VALUE, T_BAR, T_STRING, T_PET, T_ICON) and slot >= VALUES) or (t == T_SPECTRUM and not 1 <= dec <= BANDS_MAX)):
             bad()
         text = ""
         if toff:
@@ -627,6 +627,45 @@ def _pet(cv, w, s):
         cv.fill(w.x + r[0] * k, w.y + r[1] * k, r[2] * k, r[3] * k, col[r[4]])
 
 
+# Weather icons, 96 x 96 on black (assets/weather, CC BY 4.0, see THIRD_PARTY.md). The value of slot wx_code is the place
+# in this list, counted from 1; the screen firmware holds the same pictures (gen_sysimg.py writes wxicons.h).
+WX_ICONS = ("clear", "clear_night", "mostly_clear", "partly", "partly_night", "overcast", "fog", "rain", "showers",
+            "showers_night", "snow", "thunder")
+ICON_SIZE = 96
+_icon_cache = {}
+
+
+def weather_icon(wmo: int, day: bool = True) -> int:
+    """WMO weather code -> the slot value (place in WX_ICONS, from 1); 0 = no icon for this code."""
+    name = ("clear" if day else "clear_night") if wmo == 0 else ("mostly_clear" if day else "partly_night") if wmo == 1 else \
+        ("partly" if day else "partly_night") if wmo == 2 else "overcast" if wmo == 3 else "fog" if wmo in (45, 48) else \
+        "rain" if 51 <= wmo <= 67 else "snow" if 71 <= wmo <= 77 or wmo in (85, 86) else \
+        ("showers" if day else "showers_night") if 80 <= wmo <= 82 else "thunder" if 95 <= wmo <= 99 else ""
+    return WX_ICONS.index(name) + 1 if name else 0
+
+
+def icon_pixels(n: int) -> list:
+    """Icon n (1 ..) -> 96 * 96 RGB565 values, 0 = background."""
+    if n not in _icon_cache:
+        from PIL import Image
+        with Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "weather", WX_ICONS[n - 1] + ".png")) as im:
+            raw = im.convert("RGB").tobytes()
+        _icon_cache[n] = [rgb565(*raw[i:i + 3]) for i in range(0, len(raw), 3)]
+    return _icon_cache[n]
+
+
+def _icon(cv, w, s):
+    n = s.values.get(w.slot, 0)
+    if w.x + ICON_SIZE > WIDTH or w.y + ICON_SIZE > HEIGHT:
+        return
+    cv.fill(w.x, w.y, ICON_SIZE, ICON_SIZE, w.bg)
+    if 1 <= n <= len(WX_ICONS):
+        px = icon_pixels(n)
+        for i, c in enumerate(px):
+            if c:
+                cv.px[(w.y + i // ICON_SIZE) * WIDTH + w.x + i % ICON_SIZE] = c
+
+
 def _battery_icon(cv, w, s):
     level = min(s.battery, 100)
     col = w.alt if s.charge == 2 else (w.alt2 if s.battery and level <= 15 else w.fg)
@@ -757,16 +796,13 @@ def _builtin_widgets(k: int) -> list:
     if k == 0:
         return system_page(options(), BLACK)[1:]
     if k == 1:                                                              # weather
-        string(6, 6, 2, STR_WEATHER, 25, CYAN)
-        val(8, 34, 8, "wx_temp", "C", fg=WHITE, warn=30, crit=38)
-        text(214, 38, 3, "HI")
-        val(254, 38, 3, "wx_hi", "C")
-        text(214, 70, 3, "LO")
-        val(254, 70, 3, "wx_lo", "C")
-        text(6, 116, 3, "HUM")
-        val(74, 116, 3, "wx_hum", "%")
-        text(6, 144, 3, "WIND")
-        val(90, 144, 3, "wx_wind", "KMH")
+        string(6, 6, 2, STR_WEATHER, 17, CYAN)                              # the city; the icon says the rest
+        val(8, 36, 8, "wx_temp", "C", fg=WHITE, warn=30, crit=38)
+        ws.append(Widget(T_ICON, 218, 6, fg=WHITE, bg=BLACK, slot=S["wx_code"]))
+        for x, y, label, slot, unit in ((6, 116, "HI", "wx_hi", "C"), (150, 116, "LO", "wx_lo", "C"),
+                                        (6, 146, "HUM", "wx_hum", "%"), (150, 146, "WIND", "wx_wind", "KMH")):
+            text(x, y + 6, 2, label)
+            val(x + 54, y, 3, slot, unit)
     elif k == 2:                                                            # notifications
         text(6, 6, 2, "NOTIFICATIONS")
         val(8, 32, 8, "notif_count", fg=GREEN, warn=1, crit=10)
@@ -851,6 +887,9 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL):
         if w.type == T_PET:
             _pet(cv, w, s)
             continue
+        if w.type == T_ICON:
+            _icon(cv, w, s)
+            continue
         c = _content(w, s, w.text)
         if c is None:
             continue
@@ -885,7 +924,7 @@ DEFAULT_OPTIONS = {
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
     "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False,     # built-in screen pages (the spectrum only when asked for)
-    "x_weather": True, "x_notif": True, "x_media": False, "x_city": "", "toast_layer": False, "toast_battery": True,
+    "x_weather": True, "x_notif": True, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour
     "back_kind": 0, "back_c1": "#000000", "back_c2": "#101828", "back_period": 8,

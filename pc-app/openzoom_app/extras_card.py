@@ -25,9 +25,17 @@ def attach(tab, collector):
 
     class Live(list):                                   # the enabled sources only
         def __iter__(self):
+            if not tab.o.get("x_media"):
+                tab.x_sources["media"].stop()           # unticked: end its helper process
             return iter([src for key, src in tab.x_sources.items() if tab.o.get("x_" + key)])
     collector.extras = Live()
     collector.periodic = lambda: [X.pages_frame(page_mask(tab.o), toast_flags(tab.o))]
+
+
+def stop(tab):
+    src = getattr(tab, "x_sources", {}).get("media")
+    if src is not None:
+        src.stop()
 
 
 def send(tab, frames):

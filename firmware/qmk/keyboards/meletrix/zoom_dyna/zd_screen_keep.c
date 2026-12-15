@@ -69,15 +69,40 @@ static oz_t     oz;
 static uint8_t  oz_tries;
 static uint32_t bright_due, oz_at;
 
-void zd_screen_bright_step(int8_t delta) {
-    int16_t v = bright;
-    v         = delta < 0 ? (v <= 10 ? BRIGHT_MIN : v - 10) : (v < 10 ? 10 : v + 10);
-    bright    = v > 100 ? 100 : (uint8_t)v;
+#define BRIGHT_STEP 5
+#define BRIGHT_REPEAT_FIRST_MS 350 // held this long: start repeating
+#define BRIGHT_REPEAT_MS 80        // then a step every so often (5 to 100 % in about 2 s)
+static int8_t   bright_held;       // the key held down: -1 dimmer, 1 brighter, 0 none
+static uint32_t bright_repeat_at;
+
+static void bright_step(int8_t direction) { // to the next multiple of 5 (the PC app can set any percent)
+    uint8_t v = direction < 0 ? (bright - 1) / BRIGHT_STEP * BRIGHT_STEP : (bright / BRIGHT_STEP + 1) * BRIGHT_STEP;
+    bright    = v > 100 ? 100 : v < BRIGHT_MIN ? BRIGHT_MIN : v;
     bright_set = bright_pending = true;
     bright_again = false;
     bright_due   = timer_read32();
     if (oz == OZ_NO) oz = OZ_UNKNOWN; // ask again: the screen firmware may have been replaced
     oz_tries = 0;
+}
+
+void zd_screen_bright_key(int8_t direction, bool pressed) {
+    if (pressed) {
+        bright_step(direction);
+        bright_held      = direction;
+        bright_repeat_at = timer_read32() + BRIGHT_REPEAT_FIRST_MS;
+    } else if (bright_held == direction) {
+        bright_held = 0;
+    }
+}
+
+static void bright_repeat(uint32_t now) {
+    if (!bright_held || (int32_t)(now - bright_repeat_at) < 0) return;
+    if (bright == (bright_held < 0 ? BRIGHT_MIN : 100)) { // at the end: stop (also if the release was never seen)
+        bright_held = 0;
+        return;
+    }
+    bright_step(bright_held);
+    bright_repeat_at = now + BRIGHT_REPEAT_MS;
 }
 
 void zd_screen_bright_frame(const uint8_t *f, uint16_t len) {
@@ -364,6 +389,7 @@ void zd_keep_task(void) {
         }
     }
     was_on = on;
+    bright_repeat(now);
     bright_task(on, now);
     extra_task(on, now);
     if (!on || (last_host_ms && timer_elapsed32(last_host_ms) < QUIET_MS)) return;

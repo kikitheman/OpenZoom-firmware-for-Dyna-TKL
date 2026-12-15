@@ -32,8 +32,9 @@ def test_weather_source_slots_and_strings():
                 "daily": {"temperature_2m_max": [15.2], "temperature_2m_min": [7.9]}}
     w = X.WeatherSource(lambda: "Paris", fetch=fetch)
     w.poll(sync=True)
-    assert w.values() == {S["wx_temp"]: 12, S["wx_hi"]: 15, S["wx_lo"]: 8, S["wx_hum"]: 71, S["wx_wind"]: 15, S["wx_feels"]: 10}
-    assert w.strings()[T.STR_WEATHER].startswith("Paris  ")
+    assert w.values() == {S["wx_temp"]: 12, S["wx_hi"]: 15, S["wx_lo"]: 8, S["wx_hum"]: 71, S["wx_wind"]: 15, S["wx_feels"]: 10,
+                          S["wx_code"]: T.WX_ICONS.index("rain") + 1}
+    assert w.strings()[T.STR_WEATHER] == "Paris"                # the icon shows the condition
     w.poll(sync=True)                                    # not again within 15 minutes
     assert w.error == ""
 
@@ -103,3 +104,17 @@ def test_media_source_hands_out_art_frames_once_per_picture():
     assert len(first) == 22 and m.frames() is first
     m.art = ""
     assert m.frames() == []
+
+
+def test_screen_text_uses_letters_the_screen_has():
+    assert X.screen_text("Sigur R\u00f3s \u2013 Sv\u00edtur") == "Sigur Ros - Svitur"
+    assert X.screen_text("Furrows (\u0411\u043e\u0440\u043e\u0437\u043d\u0438)") == "Furrows (Borozny)"
+    assert X.screen_text("Song (\u65e5\u672c)") == "Song"
+
+
+def test_weather_icons_for_day_and_night():
+    n = lambda code, day=True: (T.WX_ICONS[T.weather_icon(code, day) - 1] if T.weather_icon(code, day) else "")
+    assert [n(0), n(0, False), n(3), n(48), n(61), n(86), n(81, False), n(96), n(42)] == \
+        ["clear", "clear_night", "overcast", "fog", "rain", "snow", "showers_night", "thunder", ""]
+    from openzoom_app.weather import WMO_TEXT
+    assert all(T.weather_icon(c) for c in WMO_TEXT)                   # every condition the app knows has an icon

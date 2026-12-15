@@ -55,7 +55,7 @@ could keep the link fast with a 0x64 every 2 s. Album art would then be limited 
 
 Each step needs a screen write and a check on the module before the next one.
 
-## Implementation (2026-12-15, built, not yet run on the module)
+## Implementation (2026-12-15; run on the module the same day: picture normal, no DMA give-ups, no lost bytes, times in [screen-ram-clock.md](screen-ram-clock.md))
 
 | Part | What | Where |
 |---|---|---|

@@ -52,7 +52,7 @@ Screen firmware, `firmware/screen/app/bright.h` (shared by `screen.c` and the PC
 
 Keyboard (`zd_screen_keep.c`):
 
-- Keys Fn+F3 (dimmer) and Fn+F4 (brighter), steps of 10 percent (100, 90, ... 10, 5). On the first use after the screen came back the keyboard sends the info query `0xFB` and only sends `0x77` if the answer says `OZSCR`: the notes in docs/protocol-specs.md warn against sending unknown command bytes to the stock screen firmware, which this respects.
+- Keys Fn+F3 (dimmer) and Fn+F4 (brighter), steps of 5 percent (100 to 5); held down they repeat after 0.35 s, every 80 ms. Dimming with steps of 10 worked on the owner's module (2026-12-15); the 5 percent steps and the repeat are not tried yet. On the first use after the screen came back the keyboard sends the info query `0xFB` and only sends `0x77` if the answer says `OZSCR`: the notes in docs/protocol-specs.md warn against sending unknown command bytes to the stock screen firmware, which this respects.
 - The level is kept in RAM and sent again about 1 s after the screen comes back, and once more 4 s later (as for the clock). A level the PC app sent is remembered the same way. Nothing is sent until a level was chosen.
 
 PC app: `oza.set_brightness` / `get_brightness`, setting `screen_brightness` (default 100), the "Screen brightness" card in the Theme tab (slider and 25/50/75/100 presets), sent when the app starts (retrying a few times while the keyboard is missing) and again after a failed live-feed send recovers. The keyboard's keys change the level behind the app's back: the slider shows what the app last set.

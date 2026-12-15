@@ -281,11 +281,16 @@ def audio_is_windows():
     return sys.platform.startswith("win")
 
 
-BACKENDS = (("pyaudiowpatch", WpatchSource), ("soundcard", SoundcardSource), ("sounddevice", SoundDeviceSource))
+def _wasapi():
+    from .wasapi import WasapiSource
+    return WasapiSource()
+
+
+BACKENDS = ((("Windows audio", _wasapi),) if audio_is_windows() else ()) + (("pyaudiowpatch", WpatchSource), ("soundcard", SoundcardSource), ("sounddevice", SoundDeviceSource))
 
 
 def open_source(backends=BACKENDS):
-    """-> a started capture source of the first back end that works. Raises SpectrumError with what to install."""
+    """-> a started capture source of the first back end that works. Raises SpectrumError with the reasons."""
     errors = []
     for name, cls in backends:
         src = cls()
@@ -297,7 +302,7 @@ def open_source(backends=BACKENDS):
             errors.append("%s is not installed" % name)
         except Exception as e:
             errors.append("%s: %s" % (name, e))
-    raise SpectrumError("No audio capture available (%s). Install pyaudiowpatch (pip install pyaudiowpatch)." % "; ".join(errors))
+    raise SpectrumError("No audio capture available (%s)." % "; ".join(errors))
 
 
 # ------------------------------------------------------------------ sending

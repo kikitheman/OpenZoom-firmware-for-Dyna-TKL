@@ -97,7 +97,7 @@ Removed 2026-12-07: the Space+Z / Space+X sleep-time choice while plugging in th
 | Fn+RShift+R | Restart the keyboard | `QK_REBOOT`, does not enter flash mode. **[built]** |
 | Fn+RShift+Esc | Restart the keyboard | Same; use it when the keyboard seems stuck on battery. **[built]** |
 | Fn+F1 / Fn+F2 | Display brightness down / up (consumer keys sent to the PC, not the keyboard screen) | What happens depends on the computer. **[built]** |
-| Fn+F3 / Fn+F4 | Keyboard screen backlight dimmer / brighter, steps of 10 % (100 down to 10, then 5) | Only with the OpenZoom screen firmware; before, these keys typed F3 / F4 (they were transparent on the Fn layer). The level is kept and sent again after the screen wakes. **[built]** |
+| Fn+F3 / Fn+F4 | Keyboard screen backlight dimmer / brighter, steps of 5 % (100 down to 5); hold to keep going | Only with the OpenZoom screen firmware; before, these keys typed F3 / F4 (they were transparent on the Fn layer). The level is kept and sent again after the screen wakes. **[built]** |
 | Fn+F7 / F8 / F9 | Previous track / play-pause / next track | **[built]** |
 | Fn+F10 / F11 / F12 | Mute / volume down / volume up | **[built]** |
 

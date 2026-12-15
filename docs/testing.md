@@ -52,7 +52,7 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | L4 | Time sync | Untested | |
 | L5 | Status updates (battery, connection, layer) | Implemented | not recorded in detail |
 | L6 | Image upload through the keyboard (USB passthrough) | Tested on hardware (negative) | module ignores uploads over the link; parked ([investigation-usb-upload.md](investigation-usb-upload.md)) |
-| L7 | Brightness / dimming | Built, not tested on hardware | OpenZoom screen firmware, command 0x77, PWM on PA4; slider in the Theme tab, Fn+F3 / Fn+F4: [screen-brightness.md](screen-brightness.md) |
+| L7 | Brightness / dimming | Works on the owner's keyboard (2026-12-15, Fn+F3 / Fn+F4, steps of 10 %); 5 % steps and hold-to-repeat built, not tested | OpenZoom screen firmware, command 0x77, PWM on PA4; slider in the Theme tab, Fn+F3 / Fn+F4: [screen-brightness.md](screen-brightness.md) |
 | L8 | Long-term stability | Untested | |
 
 ## RGB

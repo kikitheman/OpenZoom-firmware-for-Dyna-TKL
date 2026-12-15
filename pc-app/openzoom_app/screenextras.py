@@ -37,12 +37,13 @@ def lookup_full(city: str, fetch=None) -> dict:
     p = res[0]
     f = _get_json(FORECAST_URL + urllib.parse.urlencode({
         "latitude": p["latitude"], "longitude": p["longitude"], "timezone": "auto", "forecast_days": 1,
-        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code",
+        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
         "daily": "temperature_2m_max,temperature_2m_min"}), fetch)
     try:
         cur, day = f["current"], f["daily"]
         wmo = int(cur["weather_code"])
         return {"name": p.get("name", city), "text": WMO_TEXT.get(wmo, "Code %d" % wmo), "wmo": wmo,
+                "day": bool(int(cur.get("is_day", 1))),
                 "temp": float(cur["temperature_2m"]), "feels": float(cur["apparent_temperature"]),
                 "humidity": float(cur["relative_humidity_2m"]), "wind_kmh": float(cur["wind_speed_10m"]),
                 "hi": float(day["temperature_2m_max"][0]), "lo": float(day["temperature_2m_min"][0])}
@@ -53,7 +54,8 @@ def lookup_full(city: str, fetch=None) -> dict:
 def weather_slots(w: dict) -> dict:
     """Whole degrees, per cent and km/h: what the screen page shows."""
     return {S["wx_temp"]: round(w["temp"]), S["wx_hi"]: round(w["hi"]), S["wx_lo"]: round(w["lo"]),
-            S["wx_hum"]: round(w["humidity"]), S["wx_wind"]: round(w["wind_kmh"]), S["wx_feels"]: round(w["feels"])}
+            S["wx_hum"]: round(w["humidity"]), S["wx_wind"]: round(w["wind_kmh"]), S["wx_feels"]: round(w["feels"]),
+            S["wx_code"]: T.weather_icon(w["wmo"], w["day"])}
 
 
 class WeatherSource:
@@ -88,7 +90,7 @@ class WeatherSource:
         return weather_slots(self.data) if self.data else {}
 
     def strings(self):
-        return {T.STR_WEATHER: "%s  %s" % (self.data["name"], self.data["text"])} if self.data else {}
+        return {T.STR_WEATHER: screen_text(self.data["name"])} if self.data else {}
 
 
 # ------------------------------------------------------------------ notification counts
@@ -180,17 +182,18 @@ class NotificationSource:
 
 _MEDIA_PS = r"""
 $ErrorActionPreference='Stop'
-$null=[Windows.Storage.Streams.DataReader,Windows.Storage.Streams,ContentType=WindowsRuntime]
-$lastKey=''
+[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false
+$lastKey='';$lastArt='';$tries=0
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
 $aw=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
 function W($op,$t){$m=$aw.MakeGenericMethod($t);$k=$m.Invoke($null,@($op));$k.Wait(-1)|Out-Null;$k.Result}
 function Art($p){try{$th=$p.Thumbnail;if(!$th){return $null}
  $st=W ($th.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
- $n=[uint32]$st.Size;if($n -gt 1500000){return $null}
- $r=New-Object Windows.Storage.Streams.DataReader($st);W ($r.LoadAsync($n)) ([uint32])|Out-Null
- $b=New-Object byte[] $n;$r.ReadBytes($b);[Convert]::ToBase64String($b)}catch{$null}}
+ $m=[System.IO.WindowsRuntimeStreamExtensions].GetMethods()|?{$_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1}
+ $r=$m.Invoke($null,@($st));$ms=New-Object IO.MemoryStream;$b=New-Object byte[] 65536
+ while(($n=$r.Read($b,0,$b.Length)) -gt 0){$ms.Write($b,0,$n);if($ms.Length -gt 3000000){$r.Dispose();return $null}}
+ $r.Dispose();[Convert]::ToBase64String($ms.ToArray())}catch{$null}}
 $mgr=W ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 while($true){
   $o=@{}
@@ -201,13 +204,35 @@ while($true){
       $t=$s.GetTimelineProperties();$i=$s.GetPlaybackInfo()
       $o=@{artist=$p.Artist;title=$p.Title;pos=[int]$t.Position.TotalSeconds;len=[int]$t.EndTime.TotalSeconds;playing=([int]$i.PlaybackStatus -eq 4)}
       $key=$p.Artist+'|'+$p.Title
-      if($key -ne $lastKey){$lastKey=$key;$a=Art $p;$o['art']=if($a){$a}else{''}}
+      if($key -ne $lastKey){$lastKey=$key;$lastArt='';$tries=5;$o['art']=''}
+      if($tries -gt 0){$tries--;$a=Art $p;if($a -and $a -ne $lastArt){$lastArt=$a;$o['art']=$a}}
     }
   }catch{}
   [Console]::Out.WriteLine(($o|ConvertTo-Json -Compress));[Console]::Out.Flush()
   Start-Sleep -Seconds 2
 }
 """
+
+
+_CYRILLIC = dict(zip("абвгґдеєёжзиіїйклмнопрстуфхцчшщъыьэюя",
+                     "a b v h g d e ye yo zh z y i yi y k l m n o p r s t u f kh ts ch sh shch  y  e yu ya".split(" ")))
+
+
+def screen_text(s: str) -> str:
+    """The text in the letters the screen's font has: accents dropped, Cyrillic spelled in Latin letters. Words in other
+    scripts are left out (the screen would show blanks), with the brackets around them."""
+    import unicodedata
+    out = []
+    for ch in s:
+        low = ch.lower()
+        if low in _CYRILLIC:
+            t = _CYRILLIC[low]
+            out.append(t[:1].upper() + t[1:] if ch != low else t)
+            continue
+        ch = {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "ß": "ss", "ø": "o", "Ø": "O",
+              "æ": "ae", "Æ": "AE", "œ": "oe", "đ": "d", "ł": "l", "Ł": "L", "ð": "d", "þ": "th"}.get(ch, ch)
+        out.append("".join(c for c in unicodedata.normalize("NFKD", ch) if 32 <= ord(c) < 127))
+    return " ".join(re.sub(r"[(\[]\s*[)\]]", "", "".join(out)).split())
 
 
 def parse_media(line: str):
@@ -312,7 +337,7 @@ class MediaSource:
             m = self.info
         if not m:
             return {T.STR_MEDIA: ""}
-        text = " - ".join(x for x in (m["artist"], m["title"]) if x)
+        text = " - ".join(x for x in (screen_text(m["artist"]), screen_text(m["title"])) if x)
         return {T.STR_MEDIA: ("" if m["playing"] else "(paused) ") + text}
 
 

@@ -64,6 +64,7 @@ enum {
     TW_LOCK,         // dec: 0 NUM, 1 CAPS, 2 SCROLL, 3 WIN lock; shown while on, in a box of colour alt (text: label)
     TW_PET,          // a cat, 16 x 14 units of `scale` pixels: fg body, bg eyes, alt nose and paws; types with the WPM in `slot`
     TW_SPECTRUM,     // audio spectrum bars (command 0x75): `dec` bars in a w x h box, `scale` = gap, fg/alt/alt2 by height (warn, crit in %), bg behind
+    TW_ICON,         // weather icon, 96 x 96: the value in `slot` is its number in wxicons.h from 1 (else only bg)
     TW_TYPES
 };
 
@@ -230,7 +231,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
         const uint8_t *w = img + woff + wsize * i;
         markers += w[0] == TW_PAGE;
         if (markers >= THEME_PAGES_MAX || (w[0] >= TW_VALUE && wsize < 32u) ||
-            ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING || w[0] == TW_PET) && w[24] >= TH_VALUES) ||
+            ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING || w[0] == TW_PET || w[0] == TW_ICON) && w[24] >= TH_VALUES) ||
             (w[0] == TW_SPECTRUM && (w[25] == 0 || w[25] > TH_BANDS_MAX)) ||
             w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) || (wsize == 32u && w[30] >= TA_KINDS) ||
@@ -243,6 +244,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
 
 // The built-in system monitor page (an image of its own, generated from the PC app's layout). It is appended after the
 // pages of any theme that shows no live values itself, so every theme gets it.
+#include "wxicons.h"
 #include "sysimg.h" // th_bimg[TH_BUILTIN_COUNT]: system, weather, notifications, media, timer
 static uint8_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74); bit 6, the spectrum, is off until the PC asks
 static uint8_t th_own_values;    // the theme has live-value widgets: it brings its own system page
@@ -911,6 +913,30 @@ TH_CODE static void th_pet(const uint8_t *w, const struct th_state *s, uint32_t 
     }
 }
 
+TH_CODE static void th_icon(const uint8_t *w, const struct th_state *s, uint32_t hash_only, uint32_t *hash) {
+    uint32_t slot = th_slot(w), n = ((s->valid >> slot) & 1u) && s->val[slot] > 0 && s->val[slot] <= (int32_t)TH_ICONS ? (uint32_t)s->val[slot] : 0u;
+    uint32_t x = th_u16(w + 4), y = th_u16(w + 6);
+    uint16_t bg = th_u16(w + 14);
+    *hash       = th_hash("", bg, n | 0x100u);
+    if (hash_only || x + TH_ICON_SIZE > TH_W || y + TH_ICON_SIZE > TH_H) {
+        return;
+    }
+    if (!n) {
+        TH_FILL(x, y, TH_ICON_SIZE, TH_ICON_SIZE, bg);
+        return;
+    }
+    const uint8_t *pal = th_icons[n - 1u] + 1, *d = pal + 2u * pal[-1];
+    TH_WINDOW(x, y, TH_ICON_SIZE, TH_ICON_SIZE);
+    for (uint32_t left = TH_ICON_SIZE * TH_ICON_SIZE; left;) {
+        uint32_t c = *d++, run = c ? 1u : *d++;
+        uint16_t col = c ? th_u16(pal + 2u * (c - 1u)) : bg;
+        for (left -= run; run; run--) {
+            TH_PUT(col);
+        }
+    }
+    TH_END();
+}
+
 // ---- audio spectrum (command 0x75, docs/screen-spectrum.md). th_band: what the bars show, 0-255; th_band_px: the
 // height in pixels that is on the screen now, so a frame redraws only the bars that changed. A rise is instant, a fall
 // closes a quarter of the gap per frame; with no frame for 200 ms the bars sink on their own. Python: screentheme.BandState.
@@ -1095,6 +1121,14 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             th_pet(w, s, 1, &hash);
             if (hash != th_drawn[i].hash) {
                 th_pet(w, s, 0, &hash);
+                th_drawn[i].hash = hash;
+            }
+            continue;
+        }
+        if (w[0] == TW_ICON) {
+            th_icon(w, s, 1, &hash);
+            if (hash != th_drawn[i].hash) {
+                th_icon(w, s, 0, &hash);
                 th_drawn[i].hash = hash;
             }
             continue;

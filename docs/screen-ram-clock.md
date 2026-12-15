@@ -1,6 +1,6 @@
 # Screen module: more RAM and a 96 MHz CPU (investigation, 2026-12-15)
 
-Sections 1 and 2 are the investigation; section 3 is the test image built from it (not yet run on the module). Tags: **V** verified (our analysis of the boot ROM and the stock
+Sections 1 and 2 are the investigation; section 3 is the test image built from it (run on the module, results there). Tags: **V** verified (our analysis of the boot ROM and the stock
 firmware, or our own hardware results), **S** FR800x SDK headers (addresses and layouts only), **I** inference,
 **U** unknown. The ROM and stock-firmware analysis stays private; only conclusions are written here.
 
@@ -64,7 +64,19 @@ Solid fills (DMA) and pictures read from flash (cache misses) gain less. Power u
   independent (above), but the cache's bus runs at the CPU clock. **U**
 - Recovery in either case is the usual screen write through the ROM boot loader, which does not depend on our firmware.
 
-## 3. Test image `selftest1` (built 2026-12-15, not yet run on the module)
+## 3. Test image `selftest1` (built and run 2026-12-15)
+
+**Result on the owner's module [HW]:** RAM 0x11005C00 to 0x1100C000 good, code runs from it; 95 MHz measured for 96, flash
+sum right; the CPU then stayed at 96 MHz through a keyboard flash. Picture normal. Full page draw (last, ms):
+
+| | 48 MHz | 96 MHz |
+|---|---|---|
+| mode 0 (as before `speed1`) | 309.6 | 167.7 |
+| mode 1 (quad) | 280.7 | not measured |
+| mode 7 (quad, DMA, interrupt) | 280.2 | 153.2 |
+
+So the CPU is the limit: quad SPI saves about 9 %, DMA nothing on this page, the clock nearly half. No DMA give-ups and no
+bytes lost. This was minutes of use, not a long-term test.
 
 `speed1` plus a self-test that runs **only on request**, not at every start as first planned: if the CPU stops at
 96 MHz, unplugging the screen cable brings it back at 48 MHz, with no screen write needed.

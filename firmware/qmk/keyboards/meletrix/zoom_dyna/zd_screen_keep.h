@@ -19,7 +19,8 @@ void zd_keep_slept_unknown(void);
 // Screen backlight brightness (screen command 0x77, OpenZoom screen firmware only). Percent in steps; the level is kept in RAM
 // and sent again after the screen comes back. The keyboard first asks the screen (info query 0xFB) whether it runs the OpenZoom
 // firmware and sends nothing else to a stock screen.
-void zd_screen_bright_step(int8_t delta);
+// One 5 % step per press; held down it repeats until the key is released or the end is reached.
+void zd_screen_bright_key(int8_t direction, bool pressed);
 // Every complete frame from the screen (zd_screen_hid_reply): spots the answer to the info query.
 void zd_screen_bright_frame(const uint8_t *frame, uint16_t len);
 // Every key press goes here: counts keystrokes, runs the timer keys and the volume banners (OpenZoom screen firmware only).

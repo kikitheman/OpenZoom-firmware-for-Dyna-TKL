@@ -20,7 +20,7 @@ def build(tab, parent):
                     variable=tab._var("bp_spectrum", "bool"), command=lambda: toggled(tab)).pack(anchor="w")
     tab.sp_msg = tk.StringVar(value="Off.")
     ttk.Label(c, textvariable=tab.sp_msg, foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(6, 0))
-    ttk.Label(c, text="Needs the USB cable and one audio capture package: pip install pyaudiowpatch. The PC listens and sends "
+    ttk.Label(c, text="Needs the USB cable. Turn the knob with Ctrl or press Fn+PgUp / PgDn to reach the page. The PC listens and sends "
                       "about 20 small frames a second only while this is ticked.", foreground="gray", wraplength=330,
               justify="left").pack(anchor="w", pady=(4, 0))
     if tab.o.get("bp_spectrum"):

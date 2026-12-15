@@ -337,6 +337,16 @@ def test_sysimg_header_is_what_the_generator_writes():
     spec.loader.exec_module(mod)
     with open(os.path.join(root, "sysimg.h"), encoding="utf-8", newline="") as f:
         assert f.read().replace("\r\n", "\n") == mod.header_text()
+    with open(os.path.join(root, "wxicons.h"), encoding="utf-8", newline="") as f:
+        assert f.read().replace("\r\n", "\n") == mod.icons_text()
+
+
+def test_weather_icons_match_the_firmware(c_renderer, tmp_path):
+    img = T.Theme(widgets=[T.Widget(T.T_TIME, 160, 60)]).build()
+    for n in range(0, len(T.WX_ICONS) + 2):                          # 0 and one too many: no icon
+        st = T.State(values={T.SLOTS["wx_code"]: n, T.SLOTS["wx_temp"]: -12}, strings=["", "Bucharest"])
+        assert T.render(img, st, 2) == c_picture(c_renderer, tmp_path, img, st, 2), n
+        assert T.render(img, st, 2) == c_picture(c_renderer, tmp_path, img, st, 2, before=True), n
 
 
 def test_builtin_pages_match_the_firmware(c_renderer, tmp_path):

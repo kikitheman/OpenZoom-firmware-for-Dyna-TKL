@@ -5,7 +5,7 @@
 //   as stock: PgUp = menu 2 (down), PgDn = menu 1 (up), Enter = select, RShift+Enter = back (to be checked on hardware)
 //   Backspace = screen menu back / exit submenu (nav 4, event 8; same as Esc; battery level is on Fn+Insert; the physical Backspace key is the matrix cell at row 3 col 12, so both cells are SCR_BACK)
 //   RGB keys sit where stock has them.
-//   Fn+F3 / Fn+F4 = keyboard screen backlight dimmer / brighter (steps of 10 %, OpenZoom screen firmware only; before: transparent, typed F3 / F4).
+//   Fn+F3 / Fn+F4 = keyboard screen backlight dimmer / brighter (steps of 5 %, repeats while held; OpenZoom screen firmware only; before: transparent, typed F3 / F4).
 //   Fn+Left Shift + the RGB keys (Up/Down brightness, Left/Right speed, backslash on/off, ] mode, P/; hue, [/' saturation) = bottom light only
 //   Fn+Win = Windows key lock on/off (saved). Fn+Q 5 s = Windows layout, Fn+W 5 s = Mac layout (Alt and GUI swapped, saved).
 //   Fn+N = NKRO on/off (default on; N key flashes green/red). Fn+Left Shift+R held 5 s = factory reset (R key flashes red). Fn+Insert = battery level.

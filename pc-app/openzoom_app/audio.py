@@ -84,10 +84,9 @@ class AudioClient:
 
 
 class LoopbackMeter:
-    """Optional system-audio level meter (needs `sounddevice`, or on Windows `pyaudiowpatch`). Level is read with level().
+    """Optional system-audio level meter (needs `sounddevice`, on Windows nothing extra). Level is read with level().
 
-    On Windows it captures what the PC plays through the spectrum module's back ends (pyaudiowpatch, soundcard or a
-    "Stereo Mix" device; the stock sounddevice has no WASAPI loopback). Elsewhere it opens the default
+    On Windows it captures what the PC plays through the spectrum module's back ends (WASAPI loopback first). Elsewhere it opens the default
     input device, which on Linux is the monitor source if the system is set up that way. Not hardware-tested.
     """
 
@@ -103,8 +102,7 @@ class LoopbackMeter:
     def missing_reason():
         """None if the meter can be used, else a short reason for the UI."""
         import importlib.util
-        names = ("sounddevice", "pyaudiowpatch", "soundcard") if _is_windows() else ("sounddevice",)
-        if any(importlib.util.find_spec(n) for n in names):
+        if _is_windows() or importlib.util.find_spec("sounddevice"):      # Windows: built in (wasapi.py)
             return None
         return "install the optional package sounddevice to use audio effects"
 
