@@ -541,11 +541,12 @@ class ThemeTab(ttk.Frame):
 
         def run():
             try:
-                t, link = self._open()
-                try:
-                    box["r"] = job(link)
-                finally:
-                    t.close()
+                with oza.exclusive_link():
+                    t, link = self._open()
+                    try:
+                        box["r"] = job(link)
+                    finally:
+                        t.close()
             except Exception as e:                      # shown to the user
                 box["e"] = e
             box["done"] = True

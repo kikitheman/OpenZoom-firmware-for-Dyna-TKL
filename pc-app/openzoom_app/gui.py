@@ -491,35 +491,45 @@ class App(_Base):
                                                  self.compression.get() == COMPRESSION[0]), daemon=True).start()
 
     def _usb_openzoom_upload(self, mode, auto_fit=True):
-        """Upload over USB if the screen runs the OpenZoom screen firmware. Returns False if it does not."""
-        from . import hid as hidt, via
-        path = hidt.find_raw_path()
-        if not path:
+        """Upload over USB if the screen runs the OpenZoom screen firmware. Returns False if it does not.
+        The upload takes the keyboard from the live values and the spectrum; while the frames are compressed they go on."""
+        if not self._with_screen(lambda link: True):
             return False
-        try:
-            t = hidt.Transport(path)
-        except via.TransportError as e:
-            self.log(f"USB: {e}")
-            return False
-        try:
-            link = oza.UsbLink(t)
-            if not oza.is_openzoom_screen(link):
-                return False
-            self.log("OpenZoom screen firmware found (USB)")
-            self.after(0, lambda: self.set_status("Uploading", "Compressing frames"))
-            frames, delays = self.src.all_frames_for(mode), self.src.all_delays_ms()
-            if auto_fit:
-                img, how = oza.build_fit(frames, delays, log=self.log)
-            else:
-                img, how = oza.build(frames, delays), "lossless"
-            raw = len(self.src.keep) * P.WIDTH * P.HEIGHT * 2
-            self.log(f"Writing: {len(self.src.keep)} frame(s), {len(img) // 1024} KB compressed "
-                     f"(raw {raw // 1024} KB), {how}")
-            oza.upload(link, img, lambda f: self.after(0, lambda: self.bar.configure(value=f)),
-                       self.usb_cancel, self.log)
+        self.log("OpenZoom screen firmware found (USB)")
+        self.after(0, lambda: self.set_status("Uploading", "Compressing frames"))
+        frames, delays = self.src.all_frames_for(mode), self.src.all_delays_ms()
+        if auto_fit:
+            img, how = oza.build_fit(frames, delays, log=self.log)
+        else:
+            img, how = oza.build(frames, delays), "lossless"
+        raw = len(self.src.keep) * P.WIDTH * P.HEIGHT * 2
+        self.log(f"Writing: {len(self.src.keep)} frame(s), {len(img) // 1024} KB compressed "
+                 f"(raw {raw // 1024} KB), {how}")
+
+        def job(link):
+            oza.upload(link, img, lambda f: self.after(0, lambda: self.bar.configure(value=f)), self.usb_cancel, self.log)
             return True
-        finally:
-            t.close()
+        if not self._with_screen(job):
+            raise oza.OzaError("The keyboard or the screen is no longer connected.")
+        return True
+
+    def _with_screen(self, job):
+        """-> job(link) with the keyboard for us alone, or False: no keyboard, or another screen firmware."""
+        from . import hid as hidt, via
+        with oza.exclusive_link():
+            path = hidt.find_raw_path()
+            if not path:
+                return False
+            try:
+                t = hidt.Transport(path)
+            except via.TransportError as e:
+                self.log(f"USB: {e}")
+                return False
+            try:
+                link = oza.UsbLink(t)
+                return job(link) if oza.is_openzoom_screen(link) else False
+            finally:
+                t.close()
 
     def _run(self, mode, speed, slot, auto_fit=True):
         try:

@@ -260,3 +260,73 @@ def test_page_mask_and_pages_frame_carry_the_spectrum_bit():
     assert f[4:7] == bytes((0, 0x7F, 2))
     from openzoom_app import screentheme as T
     assert T.DEFAULT_OPTIONS["bp_spectrum"] is False
+
+
+def test_spectrum_leaves_the_keyboard_alone_during_an_upload():
+    from openzoom_app import oza, weather
+
+    class Device:
+        open = True
+
+        def close(self):
+            self.open = False
+
+        def write(self, r):
+            raise AssertionError("sent during an upload")
+        read = write
+    s = S.UsbSender(fast=False)
+    with oza.exclusive_link():
+        s.t = dev = Device()
+        assert weather._send_lock.locked()              # weather, values, brightness wait
+        s.send(S.spectrum_frame([0] * S.BANDS))
+        assert s.t is None and not dev.open
+    assert not oza.UPLOAD_ACTIVE.is_set() and not weather._send_lock.locked()
+
+
+def test_theme_upload_keeps_the_link_to_itself(monkeypatch):
+    from types import SimpleNamespace
+    from openzoom_app import oza, theme_tab, weather
+    seen = []
+
+    class Tab:
+        _busy, feeder, send_btn = False, None, SimpleNamespace(config=lambda **k: None)
+        set_status = after = lambda *a: None
+
+        def _open(self):
+            seen.append((oza.UPLOAD_ACTIVE.is_set(), weather._send_lock.locked()))
+            return SimpleNamespace(close=lambda: None), "link"
+    monkeypatch.setattr(theme_tab.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
+    theme_tab.ThemeTab._work(Tab(), lambda link: seen.append((oza.UPLOAD_ACTIVE.is_set(), weather._send_lock.locked())), "", "")
+    assert seen == [(True, True)] * 2 and not weather._send_lock.locked()
+
+
+def test_an_upload_overtakes_a_cover_being_sent():
+    import threading
+    import time
+    from openzoom_app import oza, weather
+    sent, result, started = [], [], threading.Event()
+
+    class SlowLink(oza.UsbLink):                         # a long transfer: 1000 frames of 5 ms
+        def _write_all(self, reports):
+            sent.append(threading.get_ident())
+            started.set()
+            time.sleep(0.005)
+            return [True] * len(reports)
+
+    def cover():
+        with weather._send_lock:
+            try:
+                for _ in range(1000):
+                    SlowLink(None).send(b"x" * 20)
+            except oza.UploadFirst:
+                result.append("gave way")
+    t = threading.Thread(target=cover)
+    t.start()
+    assert started.wait(2)
+    t0 = time.monotonic()
+    with oza.exclusive_link():
+        assert time.monotonic() - t0 < 1.0 and result == ["gave way"]
+        SlowLink(None).send(b"x" * 20)                   # the upload itself may send
+        assert sent[-1] == threading.get_ident()
+    t.join()
+    SlowLink(None).send(b"x")                            # and everybody again afterwards

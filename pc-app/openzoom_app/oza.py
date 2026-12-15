@@ -19,6 +19,7 @@ Upload (OpenZoom screen firmware only; ask with the info query 0xFB first, it an
 Every command is answered with A5 cmd 00 06 FE status value(4): status 0 ok, 1 bad request, 2 wrong offset
 (value = the offset expected), 3 flash failed, 4 checksum mismatch, 5 no upload in progress.
 """
+import contextlib
 import struct
 import threading
 import time
@@ -526,6 +527,7 @@ class UsbLink:
 
     def send(self, frame: bytes):
         """Pass a frame to the keyboard; if the keyboard refuses the last fragment, send the whole frame again."""
+        _give_way()
         for _ in range(4):
             if len(fragments(frame)) > 1:
                 self.preload(frame)
@@ -823,11 +825,43 @@ class FastLink:
         return self.fast
 
 
-UPLOAD_ACTIVE = threading.Event()   # set while an upload runs: the live value feed (screenfeed) waits
+_uploads, _upload_thread = threading.Lock(), None
+
+
+class UploadFirst(OzaError):
+    """An upload has priority; what was being sent is sent again later."""
+
+
+def _give_way():
+    if _upload_thread not in (None, threading.get_ident()):
+        raise UploadFirst("Waiting: an upload to the screen goes first.")
+
+
+UPLOAD_ACTIVE = threading.Event()   # set while an upload runs: the live value feed (screenfeed) and the spectrum wait
+
+
+@contextlib.contextmanager
+def exclusive_link():
+    """The keyboard for this thread alone, for an upload, ahead of everything else: whoever is sending stops before its
+    next frame (UsbLink.send raises UploadFirst there; a cover takes over 2 s) and tries again after the upload. Every program handle gets every answer of the keyboard, and it
+    assembles one frame at a time, so frames of another sender (the spectrum: 20 a second) break an upload."""
+    global _upload_thread
+    from . import weather
+    with _uploads:                       # one upload after the other
+        _upload_thread = threading.get_ident()
+        UPLOAD_ACTIVE.set()              # before the lock: its holder gives way, others stay away instead of queueing
+        try:
+            with weather._send_lock:
+                yield
+        finally:
+            UPLOAD_ACTIVE.clear()
+            _upload_thread = None
 
 
 def upload(*args, **kwargs):
     """Upload an OZA1 image to the OpenZoom screen firmware (see _upload); marks UPLOAD_ACTIVE meanwhile."""
+    if UPLOAD_ACTIVE.is_set():           # inside exclusive_link
+        return _upload(*args, **kwargs)
     UPLOAD_ACTIVE.set()
     try:
         return _upload(*args, **kwargs)

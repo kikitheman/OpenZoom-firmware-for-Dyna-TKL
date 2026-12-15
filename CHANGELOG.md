@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Fixed: theme and animation uploads were slow and stopped** ("The screen stopped answering") **[built]**: the audio spectrum kept sending during an upload. An upload now has priority: live values, cover, weather, brightness and the spectrum stop before their next message and go on afterwards.
 - **Eleven picture designs for the main page** **[built]**: Dusk hills, Graphite, Glass, Aurora, Synthwave, Paper, Cockpit, City night, Mono, Sakura and Deep sea, first in the Theme tab's presets. Each is a painted 320 x 172 background (256 colours, dithered, about 100 KB as a theme) with its own layout and a slimmer battery symbol; clock format, shown items and free places still follow the settings. New designs: `pc-app/openzoom_app/designs.py`, checked by `tools/design_preview.py`.
 - **Moving dots in the background** **[built]**: falling petals or snow, rising bubbles, twinkling stars, drifting sparks and rain, drawn by the screen behind the text; "Motion" next to the preset switches them off.
 - **Test for the screen RAM not in use** **[HW]**: `python -m openzoom_app.oza --self-test rest` tests the last 16 KB of the chip's 56 KB, `rest-kept` checks later that nothing else wrote there. On request only.
