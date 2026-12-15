@@ -21,6 +21,9 @@
 #ifndef TH_DATA
 #define TH_DATA
 #endif
+#ifndef TH_BSS // where the spectrum's state goes (the firmware puts it last in the RAM, so it does not move the other variables)
+#define TH_BSS
+#endif
 
 #define THEME_MAGIC 0x31545A4FUL // "OZT1"
 #define THEME_HEADER 64u
@@ -28,6 +31,7 @@
 #define THEME_PAGES_MAX 8u
 #define TH_VALUES 40u  // value slots (command 0x70 from the PC; some are set by the screen itself)
 #define TH_STRINGS 4u  // string slots fed by the PC (command 0x71)
+#define TH_BANDS_MAX 24u // spectrum bands (command 0x75)
 #define THEME_FONTS 4u
 #define TH_TEXT_MAX 31u
 #define TF_TRANS 0x100u     // widget flag: the text has no background box, the page's backdrop shows through
@@ -59,6 +63,7 @@ enum {
     TW_TIMER,        // the screen's own timer: mm:ss (h:mm:ss from an hour); flags & 2: the mode's name instead
     TW_LOCK,         // dec: 0 NUM, 1 CAPS, 2 SCROLL, 3 WIN lock; shown while on, in a box of colour alt (text: label)
     TW_PET,          // a cat, 16 x 14 units of `scale` pixels: fg body, bg eyes, alt nose and paws; types with the WPM in `slot`
+    TW_SPECTRUM,     // audio spectrum bars (command 0x75): `dec` bars in a w x h box, `scale` = gap, fg/alt/alt2 by height (warn, crit in %), bg behind
     TW_TYPES
 };
 
@@ -226,6 +231,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
         markers += w[0] == TW_PAGE;
         if (markers >= THEME_PAGES_MAX || (w[0] >= TW_VALUE && wsize < 32u) ||
             ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING || w[0] == TW_PET) && w[24] >= TH_VALUES) ||
+            (w[0] == TW_SPECTRUM && (w[25] == 0 || w[25] > TH_BANDS_MAX)) ||
             w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) || (wsize == 32u && w[30] >= TA_KINDS) ||
             w[2] == 0 || w[2] > 8 || w[3] > 2 || th_u16(w + 22) >= size) {
@@ -238,7 +244,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
 // The built-in system monitor page (an image of its own, generated from the PC app's layout). It is appended after the
 // pages of any theme that shows no live values itself, so every theme gets it.
 #include "sysimg.h" // th_bimg[TH_BUILTIN_COUNT]: system, weather, notifications, media, timer
-static uint8_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74)
+static uint8_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74); bit 6, the spectrum, is off until the PC asks
 static uint8_t th_own_values;    // the theme has live-value widgets: it brings its own system page
 static uint8_t th_nb;            // enabled built-in pages, which come after the theme's own
 static uint8_t th_bk[TH_BUILTIN_COUNT];
@@ -905,6 +911,76 @@ TH_CODE static void th_pet(const uint8_t *w, const struct th_state *s, uint32_t 
     }
 }
 
+// ---- audio spectrum (command 0x75, docs/screen-spectrum.md). th_band: what the bars show, 0-255; th_band_px: the
+// height in pixels that is on the screen now, so a frame redraws only the bars that changed. A rise is instant, a fall
+// closes a quarter of the gap per frame; with no frame for 200 ms the bars sink on their own. Python: screentheme.BandState.
+static uint8_t  th_band[TH_BANDS_MAX] TH_BSS;
+static uint8_t  th_band_px[TH_BANDS_MAX] TH_BSS;
+static uint16_t th_band_at TH_BSS; // low 16 bits of the ms of the last frame
+
+TH_CODE static void th_bands_feed(const uint8_t *v, uint32_t n, uint32_t ms) {
+    for (uint32_t i = 0; i < n && i < TH_BANDS_MAX; i++) {
+        uint32_t cur = th_band[i], nv = v[i];
+        th_band[i]   = (uint8_t)(nv >= cur ? nv : cur - ((cur - nv + 3u) >> 2));
+    }
+    th_band_at = (uint16_t)ms;
+}
+
+// Is theme page tp (as draw_status numbers them) the built-in spectrum page?
+TH_CODE __attribute__((unused)) static uint8_t th_page_is_spectrum(uint8_t tp) {
+    return tp >= th_pages && (uint8_t)(tp - th_pages) < th_nb && th_bk[tp - th_pages] == 6u;
+}
+
+// Fills rows lo..hi-1 (counted up from the bottom ybot) of one bar in the colour of their height zone.
+TH_CODE static void th_sp_rows(uint32_t bx, uint32_t bw, uint32_t ybot, uint32_t lo, uint32_t hi, uint32_t s1, uint32_t s2, const uint16_t *col) {
+    const uint32_t from[3] = {0u, s1, s2}, to[3] = {s1, s2, 0xFFFFFFFFu};
+    for (uint32_t z = 0; z < 3u; z++) {
+        uint32_t a = lo > from[z] ? lo : from[z], b = hi < to[z] ? hi : to[z];
+        if (a < b) {
+            TH_FILL(bx, ybot - b, bw, b - a, col[z]);
+        }
+    }
+}
+
+TH_CODE static void th_spectrum(const uint8_t *w, uint8_t idx, uint32_t ms) {
+    uint32_t n = th_dec(w), gap = w[2], x = th_u16(w + 4), y = th_u16(w + 6), bw_all = th_u16(w + 8), h = th_u16(w + 10);
+    uint16_t col[3] = {th_u16(w + 12), th_u16(w + 16), th_u16(w + 18)};
+    uint16_t bg     = th_u16(w + 14);
+    if (!n || n > TH_BANDS_MAX || !h || x + bw_all > TH_W || y + h > TH_H || bw_all < gap * (n - 1u) + n) {
+        return;
+    }
+    uint32_t bw = (bw_all - gap * (n - 1u)) / n, off = (bw_all - (bw * n + gap * (n - 1u))) / 2u;
+    if (th_drawn[idx].w == 0) { // first time, or after a full redraw: clear the box, nothing of the bars is on the screen
+        TH_FILL(x, y, bw_all, h, bg);
+        for (uint32_t k = 0; k < TH_BANDS_MAX; k++) {
+            th_band_px[k] = 0;
+        }
+        th_drawn[idx].w = 1;
+    }
+    if ((uint16_t)(ms - th_band_at) > 200u && (th_drawn[idx].hash == 0 || ms - th_drawn[idx].hash >= 50u)) {
+        for (uint32_t k = 0; k < TH_BANDS_MAX; k++) { // no frames: the bars sink
+            th_band[k] = (uint8_t)(th_band[k] ? th_band[k] - ((th_band[k] >> 3) + 1u) : 0u);
+        }
+        th_drawn[idx].hash = ms | 1u;
+    }
+    int32_t  warn = th_warn(w), crit = th_crit(w);
+    uint32_t s2 = crit > 0 ? h * (uint32_t)crit / 100u : 0xFFFFFFFFu, t1 = warn > 0 ? h * (uint32_t)warn / 100u : 0xFFFFFFFFu;
+    uint32_t s1 = warn > 0 ? (t1 < s2 ? t1 : s2) : s2;
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t px = th_band[k] * h / 255u, old = th_band_px[k], bx = x + off + k * (bw + gap);
+        if (px == old) {
+            continue;
+        }
+        if (px > old) {
+            th_sp_rows(bx, bw, y + h, old, px, s1, s2, col);
+        } else {
+            TH_FILL(bx, y + h - old, bw, old - px, bg);
+        }
+        th_band_px[k] = (uint8_t)px;
+        TH_POLL();
+    }
+}
+
 TH_CODE static void th_battery_icon(const uint8_t *w, const struct th_state *s, uint32_t hash_only, uint32_t *hash) {
     uint32_t level = s->battery > 100 ? 100u : s->battery;
     uint16_t col   = s->charge == 2 ? th_u16(w + 16) : (s->battery && level <= 15u) ? th_u16(w + 18) : th_u16(w + 12);
@@ -1001,6 +1077,10 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
                 }
                 th_drawn[i].hash = hash;
             }
+            continue;
+        }
+        if (w[0] == TW_SPECTRUM) {
+            th_spectrum(w, i, s->ms);
             continue;
         }
         if (w[0] == TW_BAR) {

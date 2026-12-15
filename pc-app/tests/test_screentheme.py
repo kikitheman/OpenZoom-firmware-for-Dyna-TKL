@@ -42,7 +42,7 @@ def own_font(height=14, bpp=4, first=32, last=126, seed=3):
     return T.Font(height, bpp, first, glyphs, spacing=2, name="own")
 
 
-def c_picture(c_renderer, tmp_path, img, st, page=0, before=False):
+def c_picture(c_renderer, tmp_path, img, st, page=0, before=False, mask=None, bands_before=None, extra_env=None):
     exe, env = c_renderer
     env = dict(env, TH_PAGE=str(page), TH_MS=str(st.ms))
     if before:
@@ -52,6 +52,13 @@ def c_picture(c_renderer, tmp_path, img, st, page=0, before=False):
     strs = [(i, t) for i, t in enumerate(st.strings[:T.STRINGS]) if t]
     if strs:
         env["TH_STR"] = ";".join("%d=%s" % kv for kv in strs)
+    if mask is not None:
+        env["TH_BMASK"] = str(mask)
+    if st.bands:
+        env["TH_BANDS"] = ",".join(str(v) for v in st.bands)
+    if bands_before is not None:
+        env["TH_BANDS_BEFORE"] = ",".join(str(v) for v in bands_before)
+    env.update(extra_env or {})
     env["TH_TIMER"] = "%d,%d" % (st.tmode, st.tsecs)
     env["TH_FLAGS"] = str(st.flags)
     f, out = tmp_path / "t.ozt", tmp_path / "t.rgb"
@@ -350,3 +357,107 @@ def test_builtin_pages_match_the_firmware(c_renderer, tmp_path):
         assert pic == c_picture(c_renderer, tmp_path, img, st, page), page
         assert pic == c_picture(c_renderer, tmp_path, img, st, page, before=True), page
         assert pic != T.render(img, T.State(), page)
+
+
+# ---------------------------------------------------------------- the audio spectrum page and widget (command 0x75)
+
+SPECTRUM_PAGE = 7                     # status page, then the six default built-in pages, then the spectrum (mask 0x7F)
+
+
+def _plain_theme():
+    return T.Theme(widgets=[T.Widget(T.T_TIME, 160, 60)]).build()
+
+
+def test_spectrum_page_exists_only_when_asked_for():
+    img = _plain_theme()
+    assert T.page_count(img) == 7 and T.page_count(img, T.BUILTIN_EVERY) == 8       # off by default, like the firmware's mask 0x3F
+    own = T.theme_from_options(T.options("Neon", page_system=True)).build()           # has its own system page: one built-in less
+    assert T.page_count(own) == 7 and T.page_count(own, T.BUILTIN_EVERY) == 8
+    assert T.BUILTIN_NAMES[6] == "Audio spectrum" and T.BUILTIN_SPECTRUM == 0x40 and T.BUILTIN_ALL | T.BUILTIN_SPECTRUM == T.BUILTIN_EVERY
+
+
+def test_spectrum_page_matches_the_firmware(c_renderer, tmp_path):
+    img = _plain_theme()
+    rnd = random.Random(7)
+    patterns = ([0] * 16, [255] * 16, list(range(0, 256, 16)), [rnd.randrange(256) for _ in range(16)],
+                [rnd.randrange(256) for _ in range(16)], [1, 2, 3, 128, 254, 255, 0, 59, 60, 61, 84, 85, 86, 100, 150, 200])
+    for bands in patterns:
+        st = T.State(bands=bands)
+        pic = T.render(img, st, SPECTRUM_PAGE, T.BUILTIN_EVERY)
+        assert pic == c_picture(c_renderer, tmp_path, img, st, SPECTRUM_PAGE, mask=0x7F), bands
+        assert pic != T.render(img, T.State(), SPECTRUM_PAGE, T.BUILTIN_EVERY) or not any(bands)
+
+
+def test_spectrum_redraws_only_changes_and_gets_the_same_picture(c_renderer, tmp_path):
+    img = _plain_theme()
+    rnd = random.Random(11)
+    for _ in range(6):
+        before = [rnd.randrange(256) for _ in range(16)]
+        after = [v if rnd.random() < 0.5 else rnd.randrange(256) for v in before]       # some bars unchanged, some up, some down
+        st = T.State(bands=after, ms=3250)
+        assert c_picture(c_renderer, tmp_path, img, st, SPECTRUM_PAGE, before=True, mask=0x7F, bands_before=before) == \
+            T.render(img, st, SPECTRUM_PAGE, T.BUILTIN_EVERY), (before, after)
+
+
+def test_spectrum_widget_geometry_and_zones_match_the_firmware(c_renderer, tmp_path):
+    rnd = random.Random(5)
+    for n, gap, x, y, w, h, warn, crit in ((24, 1, 0, 0, 320, 172, 0, 0), (1, 8, 10, 10, 100, 50, 50, 90), (7, 3, 13, 21, 251, 99, 30, 30),
+                                           (24, 2, 6, 28, 308, 136, 60, 85), (3, 1, 300, 150, 20, 22, 0, 40), (12, 4, 5, 5, 200, 7, 90, 10)):
+        wd = T.Widget(T.T_SPECTRUM, x, y, 0, gap, T.LEFT, w=w, h=h, fg=0x07E0, bg=0x0010, alt=0xFFE0, alt2=0xF800, dec=n, warn=warn, crit=crit)
+        img = T.Theme(widgets=[wd]).build()
+        for _ in range(3):
+            bands = [rnd.randrange(256) for _ in range(n)]
+            st = T.State(bands=bands)
+            assert T.render(img, st) == c_picture(c_renderer, tmp_path, img, st), (n, gap, x, y, w, h, warn, crit)
+            before = [rnd.randrange(256) for _ in range(n)]
+            assert T.render(img, st) == c_picture(c_renderer, tmp_path, img, st, before=True, bands_before=before), (n, gap)
+
+
+def test_spectrum_widget_is_checked_like_the_firmware_checks_it():
+    for n in (0, 25):
+        with pytest.raises(T.ThemeError):
+            T.Theme(widgets=[T.Widget(T.T_SPECTRUM, 0, 0, w=100, h=50, dec=n)]).build()
+    ok = T.Theme(widgets=[T.Widget(T.T_SPECTRUM, 0, 0, w=100, h=50, dec=24)]).build()
+    assert T.parse(ok)[2][0].type == T.T_SPECTRUM
+    bad = bytearray(ok)
+    bad[T.parse.__globals__["HEADER"] + 25] = 0          # the bar count of the only widget
+    with pytest.raises(T.ThemeError):
+        T.parse(bytes(bad))
+
+
+def test_band_fall_off_model():
+    m = T.BandState(4)
+    m.feed([200, 100, 0, 255], 0)
+    assert m.band == [200, 100, 0, 255]                  # a rise is instant
+    m.feed([0, 100, 0, 100], 100)
+    assert m.band == [200 - 50, 100, 0, 255 - 39]        # a fall closes a quarter of the gap (rounded up)
+    for _ in range(200):
+        m.feed([0] * 4, 200)
+    assert m.band == [0] * 4                             # and always arrives
+    m.feed([240, 8, 1, 0], 1000)
+    m.advance(1100)                                      # 100 ms after the frame: not idle
+    assert m.band == [240, 8, 1, 0]
+    m.advance(1300)                                      # 300 ms: the bars sink one step
+    assert m.band == [240 - 31, 8 - 2, 0, 0]
+    m.advance(1320)                                      # less than 50 ms after the last step: nothing
+    assert m.band == [209, 6, 0, 0]
+    for t in range(1350, 8000, 50):
+        m.advance(t)
+    assert m.band == [0] * 4
+
+
+def test_band_sequence_with_fall_off_matches_the_firmware(c_renderer, tmp_path):
+    img = _plain_theme()
+    rnd = random.Random(3)
+    frames = [[rnd.randrange(256) for _ in range(16)] for _ in range(8)] + [[0] * 16, [40] * 16]
+    steps = [1300, 1320, 1350, 1400, 1650, 2000, 2400]
+    m = T.BandState(24)
+    for k, f in enumerate(frames):
+        m.feed(f, 100 * k)
+        m.advance(100 * k)
+    for ms in steps:
+        m.advance(ms)
+    assert any(m.band[:16]) and m.band[16:] == [0] * 8
+    env = {"TH_BANDS_SEQ": ";".join(",".join(map(str, f)) for f in frames), "TH_BANDS_STEPS": ",".join(map(str, steps))}
+    st = T.State(bands=m.band[:16])
+    assert c_picture(c_renderer, tmp_path, img, st, SPECTRUM_PAGE, mask=0x7F, extra_env=env) == T.render(img, st, SPECTRUM_PAGE, T.BUILTIN_EVERY)

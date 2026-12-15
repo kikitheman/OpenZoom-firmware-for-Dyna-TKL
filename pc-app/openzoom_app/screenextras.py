@@ -381,6 +381,6 @@ def toast_frame(text: str, seconds: int = 4) -> bytes:
 
 
 def pages_frame(mask: int, toast_flags: int = 0x02) -> bytes:
-    """Command 0x74: which built-in pages exist (bit 0 system, 1 weather, 2 notifications, 3 now playing, 4 timer) and the
+    """Command 0x74: which built-in pages exist (bit 0 system, 1 weather, 2 notifications, 3 now playing, 4 timer, 5 typing pet, 6 audio spectrum) and the
     automatic banners (bit 0 layer change, bit 1 low battery)."""
-    return screen_frame(0x74, bytes((0, mask & 0x3F, toast_flags & 0xFF)))
+    return screen_frame(0x74, bytes((0, mask & 0x7F, toast_flags & 0xFF)))

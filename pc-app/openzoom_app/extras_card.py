@@ -11,7 +11,7 @@ PAGES = (("bp_system", "System monitor"), ("bp_weather", "Weather"), ("bp_notif"
 
 
 def page_mask(o) -> int:
-    return sum(1 << i for i, (k, _) in enumerate(PAGES) if o.get(k))
+    return sum(1 << i for i, (k, _) in enumerate(PAGES) if o.get(k)) | (0x40 if o.get("bp_spectrum") else 0)   # bit 6: spectrum_card
 
 
 def toast_flags(o) -> int:

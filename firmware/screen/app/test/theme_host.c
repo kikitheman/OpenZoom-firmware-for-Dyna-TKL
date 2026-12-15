@@ -42,6 +42,24 @@ static void put(uint16_t c) {
 #define TH_POLL() ((void)0)
 #include "../theme.h"
 
+// Spectrum levels from the environment: "v,v,v" -> n values
+static uint32_t parse_bands(const char *v, uint8_t *out) {
+    uint32_t n = 0;
+    while (*v && n < TH_BANDS_MAX) {
+        char *end;
+        out[n++] = (uint8_t)strtol(v, &end, 10);
+        v        = *end == ',' ? end + 1 : end;
+    }
+    return n;
+}
+// Puts the levels on the screen state as they are (no fall-off), as if a frame had just arrived at time ms.
+static void load_bands(const char *v, uint32_t ms) {
+    uint8_t  b[TH_BANDS_MAX];
+    uint32_t n = parse_bands(v, b);
+    for (uint32_t i = 0; i < TH_BANDS_MAX; i++) th_band[i] = i < n ? b[i] : 0;
+    th_band_at = (uint16_t)ms;
+}
+
 int main(int argc, char **argv) {
     static uint8_t img[0x40000];
     const uint8_t *theme = 0;
@@ -54,6 +72,10 @@ int main(int argc, char **argv) {
         theme = img;
     }
     th_use(theme, sizeof img);
+    if (getenv("TH_BMASK")) { // which built-in pages exist (command 0x74)
+        th_bmask = (uint8_t)atoi(getenv("TH_BMASK"));
+        th_builtin_rebuild();
+    }
     if (argc > 2 && argv[2][0] == '-' && argv[2][1] == 'd') { // dump the built-in theme
         fwrite(th_default, 1, sizeof th_default, stdout);
         return 0;
@@ -98,12 +120,37 @@ int main(int argc, char **argv) {
     }
     th_page_paint(page);
     (void)th_start_page;
-    if (getenv("TH_BEFORE")) { // draw another state first, then only the changes: must equal a fresh drawing
+    if (getenv("TH_BANDS_SEQ")) { // TH_BANDS_SEQ="a,b;c,d": frames fed 100 ms apart (with the screen's fall-off), drawn after each;
+        char *v = getenv("TH_BANDS_SEQ"); // then TH_BANDS_STEPS="ms,ms": redraws at those times (the bars sink when no frame comes)
+        for (uint32_t k = 0; *v; k++) {
+            uint8_t  b[TH_BANDS_MAX];
+            char    *semi = strchr(v, ';');
+            uint32_t n    = parse_bands(v, b);
+            th_bands_feed(b, n, 100u * k);
+            s.ms = 100u * k;
+            th_draw(&s, page, k == 0);
+            v = semi ? semi + 1 : v + strlen(v);
+        }
+        if (getenv("TH_BANDS_STEPS")) {
+            for (const char *t = getenv("TH_BANDS_STEPS"); *t;) {
+                char *end;
+                s.ms = (uint32_t)strtoul(t, &end, 10);
+                th_draw(&s, page, 0);
+                t = *end == ',' ? end + 1 : end;
+            }
+        }
+    } else if (getenv("TH_BEFORE")) { // draw another state first, then only the changes: must equal a fresh drawing
         struct th_state o;
         th_state_basic(&o, 2, 100, 2, 1, 4, 0, 9 * 3600 + 59 * 60 + 59, 2026, 1, 31, 6);
+        if (getenv("TH_BANDS_BEFORE")) { // another spectrum first
+            o.ms = s.ms;
+            load_bands(getenv("TH_BANDS_BEFORE"), s.ms);
+        }
         th_draw(&o, page, 1);
+        if (getenv("TH_BANDS")) load_bands(getenv("TH_BANDS"), s.ms);
         th_draw(&s, page, 0);
     } else {
+        if (getenv("TH_BANDS")) load_bands(getenv("TH_BANDS"), s.ms);
         th_draw(&s, page, 1);
     }
     // a second state, drawn over the first, must look the same as drawing it fresh (only changes are drawn)

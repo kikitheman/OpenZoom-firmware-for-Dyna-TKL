@@ -362,6 +362,7 @@ static uint32_t val_at; // ms_now when the PC last sent a value or string
 // only, between draws), leaving the RAM for the code that must not read flash.
 #define TH_CODE __attribute__((section(".xip.text"), noinline))
 #define TH_DATA __attribute__((section(".xip.rodata")))
+#define TH_BSS __attribute__((section(".bss.zz_spectrum"))) // after the other variables: they keep their short offsets
 #include "theme.h"
 static struct th_state ths; // what the theme's widgets show: status, clock, and the values and strings from the PC
 
@@ -491,7 +492,6 @@ static uint32_t play_counts(void);
 
 // ---------------------------------------------------------------- toasts and the screen's own timer
 
-static char     toast_text[TH_TEXT_MAX + 1];
 static uint32_t toast_until;
 static uint8_t  toast_on, toast_flags = 0x02; // auto toasts: bit 0 layer change, bit 1 low battery (command 0x74)
 
@@ -499,14 +499,9 @@ TH_CODE static void toast_show(const char *text, uint32_t secs) {
     if (!power_on || up.active || page == 1 || page == PAGE_UPLOAD) {
         return; // not over a picture, an upload or a dark screen
     }
-    uint32_t i = 0;
-    for (; i < TH_TEXT_MAX && text[i]; i++) {
-        toast_text[i] = text[i];
-    }
-    toast_text[i] = 0;
     toast_until   = ms_now + (secs ? secs : 4u) * 1000u;
     toast_on      = 1;
-    th_toast(toast_text);
+    th_toast(text); // drawn at once (26 characters at most), so no copy is kept
 }
 
 static struct {
@@ -686,7 +681,22 @@ TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
     lcd_end();
 }
 
+// Spectrum levels from the PC (docs/screen-spectrum.md): 00 count b0..b(count-1), one byte (0-255) a band. No answer is
+// sent, like 0x70 and 0x71. Only the page being shown is redrawn.
+TH_CODE static void handle_spectrum(const uint8_t *p, uint16_t n) {
+    if (n < 3 || p[1] == 0 || p[1] > TH_BANDS_MAX || n < 2u + p[1]) {
+        return;
+    }
+    th_bands_feed(p + 2, p[1], ms_now);
+    if (page >= 2 && page != PAGE_UPLOAD && th_page_is_spectrum((uint8_t)(page - 1u))) {
+        dirty_status = 1;
+    }
+}
+
 TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
+    if (cmd == 0x75) { // spectrum levels: 00 count b0..b(count-1)
+        handle_spectrum(p, n);
+    }
     if (cmd == 0x72 && n >= 3) { // toast from the PC: 00 seconds text
         char     t[TH_TEXT_MAX + 1];
         uint32_t len = n - 2u < TH_TEXT_MAX ? n - 2u : TH_TEXT_MAX;
@@ -700,7 +710,7 @@ TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
         timer_op(p, n);
     }
     if (cmd == 0x74 && n >= 2) { // built-in pages and auto toasts: 00 page mask [toast flags]
-        th_bmask = p[1] & 0x3Fu;
+        th_bmask = p[1] & 0x7Fu;
         if (n >= 3) {
             toast_flags = p[2];
         }
@@ -787,7 +797,7 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     if (cmd == 0x76) {
         handle_art(p, n);
     }
-    if (cmd >= 0x72 && cmd <= 0x74) {
+    if (cmd >= 0x72 && cmd <= 0x75) {
         handle_ext(cmd, p, n);
     }
     if (cmd == 0x35 && n >= 18) {
