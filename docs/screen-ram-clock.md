@@ -162,4 +162,4 @@ placed there. `rest-kept` checks the lower 8 KB only while the upper ones are in
 normal use with the app and two theme uploads; the lower 8 KB stay unused and can be checked again after a longer time.
 
 Image `design3` on the owner's module [HW], 2026-12-15: the start-up tests passed, a 103 KB theme took 10.4 s, 16 notification pages arrived in
-1.1 s with the right sum, full page draw 148 ms, no bytes lost. The keys for reading them are not tried yet.
+1.1 s with the right sum, full page draw 148 ms, no bytes lost. Fn+Enter opens them (owner, app `design4`).
