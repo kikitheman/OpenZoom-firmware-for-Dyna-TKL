@@ -47,6 +47,14 @@ jobs:
           ( cd out && sha256sum openzoom_tkl_dyna.bin | tee openzoom_tkl_dyna.bin.sha256 )
       - name: Screen firmware
         run: |
+          # the same compiler the image is tested with (qmk_toolchains, gcc 15.2.0): the clock code must fit 336 bytes of RAM to the byte,
+          # and another gcc version makes it a few bytes larger (docs/screen-update.md)
+          TC=https://github.com/qmk/qmk_toolchains/releases/download/v15.2.0-1/qmk_toolchains-gcc15.2.0-host_linuxX64.tar.zst
+          mkdir -p "$RUNNER_TEMP/tc" && curl -fsSL "$TC" -o "$RUNNER_TEMP/tc.tar.zst"
+          echo "6b136919e3526f3f373e91f7d011a006e968a3169262d33cf6efa3e6c605c3ca  $RUNNER_TEMP/tc.tar.zst" | sha256sum -c -
+          sudo apt-get install -y zstd && tar --zstd -xf "$RUNNER_TEMP/tc.tar.zst" -C "$RUNNER_TEMP/tc"
+          GCC=$(find "$RUNNER_TEMP/tc" -name arm-none-eabi-gcc -type f | head -1); export PATH="$(dirname "$GCC"):$PATH"
+          arm-none-eabi-gcc --version | head -1
           ( cd firmware/screen/app && PYTHON=python3 sh build.sh )
           cp firmware/screen/app/screen.bin "out/openzoom_screen_$TAG.bin"
           ( cd out && sha256sum "openzoom_screen_$TAG.bin" | tee "openzoom_screen_$TAG.bin.sha256" )
