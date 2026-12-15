@@ -53,6 +53,66 @@ static bool     second_due; // one extra clock send shortly after the screen cam
 static bool     weather_dirty; // RAM copy newer than the flash copy
 static uint32_t time_saved_ms;
 
+// ---- screen brightness (command 0x77, `00 percent`), see docs/screen-brightness.md
+#define CMD_BRIGHT 0x77
+#define CMD_INFO 0xFB
+#define BRIGHT_MIN 5
+#define BRIGHT_ASK_TIMEOUT_MS 1500
+#define BRIGHT_ASK_TRIES 3
+typedef enum { OZ_UNKNOWN, OZ_ASKED, OZ_YES, OZ_NO } oz_t;
+static uint8_t  bright = 100;       // percent, what the screen should show
+static bool     bright_set;         // the user or the PC app chose a level: otherwise nothing is sent
+static bool     bright_pending;     // the level has to be sent (again)
+static bool     bright_again;       // and once more a few seconds later (the module's own start-up may overwrite it)
+static oz_t     oz;
+static uint8_t  oz_tries;
+static uint32_t bright_due, oz_at;
+
+void zd_screen_bright_step(int8_t delta) {
+    int16_t v = bright;
+    v         = delta < 0 ? (v <= 10 ? BRIGHT_MIN : v - 10) : (v < 10 ? 10 : v + 10);
+    bright    = v > 100 ? 100 : (uint8_t)v;
+    bright_set = bright_pending = true;
+    bright_again = false;
+    bright_due   = timer_read32();
+    if (oz == OZ_NO) oz = OZ_UNKNOWN; // ask again: the screen firmware may have been replaced
+    oz_tries = 0;
+}
+
+void zd_screen_bright_frame(const uint8_t *f, uint16_t len) {
+    if (len >= 11 && f[1] == CMD_INFO && f[0] == 0xA5 && f[6] == 'O' && f[7] == 'Z' && f[8] == 'S' && f[9] == 'C' && f[10] == 'R') {
+        oz = OZ_YES;
+    } else if (len >= 5 && f[1] == CMD_INFO && oz == OZ_ASKED) {
+        oz = OZ_NO; // a stock screen answered the info query: send it nothing else
+    }
+}
+
+static void bright_task(bool on, uint32_t now) {
+    if (!on || !bright_set || !bright_pending || (int32_t)(now - bright_due) < 0) return;
+    if (oz == OZ_YES) {
+        const uint8_t p[2] = {0x00, bright};
+        if (zd_screen_send(CMD_BRIGHT, p, 2)) {
+            if (bright_again) {
+                bright_again = false;
+                bright_due   = now + SECOND_SEND_MS;
+            } else {
+                bright_pending = false;
+            }
+        }
+    } else if (oz == OZ_UNKNOWN) {
+        const uint8_t p[1] = {0x00};
+        if (oz_tries < BRIGHT_ASK_TRIES && zd_screen_send(CMD_INFO, p, 1)) {
+            oz = OZ_ASKED;
+            oz_at = now;
+            oz_tries++;
+        }
+    } else if (oz == OZ_ASKED && (int32_t)(now - oz_at) > BRIGHT_ASK_TIMEOUT_MS) {
+        oz = OZ_UNKNOWN; // no answer: try again (a few times)
+    } else if (oz == OZ_NO) {
+        bright_pending = false;
+    }
+}
+
 // The flash write (a sector erase now and then) stops the processor for a while, so it waits for a quiet moment:
 // no key or knob input for KEEP_SAVE_IDLE_MS and no host frame for KEEP_SAVE_HOST_QUIET_MS. A power loss in between
 // only loses the cached weather, which the PC app sends again.
@@ -138,6 +198,13 @@ void zd_keep_note(const uint8_t *f, uint16_t len) {
     if (!loaded) load();
     // Small periodic frames (clock, weather, the PC app's system monitor every few seconds) do not count as host traffic: they
     // used to keep the quiet window from ever opening, so the clock was not re-sent for minutes after the screen came back.
+    if (len >= 7 && f[0] == 0xA5 && f[1] == CMD_BRIGHT && f[4] == 0x00 && f[5] <= 100) { // the PC app sets it: remember (it sent it itself)
+        bright     = f[5] < BRIGHT_MIN ? BRIGHT_MIN : f[5];
+        bright_set = true;
+        oz         = OZ_YES; // only the OpenZoom screen firmware gets this command from the app
+        bright_pending = false;
+        bright_again   = false;
+    }
     bool periodic = len >= 5 && f[0] == 0xA5 && (f[1] == CMD_DATETIME || f[1] == CMD_WEATHER || f[1] == 0xFF);
     if (!periodic) last_host_ms = timer_read32();
     if (len < 5 || f[0] != 0xA5) return;
@@ -206,8 +273,15 @@ void zd_keep_task(void) {
         due_time    = now + FIRST_DELAY_MS;
         second_due  = true;
         due_weather = now + FIRST_DELAY_MS + 500;
+        if (bright_set) { // the screen came back: it may have restarted and lost the level
+            bright_pending = bright_again = true;
+            bright_due                    = now + FIRST_DELAY_MS + 250;
+            oz                            = OZ_UNKNOWN; // ask again, whatever is running now
+            oz_tries                      = 0;
+        }
     }
     was_on = on;
+    bright_task(on, now);
     if (!on || (last_host_ms && timer_elapsed32(last_host_ms) < QUIET_MS)) return;
     if (time_ok && !time_stale && (int32_t)(now - due_time) >= 0) { // a stale time is not shown as if it were right
         uint8_t p[DATETIME_LEN];

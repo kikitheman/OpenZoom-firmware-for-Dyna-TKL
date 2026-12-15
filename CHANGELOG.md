@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Added
+- **Screen brightness** **[built]**: the OpenZoom screen firmware dims the backlight with hardware PWM on PA4 (command 0x77, 5 to 100 %, default 100); PC app: slider and 25/50/75/100 presets in the Theme tab, saved and sent when the app starts; keyboard: Fn+F3 / Fn+F4 dim and brighten in steps of 10 % (Fn+F3 and Fn+F4 used to type F3 and F4). Not yet seen on the module; what is verified and what is guessed: [docs/screen-brightness.md](docs/screen-brightness.md).
 - **Screen themes with different fonts, backgrounds and animations** **[built]**: seven new presets (Ocean, Neon, Sunset,
   Arcade, Terminal, Blueprint, Pop) with gradient, grid, scan-line, checker, dot and stripe backgrounds, transparent text,
   blink / pulse / rainbow / typewriter animations and fonts from the PC's installed fonts. Pixel-for-pixel against the

@@ -197,6 +197,7 @@ static void forward_as_1c(const uint8_t *frame, uint16_t len) {
 
 void zd_screen_hid_reply(const uint8_t *frame, uint16_t len) {
     uint8_t cmd = frame[1];
+    zd_screen_bright_frame(frame, len); // learns whether the screen runs the OpenZoom firmware (zd_screen_keep.c)
     if (cmd == 0x31) {
         return; // poll replies are for the keyboard only
     }
