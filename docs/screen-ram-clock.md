@@ -1,0 +1,84 @@
+# Screen module: more RAM and a 96 MHz CPU (investigation, 2026-12-15)
+
+Investigation only: nothing here is implemented. Tags: **V** verified (our analysis of the boot ROM and the stock
+firmware, or our own hardware results), **S** FR800x SDK headers (addresses and layouts only), **I** inference,
+**U** unknown. The ROM and stock-firmware analysis stays private; only conclusions are written here.
+
+## 1. RAM
+
+Today the firmware uses 0x11003000 to 0x11005400 (9216 bytes: vectors, code that runs from RAM, variables), with the
+stack below 0x11005C00. That window was chosen conservatively for the first test images, not from a known limit.
+
+| Finding | Tag |
+|---|---|
+| The chip has 56 KB of SRAM (0x11000000 to 0x1100DFFF) | V (FR800x specification) |
+| The boot ROM's own data lies at the bottom: its variables are at 0x11000000 to about 0x11000C30 (for example the flash hook 0x11000204, the clock variable 0x1100020C, the QSPI controller 0x11000208) | V (ROM literal pools) |
+| The ROM boots with its stack at 0x1100C000 (reset handler; also `__initial_sp` in the SDK's ROM symbol list), so the top of RAM up to 0x1100C000 is powered and works at every start | V |
+| Other ROM references above 0x11001000: 0x11002000 is where the ROM boot loader puts an image it loads into RAM (boot-loader mode only); 0x1100EA49, 0x1100EBC0 and 0x1100F892 belong to the Bluetooth stack (periodic advertising, scheduler), which our firmware never starts | V |
+| The ROM loads the stack pointer from the image header (ours 0x11005C00) before calling our entry, and our firmware never returns to the ROM, so the ROM's boot stack area is free after the start | V |
+| The stock firmware (built with the SDK) uses RAM from 0x11001000 upwards; its data reaches about 0x11008800 and its vector table is at 0x11000000 | V |
+| The SDK's own layout puts application RAM code at 0x11001000 and everything else after it, without a lower limit than the end of RAM | S |
+| The area 0x1100C000 to 0x1100DFFF is not referenced by the ROM or the stock firmware | V (none found), U (what it is for) |
+
+**Conclusion:** 0x11003000 to 0x1100C000 (36 KB) is free for our firmware after the start, four times what we use
+now. That is inferred from the ROM and the stock firmware, not tested with our own code. The bottom 12 KB (ROM data,
+the SDK's region, the boot loader's load area) and the top 8 KB stay untouched.
+
+**What it would buy:**
+- room to move the theme code back from flash into RAM (no cache misses while drawing),
+- a larger receive ring (4 KB: 44 ms at 921600 baud instead of 5.5 ms),
+- a line or strip buffer, so a widget can be composed in RAM and sent by DMA in one go (no flicker, CPU free),
+- an end to the byte-by-byte RAM budgeting of the last builds.
+
+**Also in the package:** 2 MB of PSRAM behind a second QSPI controller (mapped at 0x22000000; the stock firmware keeps
+its two full-screen frame buffers there, 2 x 110 KB). It needs an initialisation sequence (the SDK has a driver;
+only facts could be used). That would allow full frame buffers. A separate, larger project.
+
+## 2. CPU at 96 MHz
+
+| Finding | Tag |
+|---|---|
+| The clock select (0x50000000 bits 0-2) offers 8, 16, 24, 32, 48 and 96 MHz; the chip is specified up to 96 MHz | V (ROM table), V (specification) |
+| The stock firmware asks the ROM for 16 MHz (header byte 0x4B) and does not change it later (no call of the ROM's clock routine found). It relies on DMA for the display instead | V (header), I (no call found) |
+| Our firmware runs at 48 MHz since v2 (written directly to the register) | V |
+| The 96 MHz clock source already runs in our firmware: the display's SPI block is fed from it (0x50000000 bit 6) and the display works | V (hardware result), I (that the CPU can use the same source as is) |
+| The UART's clock is a fixed 48 MHz (bit 9 left at 0), so the keyboard link does not change with the CPU clock | V |
+| The flash controller has its own reference clock (48 or 96 MHz select) and the header's divider, so flash timing should not follow the CPU clock | S (register layout), I |
+| The ROM's clock routine (`system_set_pclk`, 0x1C49D) also stores the MHz value (table 8/16/24/32/48/96) at 0x1100020C. Our firmware never calls it, so the ROM still believes 8 MHz | V |
+| That value is read only by the ROM's `co_delay_10us` / `co_delay_100us`. Of the ROM routines we call, the flash erase, write and status-write routines use `co_delay_100us(1)` as the pause between busy polls in `flash_wait_wip_clear`; a too-short pause only polls more often | V |
+
+**What depends on the CPU clock in our code:** the SysTick reload (`CPU_HZ / 1000`), `delay_ms` (a counted loop:
+12000 passes a millisecond), the two timing divisions for page draws and animation frames (`CPU_HZ / 10000`), and the
+backlight PWM (system clock / 16: 30 kHz now, 60 kHz at 96 MHz; still fine for the backlight, but the PWM part itself
+is not verified yet). The UART, the display SPI and the flash do not depend on it.
+
+**Expected gain:** everything the CPU computes per pixel: text, theme widgets, the animation decoder, album art. With
+quad SPI (up to 12 million pixels a second on the wire) those paths are limited by the CPU, so up to about 2x faster.
+Solid fills (DMA) and pictures read from flash (cache misses) gain less. Power use goes up; not measured.
+
+**Risks:**
+- The 96 MHz CPU clock may need oscillator settings the ROM does not make. The stock firmware writes power-unit
+  registers 0x74 to 0x76 (the SDK calls 0x76 the 96 MHz oscillator delay) during its start, but it never runs the
+  CPU at 96 MHz. **U**
+- If flash reads were to fail at 96 MHz, theme code (run from flash) would crash. The flash's own timing is
+  independent (above), but the cache's bus runs at the CPU clock. **U**
+- Recovery in either case is the usual screen write through the ROM boot loader, which does not depend on our firmware.
+
+## 3. Proposed test image (one write, self-checking)
+
+Built on top of `speed1`, with checks that keep a failed test from affecting normal use:
+
+1. **RAM test at start:** write and read back patterns over 0x11005C00 to 0x1100C000. Report the result. Nothing uses
+   the area yet.
+2. **Clock test:** switch to 96 MHz through the ROM's own routine (so its delay value is right too). Measure the CPU
+   clock against the UART, whose clock does not change: count cycles while sending bytes at a known baud rate. Then
+   compare a checksum of 16 KB of our own image in flash with one taken at 48 MHz. On any difference, or a measured
+   clock that is not about 96 MHz, switch back to 48 MHz at once and stay there.
+3. Fix the 48 MHz case on the way: set the clock through the ROM routine, so its value says 48, not 8.
+4. Report everything through command 0x78 (`00 FD`: RAM result, measured MHz, clock in use) and in the start-up
+   letters on the UART.
+5. SysTick, `delay_ms`, the timings and the backlight PWM take the clock in use from one variable.
+
+If both pass on the module, the next build moves the stack to 0x1100C000, gives the linker the 36 KB, moves the theme
+code back to RAM and enlarges the receive ring. Recommended order: test the `speed1` image first, so quad, DMA and the
+interrupt are known before more changes.
