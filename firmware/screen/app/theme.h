@@ -248,12 +248,12 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
 #include "sysimg.h" // th_bimg[TH_BUILTIN_COUNT]: system, weather, notifications, media, timer
 static uint8_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74); bit 6, the spectrum, is off until the PC asks
 static uint8_t th_own_values;    // the theme has live-value widgets: it brings its own system page
-static const uint8_t *th_media_img TH_BSS; // the now-playing page from the PC (command 0x7A), 0 = the built-in one
+static const uint8_t *th_pc_img[2] TH_BSS; // pages from the PC, 0 = the built-in one: notifications (command 0x7B), now playing (0x7A)
 static uint8_t th_nb;            // enabled built-in pages, which come after the theme's own
 static uint8_t th_bk[TH_BUILTIN_COUNT];
 
 TH_CODE static const uint8_t *th_builtin_img(uint8_t k) {
-    return k == 3u && th_media_img ? th_media_img : th_bimg[k];
+    return (k == 2u || k == 3u) && th_pc_img[k - 2u] ? th_pc_img[k - 2u] : th_bimg[k];
 }
 
 TH_CODE static void th_builtin_rebuild(void) {

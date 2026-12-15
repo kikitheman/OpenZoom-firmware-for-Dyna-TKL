@@ -259,12 +259,9 @@ class Collector:
                 return src.cover()
         return None
 
-    def page(self):
-        """The now-playing page (screentheme.now_playing_page) for the track and the options, or None."""
-        for src in self.extras:
-            if hasattr(src, "page"):
-                return src.page()
-        return None
+    def pages(self) -> list:
+        """[(command, image)]: the pages the sources design (now playing, notifications)."""
+        return [(src.page_cmd, src.page()) for src in self.extras if hasattr(src, "page_cmd")]
 
     def strings(self) -> dict:
         out = {}
@@ -313,7 +310,7 @@ def usb_sender():
             finally:
                 t.close()
     send.cover = lambda cover: connected(lambda link: oza.put_cover(link, cover, before=lambda: fast.tick(link)))
-    send.page = lambda img: connected(lambda link: oza.put_media_page(link, img))
+    send.page = lambda cmd, img: connected(lambda link: oza.put_page(link, cmd, img))
     return send
 
 
@@ -330,7 +327,7 @@ class Feeder:
         self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
         self._strings, self._strings_at, self._periodic_at, self._art_at = {}, -1e9, -1e9, -1e9
         self._cover_id, self._cover_at, self._cover_kept = 0, -1e9, False
-        self._page_img, self._page_at = None, -1e9
+        self._pages_sent = {}                       # command -> (image, when)
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -344,15 +341,15 @@ class Feeder:
         self.note = "Off."
 
     def _page(self):
-        """Keep the now-playing page the PC designs in place; asked again every few seconds, the screen may have restarted."""
-        put, get = getattr(self.send, "page", None), getattr(self.collector, "page", None)
-        img = get() if put and get else None
-        now = time.monotonic()
-        if img is None or now < self._page_at or (img == self._page_img and now - self._page_at < COVER_CHECK_S):
-            return
-        self._page_img, self._page_at = img, now
-        if put(img) is None:
-            self._page_at = now + 30.0                         # an older screen firmware: it has its own page only
+        """Keep the pages the PC designs in place; asked again every few seconds, the screen may have restarted."""
+        put, get = getattr(self.send, "page", None), getattr(self.collector, "pages", None)
+        for cmd, img in (get() if put and get else ()):
+            now, (old, at) = time.monotonic(), self._pages_sent.get(cmd, (None, -1e9))
+            if now < at or (img == old and now - at < COVER_CHECK_S):
+                continue
+            self._pages_sent[cmd] = (img, now)
+            if put(cmd, img) is None:
+                self._pages_sent[cmd] = (img, now + 30.0)      # an older screen firmware: it has its own page only
 
     def _cover(self):
         """Keep the screen's album cover right. Screens that cannot keep one get the small picture again and again."""

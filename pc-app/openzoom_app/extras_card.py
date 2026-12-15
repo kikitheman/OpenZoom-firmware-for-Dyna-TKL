@@ -25,22 +25,24 @@ def pages(o) -> bytes:
 def attach(tab, collector):
     """Give the live feed its extra sources, driven by the card's checkboxes (read every second)."""
     city = lambda: tab.o.get("x_city") or settings.load().get("weather_city", "")
-    tab.x_sources = {"weather": X.WeatherSource(city), "notif": X.NotificationSource(), "media": X.MediaSource()}
-    tab.x_sources["media"].options = lambda: tab.o
+    tab.x_sources = {"weather": X.WeatherSource(city), "notif": X.PaneSource(), "media": X.MediaSource()}
+    tab.x_sources["media"].options = tab.x_sources["notif"].options = lambda: tab.o
 
     class Live(list):                                   # the enabled sources only
         def __iter__(self):
-            if not tab.o.get("x_media"):
-                tab.x_sources["media"].stop()           # unticked: end its helper process
+            for key in ("media", "notif"):
+                if not tab.o.get("x_" + key):
+                    tab.x_sources[key].stop()           # unticked: end its helper process
             return iter([src for key, src in tab.x_sources.items() if tab.o.get("x_" + key)])
     collector.extras = Live()
     collector.periodic = lambda: [pages(tab.o)]
 
 
 def stop(tab):
-    src = getattr(tab, "x_sources", {}).get("media")
-    if src is not None:
-        src.close()
+    for key in ("media", "notif"):
+        src = getattr(tab, "x_sources", {}).get(key)
+        if src is not None:
+            src.close()
 
 
 def send(tab, frames):
@@ -81,7 +83,7 @@ def build(tab, parent):
     ttk.Checkbutton(row, text="Weather for", variable=tab._var("x_weather", "bool")).pack(side="left")
     ttk.Entry(row, textvariable=tab._var("x_city", "str"), width=18).pack(side="left", padx=6)
     ttk.Label(row, text="(blank = the Screen tab's city)", foreground="gray").pack(side="left")
-    ttk.Checkbutton(c, text="Notification counts (unread badges in chat and mail window titles)", variable=tab._var("x_notif", "bool")).pack(anchor="w", pady=(2, 0))
+    ttk.Checkbutton(c, text="Notifications (the Windows notification pane; starts a small PowerShell helper)", variable=tab._var("x_notif", "bool")).pack(anchor="w", pady=(2, 0))
     ttk.Checkbutton(c, text="Now playing (Windows media session; starts a small PowerShell helper)", variable=tab._var("x_media", "bool")).pack(anchor="w")
     ttk.Label(c, text="Banners the screen shows by itself").pack(anchor="w", pady=(6, 0))
     ttk.Checkbutton(c, text="Layer change", variable=tab._var("toast_layer", "bool"), command=lambda: _pages(tab)).pack(anchor="w")

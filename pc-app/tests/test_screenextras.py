@@ -191,7 +191,7 @@ def test_media_values_have_the_time_left():
 class CoverScreen:
     """The screen's side of commands 0x78 F8-FA and 0x79 (screen.c), with frames that can get lost."""
     def __init__(self, can=True, lose=0):
-        self.ram, self.id, self.can, self.lose, self.writes = bytearray(b"\xAA" * (512 + 156 * 156)), 0, can, lose, 0
+        self.ram, self.id, self.can, self.lose, self.writes = bytearray(b"\xAA" * (512 + T.COVER ** 2)), 0, can, lose, 0
 
     def send(self, f):
         assert f[1] == 0x79
@@ -233,10 +233,10 @@ def test_cover_is_sent_once_and_again_after_a_loss_or_restart():
     assert len(cover[1]) == 512 + T.COVER ** 2 and m.cover() is cover
     s = CoverScreen(lose=1)
     assert oza.put_cover(s, cover) and bytes(s.ram) == cover[1]
-    assert s.writes == 2 * 56                                # one frame was lost: all sent again
-    assert oza.put_cover(s, cover) and s.writes == 2 * 56    # already there
+    assert s.writes == 2 * 55                                # one frame was lost: all sent again
+    assert oza.put_cover(s, cover) and s.writes == 2 * 55    # already there
     s.id = 0                                                 # the screen restarted
-    assert oza.put_cover(s, cover) and s.writes == 3 * 56
+    assert oza.put_cover(s, cover) and s.writes == 3 * 55
     assert oza.put_cover(s, (0, b"")) and s.id == 0
     assert oza.put_cover(CoverScreen(can=False), cover) is False
 
@@ -324,7 +324,7 @@ def test_the_feed_sends_the_page_when_the_song_or_an_option_changes(monkeypatch)
     col = F.Collector()
     extras_card.attach(tab, col)
     sent, answer = [], [True]
-    send.page = lambda img: sent.append(img) or answer[0]
+    send.page = lambda cmd, img: cmd == 0x7B or sent.append(img) or answer[0]
     f = F.Feeder(col, send)
     f._page(); f._page()
     assert len(sent) == 1                                    # "Nothing playing"
@@ -344,7 +344,7 @@ def test_the_feed_sends_the_page_when_the_song_or_an_option_changes(monkeypatch)
     assert len(sent) == 4
 
 
-def test_put_media_page_sends_only_when_needed():
+def test_put_page_sends_only_when_needed():
     import struct
     from openzoom_app import oza
 
@@ -356,5 +356,56 @@ def test_put_media_page_sends_only_when_needed():
                 self.id, self.n = oza.page_sum(p[1:]), self.n + 1
             return None if self.status is None else bytes((0xFE, self.status)) + struct.pack("<I", self.id)
     l, img = Link(), T.now_playing_page({}, "A", "B")
-    assert oza.put_media_page(l, img) and oza.put_media_page(l, img) and l.n == 1
-    assert oza.put_media_page(Link(1), img) is False and oza.put_media_page(Link(None), img) is None
+    assert oza.put_page(l, 0x7A, img) and oza.put_page(l, 0x7A, img) and l.n == 1
+    assert oza.put_page(Link(1), 0x7A, img) is False and oza.put_page(Link(None), 0x7A, img) is None
+
+
+def _pane(*items):
+    import json
+    return json.dumps({"access": "Allowed", "items": [{"app": a, "text": list(t)} for a, *t in items]})
+
+
+def test_pane_source_shows_only_what_the_option_allows():
+    src, o = X.PaneSource(spawn=lambda: None), {"nt_show": 0, "nt_hide": ""}
+    src.options = lambda: o
+    src.take(_pane(("WhatsApp", "Anna", "Secret \u2764 plan"), ("Slack", "Team", "a", "b"), ("Claude", "done")))
+    assert src.values() == {S["notif_count"]: 3}
+    assert src.items()[0] == ("WhatsApp", "", "")
+    assert b"Anna" not in src.page() and b"Secret" not in src.page()
+    o["nt_show"] = 1
+    assert b"Anna" in src.page() and b"Secret" not in src.page()
+    o["nt_show"] = 2
+    assert src.items()[:2] == [("WhatsApp", "Anna", "Secret plan"), ("Slack", "Team", "a b")] and b"Secret plan" in src.page()
+    o["nt_hide"] = "claude, whats"
+    assert [a for a, _, _ in src.items()] == ["Slack"] and src.values() == {S["notif_count"]: 1}
+    src.take(_pane())
+    assert src.items() == [] and b"NO NOTIFICATIONS" in src.page()
+
+
+def test_pane_source_falls_back_to_window_titles():
+    badges = X.NotificationSource(titles=lambda: ["(2) WhatsApp"], clock=lambda: 100.0)
+    src = X.PaneSource(spawn=lambda: None, badges=badges)
+    src.take('{"access":"Denied","error":"X"}')
+    src.poll()
+    assert src.values() == {S["notif_count"]: 2} and "does not let" in src.note
+
+
+def test_pane_helper_reads_texts_only_when_asked(monkeypatch):
+    class P:
+        def __init__(self): self.stdout, self.code = iter(()), None
+        def poll(self): return self.code
+        def terminate(self): self.code = 1
+    scripts, o = [], {"nt_show": 0}
+    monkeypatch.setattr(X, "_powershell", lambda s: scripts.append(s) or P())
+    src = X.PaneSource(spawn=None)
+    src.options = lambda: o
+    import os
+    if os.name != "nt":
+        return
+    src.start(); src.start()
+    assert len(scripts) == 1 and scripts[0].startswith("$texts=$false")
+    o["nt_show"] = 2
+    src.start()
+    assert len(scripts) == 2 and scripts[1].startswith("$texts=$true")
+    src.close(); src.start()
+    assert len(scripts) == 2

@@ -503,20 +503,21 @@ TRACKS = (("Ulver", "I Troldskog Faren Vild"), ("", "Hi"), ("Artist", ""), ("", 
 
 
 @pytest.mark.parametrize("opts", [{}, {"np_left": True}, {"np_left": True, "np_time_size": 4}, {"np_cover": False, "np_left": True, "np_time_size": 3},
-                                  {"np_rows": False}, {"np_artist": False, "np_bar": False, "np_elapsed": False, "np_c2": "#ff8000"}])
+                                  {"np_rows": False}, {"np_artist": False, "np_bar": False, "np_elapsed": False, "np_c2": "#ff8000"},
+                                  {"np_left": True, "np_c3": "#ff0000", "np_c5": "#00ff00", "np_c4": "#0000ff", "np_c6": "#ffff00", "np_bg": "#400040"}])
 def test_now_playing_page_from_the_pc(c_renderer, tmp_path, opts):
-    """Every page fits the screen's 416 bytes, passes the firmware's own check, is drawn the same and leaves the cover free."""
+    """Every page fits the screen's 448 bytes, passes the firmware's own check, is drawn the same and leaves the cover free."""
     S = T.SLOTS
     for artist, title in TRACKS:
         page_img = T.now_playing_page(opts, artist, title)
-        assert len(page_img) <= T.MEDIA_PAGE_MAX
+        assert len(page_img) <= T.PC_PAGE_MAX
         (tmp_path / "np.ozt").write_bytes(page_img)
         st = T.State(values={S["media_pos"]: 754, S["media_left"]: -3599, S["media_progress"]: 25}, strings=["", "", "", "", artist, title])
         page = SPECTRUM_PAGE - 3
         c = c_picture(c_renderer, tmp_path, _plain_theme(), st, page, mask=0x7F, extra_env={"TH_MEDIA": str(tmp_path / "np.ozt")})
         assert c == list(T.render(_plain_theme(), st, page, mask=0x7F, media=page_img))
         if opts.get("np_cover", True):
-            assert {c[y * 320 + x] for y in range(T.COVER_Y, T.COVER_Y + T.COVER) for x in range(T.COVER_X, 320)} == {T.BLACK}
+            assert {c[y * 320 + x] for y in range(T.COVER_Y, T.COVER_Y + T.COVER) for x in range(T.COVER_X, 320)} == {T.hex565(opts.get("np_bg", "#000000"))}
         # no text row may run into another one
         boxes = sorted((w.y, w.y + (w.h or 7 * w.scale)) for w in T.parse(page_img)[2] if w.align != T.RIGHT)
         assert all(a[1] <= b[0] for a, b in zip(boxes, boxes[1:])) and all(b[1] <= 172 for b in boxes)
@@ -554,5 +555,90 @@ def test_unticked_pages_leave_the_screen_and_the_preview(tmp_path, monkeypatch):
         tab._refresh_now()
         assert tab._img
         assert settings.load()["screen_theme"]["bp_pet"] is False
+    finally:
+        root.destroy()
+
+
+@pytest.mark.parametrize("show", [0, 1, 2])
+def test_notifications_page_from_the_pc(c_renderer, tmp_path, show):
+    long = ("A Very Long Application Name", "Someone With A Very Long Name Indeed", "word " * 60)
+    for items in ([], [("WhatsApp", "Anna", "Hi")], [long] * 99, [("WhatsApp", "Anna", "x" * 300), ("Slack", "", ""), long, long, long, long]):
+        page_img = T.notifications_page({"nt_show": show}, items)
+        assert len(page_img) <= T.PC_PAGE_MAX
+        (tmp_path / "nt.ozt").write_bytes(page_img)
+        page = SPECTRUM_PAGE - 4
+        c = c_picture(c_renderer, tmp_path, _plain_theme(), T.State(), page, mask=0x7F, extra_env={"TH_NOTIF": str(tmp_path / "nt.ozt")})
+        assert c == list(T.render(_plain_theme(), T.State(), page, mask=0x7F, notif=page_img))
+        ws = T.parse(page_img)[2]
+        assert all(w.x + 6 * w.scale * len(w.text) - w.scale <= 320 and w.y + 7 * w.scale <= 172 for w in ws)
+        rows = sorted(w.y for w in ws if w.y > 40)
+        assert all(b - a >= 18 for a, b in zip(rows, rows[1:]))
+        assert ws[0].text == str(len(items))
+
+
+def test_now_playing_colours_reach_their_parts():
+    o = {"np_left": True, "np_c1": "#ff0000", "np_c2": "#00ff00", "np_c3": "#0000ff", "np_c4": "#ffff00", "np_c5": "#ff00ff", "np_c6": "#00ffff", "np_bg": "#808080"}
+    bg, _, ws, _ = T.parse(T.now_playing_page(o, "Artist", "Song"))
+    h = T.hex565
+    assert bg == h("#808080") and all(w.bg == bg for w in ws if w.type != T.T_BAR)
+    bar = next(w for w in ws if w.type == T.T_BAR)
+    assert (bar.fg, bar.alt, bar.alt2, bar.bg) == (h("#ffff00"),) * 3 + (h("#00ffff"),)
+    assert {w.text: w.fg for w in ws if w.type == T.T_TEXT} == {"Artist": h("#ff0000"), "Song": h("#00ff00")}
+    assert {w.slot: w.fg for w in ws if w.type == T.T_VALUE} == {T.SLOTS["media_pos"]: h("#0000ff"), T.SLOTS["media_left"]: h("#ff00ff")}
+
+
+def test_now_playing_colour_sets_are_complete():
+    from openzoom_app import nowplaying_card as C
+    assert all(len(c) == len(C.COLOURS) for c in C.SETS.values())
+    assert C.set_name(T.DEFAULT_OPTIONS) == "Classic" and C.set_name({**T.DEFAULT_OPTIONS, "np_c1": "#123456"}) == "Custom"
+
+
+def test_the_firmware_has_the_same_letters_and_all_of_ascii():
+    """Both copies of the built-in font; a message may hold any printable character."""
+    import ast
+    import re
+    head = open(os.path.join(os.path.dirname(__file__), "..", "..", "firmware", "screen", "app", "font5x7.h"), encoding="utf-8").read()
+    chars = ast.literal_eval(re.search(r'font_chars\[\] = (".*");', head).group(1))
+    rows = [tuple(int(v, 16) for v in r.split(",")) for r in re.findall(r"^    \{([^}]*)\},", head, re.M)]
+    assert len(rows) == len(chars) and {c: tuple(r) for c, r in T._GLYPHS.items()} == dict(zip(chars, rows))
+    assert {chr(c) for c in range(32, 127)} - {chr(c) for c in range(97, 123)} == set(chars)
+
+
+def test_theme_tab_notifications_and_colour_controls(tmp_path, monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    from tkinter import ttk
+    from openzoom_app import nowplaying_card as C, settings, theme_tab
+    monkeypatch.setattr(settings, "load", lambda: {"screen_theme": {**T.DEFAULT_OPTIONS, "live_feed": False}})
+    monkeypatch.setattr(settings, "update", lambda *a, **k: None)
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    root.withdraw()
+    try:
+        tab = theme_tab.ThemeTab(root, lambda *a: None)
+
+        def boxes(w):
+            for ch in w.winfo_children():
+                if isinstance(ch, ttk.Combobox):
+                    yield ch
+                yield from boxes(ch)
+
+        def choose(value):
+            for box in (b for b in boxes(tab) if value in b.cget("values")):
+                if "Fire" in box.cget("values") and "Mint" in box.cget("values") and box.cget("width") != 20:
+                    continue                                    # the spectrum card has sets with the same names
+                box.set(value)
+                box.event_generate("<<ComboboxSelected>>")
+                root.update()
+        choose("App, sender and message")
+        assert tab.o["nt_show"] == T.NOTIF_MESSAGE and tab.page_v.get() == "Notifications"
+        tab._refresh_now()
+        choose("Fire")
+        assert tuple(tab.o[k] for k, _ in C.COLOURS) == C.SETS["Fire"] and tab.page_v.get() == "Now playing"
+        tab._refresh_now()
+        tab.preset.set("Terminal")
+        tab._apply_preset()                                     # a look of the theme leaves these pages alone
+        assert tab.o["np_c1"] == C.SETS["Fire"][0] and tab.o["nt_show"] == T.NOTIF_MESSAGE
     finally:
         root.destroy()

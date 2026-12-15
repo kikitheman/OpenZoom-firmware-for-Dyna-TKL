@@ -11,7 +11,7 @@ keyboard firmware flashed for the keyboard-side items.
 | CPU / GPU load, RAM, VRAM bars | built | psutil, nvidia-smi |
 | Clocks (MHz), power draw | built | CPU clock via psutil; GPU clock and power via nvidia-smi |
 | Fan RPM | built (CPU/GPU fan) | pump RPM and coolant temperature need a sensor the PC exposes (LibreHardwareMonitor): slots reserved, not filled |
-| Notification counts | built (partly) | built-in page; counts the unread badges in chat/mail window titles. It cannot read the text of Windows toasts without a Windows permission an unpackaged program cannot get |
+| Notifications | built; reading the pane tested on the owner's PC (2026-12-15), page not yet seen on the screen | built-in page, designed by the PC (command 0x7B); a PowerShell helper reads the Windows notification pane (`UserNotificationListener`, which Windows allowed to this unpackaged program) every 2 s; texts only if the option asks for them. Fallback: unread badges in window titles. Only what is still in the pane counts: an app that shows no notification (its window is open, or notifications are off) is not seen |
 | Network up/down, ping | built | 0.1 MB/s units; ping = one TCP connection every 5 s |
 | Disk activity / usage | built | read, write speed and usage of C: |
 | Connection, battery, charging, Caps | screen | status page, v5 |
@@ -24,7 +24,7 @@ keyboard firmware flashed for the keyboard-side items.
 | Week number, world clock | built | week widget; second clock widget with a time zone offset |
 | Weather | built | built-in weather page (city, temperature, high/low, humidity, wind); the PC fetches from open-meteo every 15 min. The stock frame 0xFE is still ignored |
 | Pomodoro, stopwatch, countdown | built | timer runs on the screen (command 0x73), started from the Theme tab or by keys: Fn+F5 stopwatch start/pause, Fn+F6 Pomodoro 25/5, Fn+Home reset (keyboard firmware, not flashed); a banner shows when it ends |
-| Now playing, progress, album art | title and small cover seen on the screen (2026-12-15, Tidal, foobar2000); larger cover and running time built | built-in page; source is a PowerShell helper on the Windows media session; the track picture is cut square, shrunk to 156 x 156 in 256 colours of its own and kept in the screen's RAM (command 0x79), so it is sent once per track; the time runs on between the player's reports |
+| Now playing, progress, album art | title and small cover seen on the screen (2026-12-15, Tidal, foobar2000); larger cover and running time built | built-in page; source is a PowerShell helper on the Windows media session; the track picture is cut square, shrunk to 154 x 154 in 256 colours of its own and kept in the screen's RAM (command 0x79), so it is sent once per track; the time runs on between the player's reports |
 | Audio spectrum | built (not on hardware) | built-in page 7 + command 0x75 + `spectrum.py` (PC audio capture, off by default); numbers and limits: [screen-spectrum.md](screen-spectrum.md) |
 | Volume pop-up, mic mute | partly | banners for volume up/down, mute and media keys pressed on the keyboard (they do not show the level: the keyboard does not know it). Mic mute: no key exists on this keyboard, not built |
 | GIF fps / scaling / static images | screen | animation upload, fit modes, speed levels (the PC app sets the frame timing); no separate fps number |

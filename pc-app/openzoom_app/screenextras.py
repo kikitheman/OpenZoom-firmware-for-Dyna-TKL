@@ -138,9 +138,164 @@ def window_titles():
     return out
 
 
+def _powershell(script: str):
+    """Starts a hidden PowerShell helper; it ends by itself when the app is gone ($parent)."""
+    import base64
+    import os
+    enc = base64.b64encode(("$parent=%d\n" % os.getpid() + script).encode("utf-16-le")).decode()
+    return subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", enc],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+_NOTIF_PS = r"""
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null=[Windows.UI.Notifications.Management.UserNotificationListener,Windows.UI.Notifications.Management,ContentType=WindowsRuntime]
+$null=[Windows.UI.Notifications.UserNotification,Windows.UI.Notifications,ContentType=WindowsRuntime]
+$aw=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
+$m=$aw.MakeGenericMethod([System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]])
+$l=[Windows.UI.Notifications.Management.UserNotificationListener]::Current
+while($true){
+  if($parent -and -not (Get-Process -Id $parent -ErrorAction SilentlyContinue)){break}
+  $o=@{access=[string]$l.GetAccessStatus()}
+  try{
+    $k=$m.Invoke($null,@($l.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)))
+    if($k.Wait(5000)){
+      $o['items']=@(@($k.Result)|Sort-Object CreationTime -Descending|Select-Object -First 99|%{
+        $n=$_;$a='';try{$a=$n.AppInfo.DisplayInfo.DisplayName}catch{}
+        $x=@()
+        if($texts){try{$x=@($n.Notification.Visual.GetBinding('ToastGeneric').GetTextElements()|%{[string]$_.Text})}catch{}}
+        @{app=[string]$a;text=$x}
+      })
+    }
+  }catch{$o['error']=$_.Exception.GetType().Name}
+  [Console]::Out.WriteLine(($o|ConvertTo-Json -Compress -Depth 4));[Console]::Out.Flush()
+  Start-Sleep -Seconds 2
+}
+"""
+
+
+def parse_notifications(line: str):
+    """One JSON line of the helper -> [(app, title, text)] newest first, or None (Windows gave no list)."""
+    try:
+        items = json.loads(line).get("items")
+    except (ValueError, AttributeError):
+        return None
+    if items is None:
+        return None
+    out = []
+    for it in items if isinstance(items, list) else [items]:
+        if not isinstance(it, dict):
+            continue
+        text = it.get("text") or []
+        text = [str(t) for t in (text if isinstance(text, list) else [text]) if t]
+        out.append((screen_text(str(it.get("app") or "")) or "App", screen_text(text[0]) if text else "", screen_text(" ".join(text[1:]))))
+    return out
+
+
+class PaneSource:
+    """The notifications in the Windows notification pane (UserNotificationListener), read by a small PowerShell helper that
+    runs only while this source is on. The helper reads the texts only if the option asks for them (nt_show); they go to
+    the screen and nowhere else. If Windows does not allow it, the unread badges in window titles count (NotificationSource)."""
+    page_cmd = 0x7B                           # the screen's command for page()
+
+    def __init__(self, spawn=None, badges=None):
+        self.spawn, self.badges = spawn, badges or NotificationSource()
+        self.options = lambda: T.DEFAULT_OPTIONS
+        self.list, self.note = None, "Starting."
+        self._proc, self._texts = None, None
+        self._closed = False
+        self._tried = -1e9
+        self._page = (None, None)
+
+    def show(self) -> int:
+        return int(self.options().get("nt_show", 0))
+
+    def start(self):
+        import os
+        texts = self.show() > T.NOTIF_APP
+        p = self._proc
+        if p is not None and texts != self._texts:              # the option changed: a helper that reads more, or less
+            self.stop()
+            p = None
+        if self._closed or (p is not None and getattr(p, "poll", lambda: None)() is None):
+            return
+        if time.monotonic() - self._tried < 10:                 # it ended or could not start: not again at once
+            return
+        self._tried, self._texts = time.monotonic(), texts
+        if self.spawn is None and os.name != "nt":
+            return
+        try:
+            self._proc = (self.spawn or (lambda: _powershell("$texts=$%s\n" % str(texts).lower() + _NOTIF_PS)))()
+        except Exception:
+            self._proc = None
+        if self._proc is not None:
+            threading.Thread(target=self._read, args=(self._proc,), daemon=True, name="openzoom-notifications").start()
+
+    def _read(self, p):
+        try:
+            for line in p.stdout:
+                if p is self._proc:
+                    self.take(line)
+        except Exception:
+            pass
+
+    def take(self, line):
+        self.list = parse_notifications(line)
+        self.note = ("Reading the Windows notification pane." if self.list is not None else
+                     "Windows does not let the app read the pane (Settings, Privacy & security, Notifications). Counting window titles.")
+
+    def stop(self):
+        p, self._proc = self._proc, None
+        if p is not None:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        self.list, self.note = None, "Off."
+        self._tried = -1e9
+
+    def close(self):
+        self._closed = True
+        self.stop()
+
+    def poll(self, **_):
+        self.start()
+        if self.list is None:
+            self.badges.poll()
+
+    def items(self) -> list:
+        """[(app, title, text)] newest first, without the apps to leave out; only as much as the option shows."""
+        got, show = self.list, self.show()
+        if got is None:
+            got = [(a, "", "") for a, n in self.badges.counts.items() for _ in range(n)]
+        hide = [h.strip().lower() for h in str(self.options().get("nt_hide", "")).split(",") if h.strip()]
+        return [(a, t if show >= T.NOTIF_SENDER else "", x if show >= T.NOTIF_MESSAGE else "") for a, t, x in got
+                if not any(h in a.lower() for h in hide)]
+
+    def page(self) -> bytes:
+        key = (self.items(), self.show())
+        if key != self._page[0]:
+            self._page = (key, T.notifications_page({"nt_show": key[1]}, key[0]))
+        return self._page[1]
+
+    def values(self):
+        return {S["notif_count"]: len(self.items())}
+
+    def strings(self):
+        """For themes that show the strings on pages of their own."""
+        items, counts = self.items(), {}
+        for a, _, _ in items:
+            counts[a] = counts.get(a, 0) + 1
+        latest = (items[0][0] + (": " + items[0][1] if items[0][1] else "")) if items else ""
+        return {T.STR_NOTIF: latest, T.STR_NOTIF_SUM: "  ".join("%d %s" % (n, a) for a, n in sorted(counts.items(), key=lambda kv: -kv[1])[:3])}
+
+
 class NotificationSource:
-    """Counts the unread badges that chat and mail programs put in their window titles.  This is what can be read from a
-    normal program without a special Windows permission; it does not see the text of toasts."""
+    """Counts the unread badges that chat and mail programs put in their window titles: the way that needs no help from
+    Windows. PaneSource uses it when the notification pane cannot be read."""
 
     def __init__(self, titles=window_titles, clock=time.monotonic):
         self.titles, self.clock = titles, clock
@@ -283,6 +438,7 @@ class TrackClock:
 class MediaSource:
     """Reads the Windows media session (Spotify, browsers, players) through a small PowerShell helper that runs only while
     this source is on.  The player's own track title is shown as is."""
+    page_cmd = 0x7A                           # the screen's command for page()
 
     def __init__(self, spawn=None):
         self.spawn, self.info = spawn, None
@@ -316,13 +472,7 @@ class MediaSource:
 
     @staticmethod
     def _spawn():
-        import base64
-        import os
-        script = "$parent=%d\n" % os.getpid() + _MEDIA_PS          # the helper ends by itself when the app is gone
-        enc = base64.b64encode(script.encode("utf-16-le")).decode()
-        return subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", enc],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return _powershell(_MEDIA_PS)
 
     def _read(self):
         p = self._proc

@@ -742,21 +742,21 @@ def put_cover(link: UsbLink, cover, before=None) -> bool:
     raise OzaError("The album cover did not arrive whole; trying again.")
 
 
-CMD_MEDIA_PAGE = 0x7A
+CMD_MEDIA_PAGE, CMD_NOTIF_PAGE = 0x7A, 0x7B
 
 
 def page_sum(img: bytes) -> int:
-    """What the screen answers for a now-playing page in place (screen.c media_page_command). Never 0."""
+    """What the screen answers for a page of ours in place (screen.c pc_page_command). Never 0."""
     s = 0
     for b in img:
         s = ((s << 1 | s >> 31) + b) & 0xFFFFFFFF
     return s or 1
 
 
-def put_media_page(link: UsbLink, img: bytes):
-    """Makes img (screentheme.now_playing_page) the screen's now-playing page, if it is not yet. -> True; False: the screen
+def put_page(link: UsbLink, cmd: int, img: bytes):
+    """Makes img (screentheme.now_playing_page, notifications_page) the screen's page for cmd, if it is not yet. -> True; False: the screen
     cannot keep one now; None: no answer (a screen firmware without the command)."""
-    st = _status(link.request(CMD_MEDIA_PAGE, b"\0", timeout=0.8))
+    st = _status(link.request(cmd, b"\0", timeout=0.8))
     if not st:
         return None
     if st[0]:
@@ -765,10 +765,10 @@ def put_media_page(link: UsbLink, img: bytes):
     for _ in range(3):
         if st and st[0] == 0 and st[1] == want:
             return True
-        st = _status(link.request(CMD_MEDIA_PAGE, b"\0" + img, timeout=0.8))
+        st = _status(link.request(cmd, b"\0" + img, timeout=0.8))
     if st and st[0] == 0 and st[1] == want:
         return True
-    raise OzaError("The screen did not take the now playing page.")
+    raise OzaError("The screen did not take the page.")
 
 
 class FastLink:

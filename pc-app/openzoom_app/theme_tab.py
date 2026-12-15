@@ -211,6 +211,7 @@ class ThemeTab(ttk.Frame):
         self._build_live(parent)
         extras_card.build(self, parent)
         nowplaying_card.build(self, parent)
+        nowplaying_card.build_notifications(self, parent)
         spectrum_card.build(self, parent)
         brightness_card.build(self, parent)
 
@@ -359,7 +360,7 @@ class ThemeTab(ttk.Frame):
         if name not in T.PRESETS:
             return
         keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "page_system", "live_feed", "feed_host")}
-        keep.update({k: v for k, v in self.o.items() if k.startswith(("bp_", "x_", "toast_", "sp_", "np_"))})   # not part of a look
+        keep.update({k: v for k, v in self.o.items() if k.startswith(("bp_", "x_", "toast_", "sp_", "np_", "nt_"))})   # not part of a look
         if not any(T.PRESETS[name].get(k) for k in ("clock_font_try", "text_font_try")):     # a preset with its own fonts brings them
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
         self._applying = True
@@ -426,6 +427,8 @@ class ThemeTab(ttk.Frame):
             page = self.page_v.get()
             if page == "Now playing":
                 px = nowplaying_card.preview(self, img, names.index(page), mask)
+            elif page == "Notifications":
+                px = nowplaying_card.preview_notifications(self, img, names.index(page), mask)
             else:
                 px = T.render(img, self._state(), names.index(page), mask)
             pic = T.to_image(px).resize((640, 344))

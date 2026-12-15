@@ -122,6 +122,32 @@ _GLYPHS = {
     'X': (17, 17, 10, 4, 10, 17, 17),
     'Y': (17, 17, 10, 4, 4, 4, 4),
     'Z': (31, 1, 2, 4, 8, 16, 31),
+    '!': (0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04),
+    '"': (0x0A, 0x0A, 0x0A, 0x00, 0x00, 0x00, 0x00),
+    '#': (0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A),
+    '$': (0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04),
+    '&': (0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D),
+    "'": (0x04, 0x04, 0x04, 0x00, 0x00, 0x00, 0x00),
+    '(': (0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02),
+    ')': (0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08),
+    '*': (0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00),
+    ',': (0x00, 0x00, 0x00, 0x00, 0x06, 0x04, 0x08),
+    ';': (0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x08),
+    '<': (0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02),
+    '=': (0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00),
+    '>': (0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08),
+    '?': (0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04),
+    '@': (0x0E, 0x11, 0x01, 0x0D, 0x15, 0x15, 0x0E),
+    '[': (0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E),
+    '\\': (0x00, 0x10, 0x08, 0x04, 0x02, 0x01, 0x00),
+    ']': (0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E),
+    '^': (0x04, 0x0A, 0x11, 0x00, 0x00, 0x00, 0x00),
+    '_': (0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F),
+    '`': (0x08, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00),
+    '{': (0x02, 0x04, 0x04, 0x08, 0x04, 0x04, 0x02),
+    '|': (0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
+    '}': (0x08, 0x04, 0x04, 0x02, 0x04, 0x04, 0x08),
+    '~': (0x00, 0x00, 0x08, 0x15, 0x02, 0x00, 0x00),
 }
 
 
@@ -754,7 +780,7 @@ class BandState:
             self.last = ms | 1
 
 
-MEDIA_PAGE_MAX = 416                    # bytes the screen keeps for the now-playing page (screen.c MEDIA_MAX)
+PC_PAGE_MAX = 448                       # bytes the screen keeps for each page the PC designs (screen.c PC_PAGE_MAX)
 
 
 def wrap(text: str, chars: int):
@@ -783,21 +809,22 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
     """The now-playing page for the np_ options and this track. The song name is static text in rows that the PC breaks,
     in large letters when it fits two rows, else in small ones."""
     o = {**DEFAULT_OPTIONS, **o}
-    c_artist, c_title, c_time, c_line = (hex565(o["np_c%d" % i]) for i in (1, 2, 3, 4))
+    c_artist, c_title, c_time, c_line, c_left, c_track = (hex565(o["np_c%d" % i]) for i in (1, 2, 3, 4, 5, 6))
+    back = hex565(o["np_bg"])
     x, width = 6, (COVER_X - 12 if o["np_cover"] else WIDTH - 12)
     fit = lambda sc: min(TEXT_MAX, (width + sc) // (6 * sc))
     ws = []
     nothing = not (artist or title)
     bottom = HEIGHT - 8
     if o["np_bar"] and not nothing:
-        ws.append(Widget(T_BAR, x, bottom - 18, w=width, h=18, fg=c_line, bg=_TRACK, alt=c_line, alt2=c_line, slot=SLOTS["media_progress"]))
+        ws.append(Widget(T_BAR, x, bottom - 18, w=width, h=18, fg=c_line, bg=c_track, alt=c_line, alt2=c_line, slot=SLOTS["media_progress"]))
         bottom -= 18 + 8
     sc = max(2, min(4, int(o["np_time_size"])))
     times = [s for s, k in (("media_pos", "np_elapsed"), ("media_left", "np_left")) if o[k] and not nothing]
     side = len(times) == 2 and 12 * 6 * sc <= width + sc        # "12:34 -12:34" in one row
     for i, s in enumerate(times if side else reversed(times)):
         right = side and i == 1
-        ws.append(Widget(T_VALUE, x + width if right else x, bottom - 7 * sc, 0, sc, RIGHT if right else LEFT, fg=c_time, bg=BLACK,
+        ws.append(Widget(T_VALUE, x + width if right else x, bottom - 7 * sc, 0, sc, RIGHT if right else LEFT, fg=c_left if s == "media_left" else c_time, bg=back,
                          slot=SLOTS[s], flags=1))
         if not side or right:
             bottom -= 7 * sc + 6
@@ -807,15 +834,15 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
     scroll = not o["np_rows"] and not nothing
     if o["np_artist"] and artist:
         if scroll:
-            ws.append(Widget(T_STRING, x, y, 0, 2, LEFT, fg=c_artist, bg=BLACK, slot=STR_ARTIST, dec=fit(2)))
+            ws.append(Widget(T_STRING, x, y, 0, 2, LEFT, fg=c_artist, bg=back, slot=STR_ARTIST, dec=fit(2)))
             y += 18
         else:
             for r in _cut(wrap(artist, fit(2))[0], 2, fit(2)):
-                ws.append(Widget(T_TEXT, x, y, 0, 2, LEFT, fg=c_artist, bg=BLACK, text=r))
+                ws.append(Widget(T_TEXT, x, y, 0, 2, LEFT, fg=c_artist, bg=back, text=r))
                 y += 18
         y += 6
     if scroll:
-        ws.append(Widget(T_STRING, x, y, 0, 3, LEFT, fg=c_title, bg=BLACK, slot=STR_TITLE, dec=fit(3)))
+        ws.append(Widget(T_STRING, x, y, 0, 3, LEFT, fg=c_title, bg=back, slot=STR_TITLE, dec=fit(3)))
         return ws
     for sc in (3, 2):
         n = min(title_rows, 2 if sc == 3 else 4, max(1, (bottom - y + 2 * sc) // (9 * sc)))
@@ -823,7 +850,7 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
         if sc == 2 or (len(rows) <= n and not cut):
             break
     for r in _cut(rows, n, fit(sc)):
-        ws.append(Widget(T_TEXT, x, y, 0, sc, LEFT, fg=c_title, bg=BLACK, text=r))
+        ws.append(Widget(T_TEXT, x, y, 0, sc, LEFT, fg=c_title, bg=back, text=r))
         y += 9 * sc
     return ws
 
@@ -831,8 +858,57 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
 def now_playing_page(o, artist="", title="") -> bytes:
     """The page as the image command 0x7A carries; a very long name loses a row rather than not fitting."""
     for rows in (4, 3, 2, 1):
-        img = Theme(BLACK, 0, now_playing_widgets(o, artist, title, rows)).build()
-        if len(img) <= MEDIA_PAGE_MAX:
+        img = Theme(hex565({**DEFAULT_OPTIONS, **o}["np_bg"]), 0, now_playing_widgets(o, artist, title, rows)).build()
+        if len(img) <= PC_PAGE_MAX:
+            break
+    return img
+
+
+NOTIF_APP, NOTIF_SENDER, NOTIF_MESSAGE = 0, 1, 2      # option nt_show: how much of a notification the screen shows
+
+
+def notifications_page(o, items) -> bytes:
+    """The notifications page as command 0x7B carries it. items: [(app, title, text)], newest first, already in the
+    screen's letters. Nothing scrolls: what is too long goes on rows or ends in "..."."""
+    show = {**DEFAULT_OPTIONS, **o}["nt_show"]
+    chars = 25                                             # a row of size 2 letters across the screen
+    counts = {}
+    for app, _, _ in items:
+        counts[app] = counts.get(app, 0) + 1
+    by_app = sorted(counts.items(), key=lambda kv: -kv[1])
+
+    def one(s, n=chars):
+        return s if len(s) <= n else s[:n - 3].rstrip() + "..."
+
+    def build(rows, summary):
+        number = str(len(items))
+        ws = [Widget(T_TEXT, 6, 8, 0, 4, LEFT, fg=GREEN if items else _DIM, bg=BLACK, text=number)]
+
+        def text(x, y, sc, s, fg):
+            if s:
+                ws.append(Widget(T_TEXT, x, y, 0, sc, LEFT, fg=fg, bg=BLACK, text=s))
+        text(16 + 24 * len(number), 16, 2, ("NOTIFICATION" + "S" * (len(items) > 1)) if items else "NO NOTIFICATIONS", _DIM)
+        if not items:
+            return ws
+        app, title, body = items[0]
+        if show == NOTIF_APP:
+            for i, (a, n) in enumerate(by_app[:4]):
+                text(6, 54 + 29 * i, 3, one("%d %s" % (n, a), 17), WHITE)
+        elif show == NOTIF_SENDER:
+            for i, (a, t, _) in enumerate(items[:5 if summary else rows]):
+                text(6, 54 + 23 * i, 2, one("%s: %s" % (a, t) if t else a), CYAN if i == 0 else WHITE)
+        else:
+            text(6, 48, 2, one("%s: %s" % (app, title) if title else app), CYAN)
+            for i, r in enumerate(_cut(wrap(body, chars)[0], rows, chars)):
+                text(6, 70 + 18 * i, 2, r, WHITE)
+            if summary and len(items) > 1:
+                text(6, 150, 2, one("  ".join("%d %s" % (n, a) for a, n in by_app)), _DIM)
+        return ws
+    # a long message takes the place of the row with the other apps
+    short = len(wrap(items[0][2], chars)[0]) <= 4 if items else True
+    for rows, summary in (((4, True),) if short else ()) + ((5, False), (4, False), (3, False), (2, False)):
+        img = Theme(BLACK, 0, build(rows, summary)).build()
+        if len(img) <= PC_PAGE_MAX:
             break
     return img
 
@@ -856,7 +932,7 @@ BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "T
 BUILTIN_ALL = 0x3F                      # the built-in pages enabled by default (the firmware's default mask, command 0x74)
 BUILTIN_SPECTRUM = 0x40                 # bit 6: the audio spectrum page, off until the PC asks for it (spectrum.py)
 BUILTIN_EVERY = 0x7F
-COVER, COVER_X, COVER_Y = 156, 158, 8    # album cover on the now-playing page, kept by the screen (screen.c, command 0x79)
+COVER, COVER_X, COVER_Y = 154, 160, 9    # album cover on the now-playing page, kept by the screen (screen.c, command 0x79)
 _DIM, _TRACK = 0x8410, rgb565(32, 36, 40)
 
 
@@ -939,14 +1015,16 @@ def page_count(theme, mask: int = BUILTIN_ALL) -> int:
     return len(split_pages(parsed[2], parsed[0])) + len(builtin_indexes(parsed[2], mask))
 
 
-def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None):
-    """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page. media: the
-    now-playing page from the PC (now_playing_page), instead of the built-in one."""
+def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
+    """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page. media,
+    notif: the pages from the PC (now_playing_page, notifications_page), instead of the built-in ones."""
     bg, _, all_widgets, fonts = parse(theme.build() if isinstance(theme, Theme) else theme)
     s = state or State()
     pages = split_pages(all_widgets, bg)
+    pc = {2: notif, 3: media}
     for k in builtin_indexes(all_widgets, mask):
-        pages.append((BLACK, parse(media)[2] if media and k == 3 else _builtin_widgets(k)))                 # the firmware's own pages, last
+        own = parse(pc[k]) if pc.get(k) else (BLACK, 0, _builtin_widgets(k))
+        pages.append((own[0], own[2]))                     # the firmware's own pages, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
     back = next(((w.flags, w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
     cv = _Canvas(bg, back)
@@ -1014,6 +1092,8 @@ DEFAULT_OPTIONS = {
     "sp_c1": "#00ff00", "sp_c2": "#ffff00", "sp_c3": "#ff0000",      # spectrum page: low, middle and top of the bars
     "np_artist": True, "np_rows": True, "np_elapsed": True, "np_left": False, "np_time_size": 2, "np_bar": True, "np_cover": True,
     "np_c1": "#00ffff", "np_c2": "#ffffff", "np_c3": "#ffffff", "np_c4": "#00ff00",     # now playing: artist, song, time, line
+    "np_c5": "#ffffff", "np_c6": "#202428", "np_bg": "#000000",     # time left, empty part of the line, background
+    "nt_show": 0, "nt_hide": "",     # notifications: app only / and sender / and message; apps to leave out, comma separated
     "opt_ver": 2,            # set by versions whose options column scrolls (theme_tab)
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour
