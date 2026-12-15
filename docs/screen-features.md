@@ -19,7 +19,7 @@ keyboard firmware flashed for the keyboard-side items.
 | Layer name, OS mode | built | layer widget with flag 1: text `BASE|GAME|FN` is the list of names; WIN/MAC |
 | WPM, keystroke counter | built | status byte 19 (QMK `WPM_ENABLE`), value slot 35; key presses counted since power-up, sent as slot 37 (max 32767, resets at power-up; not a daily count). Key visualiser: not built. Not flashed |
 | On-board quick settings menu (knob) | built | screen-side menu opened with Fn+Enter (brightness, banners, stopwatch, pet page); RAM only; not seen on the screen |
-| Polling rate 1000 / 4000 / 8000 Hz | not checked | `docs/hardware.md` lists a high-speed USB PHY; not verified; needs QMK USB work |
+| Polling rate 1000 / 4000 / 8000 Hz | in the firmware, not measured | `zd_tune.c` sets bInterval for 1/2/4/8 kHz and falls back to 1 kHz unless the link enumerated at High Speed (checked in the code, 2026-12-15); the effect on a real rate has not been measured with a tester. Old note: | `docs/hardware.md` lists a high-speed USB PHY; not verified; needs QMK USB work |
 | 12/24 h, fonts, date, weekday | screen (clock, date) / built (fonts) | themes |
 | Week number, world clock | built | week widget; second clock widget with a time zone offset |
 | Weather | built | built-in weather page (city, temperature, high/low, humidity, wind); the PC fetches from open-meteo every 15 min. The stock frame 0xFE is still ignored |
@@ -32,9 +32,9 @@ keyboard firmware flashed for the keyboard-side items.
 | Modular layouts | built | themes with pages and widgets; no drag-and-drop editor |
 | Different fonts, backgrounds, animations per theme | built | 12 presets; backgrounds, blink/pulse/rainbow/typewriter |
 | RGB colour sync | built | Theme tab button sets the keyboard lighting hue and saturation from the theme's accent colour through the Keyboard tab's connection; one-shot, not live |
-| Toasts (layer, low battery, PC text) | built | banner over the page (command 0x72 from the PC; layer change and low battery by themselves, options in the Theme tab). Macro toasts: not built |
+| Toasts (layer, low battery, PC text) | built | banner over the page (command 0x72 from the PC; layer change and low battery by themselves, options in the Theme tab). Macro banners: a "MACRO n" banner when a macro key from the Macros page is pressed (keyboard firmware, not flashed) |
 | Auto-sleep | screen | display power command; the keyboard blanks the screen on its idle timers; no separate timeout setting |
-| Pixel shifting | not built | |
+| Pixel shifting | not planned | an OLED burn-in measure; this screen is an LCD (JD9853), so it has no benefit, and shifting every draw would add risk and RAM in a nearly full firmware |
 | Low-footprint host daemon | measured | feed collection (sensors, network, disk, window titles) took 0.58 % of one core on the owner's 24-thread PC (2026-12-15); the HID write and the optional media helper are not included |
 
 "GIF upload is broken in the latest firmware" (from the list): this refers to the manufacturer's firmware. On the

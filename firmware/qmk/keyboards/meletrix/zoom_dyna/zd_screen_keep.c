@@ -172,7 +172,17 @@ void zd_screen_extra_key(uint16_t keycode, bool pressed) {
         case KC_MNXT: toast("NEXT TRACK"); break;
         case KC_MPRV: toast("PREVIOUS TRACK"); break;
         case KC_MPLY: toast("PLAY / PAUSE"); break;
-        default: break;
+        default:
+            if (keycode >= QK_MACRO_0 && keycode <= QK_MACRO_31) { // a macro key from the Macros page
+                char t[10] = "MACRO ";
+                uint8_t n  = (uint8_t)(keycode - QK_MACRO_0);
+                uint8_t i  = 6;
+                if (n >= 10) t[i++] = (char)('0' + n / 10);
+                t[i++] = (char)('0' + n % 10);
+                t[i]   = 0;
+                toast(t);
+            }
+            break;
     }
 }
 
