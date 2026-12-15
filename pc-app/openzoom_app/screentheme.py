@@ -23,11 +23,11 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK) = range(1, 20)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET) = range(1, 21)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
-           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key"}
+           T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet"}
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
 (B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL) = range(8)
 B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerboard", "Grid", "Dots", "Diagonal stripes")
@@ -67,7 +67,7 @@ SLOTS = {"cpu_temp": 0, "gpu_temp": 1, "cpu_load": 2, "gpu_load": 3, "ram_pct": 
          "net_down": 14, "net_up": 15, "ping": 16, "disk_pct": 17, "disk_read": 18, "disk_write": 19,
          "ram_used": 20, "ram_total": 21, "vram_used": 22, "vram_total": 23,
          "wx_temp": 24, "wx_hi": 25, "wx_lo": 26, "wx_hum": 27, "wx_wind": 28, "wx_code": 29, "wx_feels": 36,
-         "notif_count": 30, "media_progress": 32, "media_pos": 33, "media_len": 34, "wpm": 35}
+         "notif_count": 30, "media_progress": 32, "media_pos": 33, "media_len": 34, "wpm": 35, "keys": 37}
 # String slots: 0 now playing ("Artist - Title"), 1 weather ("City  Condition"), 2 latest notification, 3 notification summary
 STR_MEDIA, STR_WEATHER, STR_NOTIF, STR_NOTIF_SUM = 0, 1, 2, 3
 # Slot lifetimes on the screen: 0-23 and 32-34 go back to "--" 10 s after the PC stops sending; the rest stay.
@@ -294,9 +294,9 @@ def parse(img: bytes):
         if wsize == 32:
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t > T_LOCK or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
+        if (t == 0 or t > T_PET or anim > A_TYPE or (t == T_BACKDROP and flags > B_DIAGONAL) or (t > T_RECT and wsize < 32) or font > MAX_FONTS or (font and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
-                or (t in (T_VALUE, T_BAR, T_STRING) and slot >= VALUES)):
+                or (t in (T_VALUE, T_BAR, T_STRING, T_PET) and slot >= VALUES)):
             bad()
         text = ""
         if toff:
@@ -599,6 +599,30 @@ def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False):
                 cv.px[(y + row) * WIDTH + x + col] = shade[v]
 
 
+# The pet: rectangles (x, y, w, h, colour 0 body / 1 eyes / 2 accent) in units of `scale` pixels; theme.h has the same table.
+_PET_COMMON = ((1, 0, 2, 2, 0), (13, 0, 2, 2, 0), (1, 2, 14, 8, 0), (7, 7, 2, 1, 2), (3, 10, 10, 2, 0))
+_PET_OPEN, _PET_BLINK = ((4, 4, 2, 3, 1), (10, 4, 2, 3, 1)), ((4, 6, 2, 1, 1), (10, 6, 2, 1, 1))
+_PET_DOWN, _PET_LUP, _PET_RUP = ((2, 12, 4, 2, 2), (10, 12, 4, 2, 2)), ((2, 10, 4, 2, 2), (10, 12, 4, 2, 2)), ((2, 12, 4, 2, 2), (10, 10, 4, 2, 2))
+
+
+def pet_frame(w, s):
+    """0 resting, 1 blinking, 2 / 3 typing (the paws alternate faster with more words per minute)."""
+    wpm = s.values.get(w.slot, 0)
+    if wpm <= 0:
+        return 1 if s.ms % 3200 < 160 else 0
+    return 2 + ((s.ms // (500 - min(wpm, 100) * 4)) & 1)
+
+
+def _pet(cv, w, s):
+    f, k = pet_frame(w, s), w.scale
+    if w.x + 16 * k > WIDTH or w.y + 14 * k > HEIGHT:
+        return
+    cv.back_fill(w.x, w.y, 16 * k, 14 * k)
+    col = (w.fg, w.bg, w.alt)
+    for r in _PET_COMMON + (_PET_BLINK if f == 1 else _PET_OPEN) + (_PET_LUP if f == 2 else _PET_RUP if f == 3 else _PET_DOWN):
+        cv.fill(w.x + r[0] * k, w.y + r[1] * k, r[2] * k, r[3] * k, col[r[4]])
+
+
 def _battery_icon(cv, w, s):
     level = min(s.battery, 100)
     col = w.alt if s.charge == 2 else (w.alt2 if s.battery and level <= 15 else w.fg)
@@ -654,8 +678,8 @@ def has_live_widgets(widgets) -> bool:
     return any(w.type in (T_VALUE, T_BAR) for w in widgets)
 
 
-BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer")
-BUILTIN_ALL = 0x1F                      # every built-in page enabled (the firmware's default mask, command 0x74)
+BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer", "Typing pet")
+BUILTIN_ALL = 0x3F                      # every built-in page enabled (the firmware's default mask, command 0x74)
 _DIM, _TRACK = 0x8410, rgb565(32, 36, 40)
 
 
@@ -701,6 +725,12 @@ def _builtin_widgets(k: int) -> list:
         bar(6, 108, 308, 12, "media_progress")
         val(6, 128, 3, "media_pos", flags=1, fg=_DIM)
         val(314, 128, 3, "media_len", flags=1, fg=_DIM, align=RIGHT)
+    elif k == 5:                                                            # typing pet
+        ws.append(Widget(T_PET, 16, 24, 0, 8, LEFT, fg=rgb565(255, 170, 60), bg=BLACK, alt=rgb565(255, 120, 140), slot=S["wpm"]))
+        text(168, 24, 2, "WORDS/MIN")
+        val(168, 48, 6, "wpm")
+        text(168, 104, 2, "KEYS")
+        val(168, 128, 4, "keys")
     else:                                                                   # timer
         ws.append(Widget(T_TIMER, 160, 10, 0, 3, CENTRE, fg=_DIM, bg=BLACK, flags=2))
         ws.append(Widget(T_TIMER, 160, 50, 0, 7, CENTRE, fg=WHITE, bg=BLACK))
@@ -755,6 +785,9 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL):
         if w.type == T_BATTERY_ICON:
             _battery_icon(cv, w, s)
             continue
+        if w.type == T_PET:
+            _pet(cv, w, s)
+            continue
         c = _content(w, s, w.text)
         if c is None:
             continue
@@ -788,7 +821,7 @@ DEFAULT_OPTIONS = {
     "clock_scale": 6, "show_conn": True, "show_battery_text": True, "show_battery_icon": True,
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
-    "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True,     # built-in screen pages
+    "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True,     # built-in screen pages
     "x_weather": True, "x_notif": True, "x_media": False, "x_city": "", "toast_layer": False, "toast_battery": True,
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour

@@ -7,7 +7,7 @@ from tkinter import ttk
 from . import screenextras as X, screenfeed, settings, weather
 
 PAGES = (("bp_system", "System monitor"), ("bp_weather", "Weather"), ("bp_notif", "Notifications"),
-         ("bp_media", "Now playing"), ("bp_timer", "Timer"))
+         ("bp_media", "Now playing"), ("bp_timer", "Timer"), ("bp_pet", "Typing pet"))
 
 
 def page_mask(o) -> int:

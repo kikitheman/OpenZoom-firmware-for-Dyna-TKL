@@ -18,4 +18,7 @@ enum zd_screen_keycodes {
     ZD_SOCD,   // turns SOCD cleaning (PC app: Settings > Keyboard) on or off
     ZD_SCRB_DN, // Fn + F3: keyboard screen backlight dimmer (steps of 10 %), OpenZoom screen firmware only
     ZD_SCRB_UP, // Fn + F4: keyboard screen backlight brighter
+    ZD_TMR,     // Fn + F5: screen stopwatch: start, then pause / resume (OpenZoom screen firmware only)
+    ZD_POMO,    // Fn + F6: screen Pomodoro timer, 25 min focus / 5 min break
+    ZD_TMRX,    // Fn + Home: reset the screen timer
 };

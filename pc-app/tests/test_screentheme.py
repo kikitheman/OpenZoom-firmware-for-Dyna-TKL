@@ -237,8 +237,8 @@ FEED_STATES = (T.State(values={0: 45, 1: 1234, 2: -57, 3: 40, 4: 100}, strings=[
 
 def test_value_bar_string_week_and_pages_match_the_firmware(c_renderer, tmp_path):
     img = feed_theme().build()
-    assert T.page_count(img) == 6            # status, the theme's page, and four built-in pages (no second system page)
-    for page in (0, 1, 2, 3, 4, 5):
+    assert T.page_count(img) == 7            # status, the theme's page, and four built-in pages (no second system page)
+    for page in (0, 1, 2, 3, 4, 5, 6):
         for st in FEED_STATES:
             assert T.render(img, st, page) == c_picture(c_renderer, tmp_path, img, st, page), (page, st.values)
 
@@ -256,10 +256,10 @@ def test_a_theme_with_pages_is_checked():
 def test_system_page_theme_has_two_pages_and_fits():
     th = T.theme_from_options(T.options(page_system=True))
     img = th.build()
-    assert T.page_count(img) == 6 and len(img) <= T.MAX_IMAGE
+    assert T.page_count(img) == 7 and len(img) <= T.MAX_IMAGE
     pic = T.render(img, T.State(values={T.SLOTS["cpu_temp"]: 70}), 1)
     assert pic != T.render(img, T.State(), 1)           # the value reaches the picture
-    assert T.page_count(T.theme_from_options(T.options()).build()) == 6     # the firmware adds its own pages
+    assert T.page_count(T.theme_from_options(T.options()).build()) == 7     # the firmware adds its own pages
 
 
 ANIM_MS = (0, 400, 1300, 2750, 6100, 9999)
@@ -310,14 +310,14 @@ def test_builtin_system_page_is_appended_to_themes_without_live_widgets(c_render
     st = T.State(values=values)
     for name in ("Classic", "Sunset", "Terminal"):
         img = T.theme_from_options(T.options(name)).build()
-        assert T.page_count(img) == 6 and not T.has_live_widgets(T.parse(img)[2])
+        assert T.page_count(img) == 7 and not T.has_live_widgets(T.parse(img)[2])
         assert T.render(img, st, 1) == c_picture(c_renderer, tmp_path, img, st, 1), name
         assert T.render(img, st, 1) != T.render(img, T.State(), 1)
         assert T.render(img, st, 1) == c_picture(c_renderer, tmp_path, img, st, 1, before=True), name
     own = T.theme_from_options(T.options("Neon", page_system=True)).build()       # has its own: no second one
-    assert T.page_count(own) == 6
+    assert T.page_count(own) == 7
     two = T.Theme(widgets=[T.Widget(T.T_TIME, 160, 60), T.Widget(T.T_PAGE, fg=0x0010), T.Widget(T.T_TEXT, 8, 8, text="HI")]).build()
-    assert T.page_count(two) == 7                                                # status, theme page, five built-in
+    assert T.page_count(two) == 8                                                # status, theme page, five built-in
     assert T.render(two, st, 2) == c_picture(c_renderer, tmp_path, two, st, 2)
 
 
@@ -335,12 +335,16 @@ def test_sysimg_header_is_what_the_generator_writes():
 def test_builtin_pages_match_the_firmware(c_renderer, tmp_path):
     img = T.Theme(widgets=[T.Widget(T.T_TIME, 160, 60)]).build()
     S = T.SLOTS
-    st = T.State(values={S["wx_temp"]: -34, S["wx_hi"]: 41, S["wx_lo"]: -8, S["wx_hum"]: 63, S["wx_wind"]: 17, S["notif_count"]: 12, S["cpu_temp"]: 58,
+    st = T.State(values={S["wx_temp"]: -34, S["wx_hi"]: 41, S["wx_lo"]: -8, S["wx_hum"]: 63, S["wx_wind"]: 17, S["notif_count"]: 12, S["cpu_temp"]: 58, S["wpm"]: 74, S["keys"]: 1234,
                          S["media_progress"]: 40, S["media_pos"]: 83, S["media_len"]: 3725},
                  strings=["Artist - A long track title", "Paris  Light rain", "Discord: hello there", "3 Discord  9 Mail"],
                  sod=3600, year=2026, month=12, day=15, weekday=2, tsecs=754, tmode=3)
     pages = T.page_count(img)
-    assert pages == 6
+    assert pages == 7
+    for ms in (0, 100, 3250):
+        for wpm in (0, 40, 120):
+            st2 = T.State(values={S["wpm"]: wpm}, ms=ms)
+            assert T.render(img, st2, 6) == c_picture(c_renderer, tmp_path, img, st2, 6), (ms, wpm)
     for page in range(1, pages):
         pic = T.render(img, st, page)
         assert pic == c_picture(c_renderer, tmp_path, img, st, page), page

@@ -24,8 +24,8 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_LCTL, KC_LGUI, KC_LALT, KC_SPC, KC_SPC, KC_SPC, KC_RALT, KC_MPLY, MO(1), KC_RCTL, KC_LEFT, KC_DOWN, KC_RGHT
     ),
     [1] = LAYOUT_matrix(
-        SCR_BACK, KC_BRID, KC_BRIU, ZD_SCRB_DN, ZD_SCRB_UP, _______, _______, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______, _______, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, SCR_BACK, ZD_BATT, _______,
+        SCR_BACK, KC_BRID, KC_BRIU, ZD_SCRB_DN, ZD_SCRB_UP, ZD_TMR, ZD_POMO, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______, _______, _______,
+        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, SCR_BACK, ZD_BATT, ZD_TMRX,
         _______, ZD_WIN, ZD_MAC, _______, ZD_FRESET, _______, _______, _______, _______, _______, RM_HUEU, RM_SATU, RM_NEXT, RM_TOGG, SCR_TOG, _______,
         ZD_SLEEP, _______, _______, _______, _______, _______, _______, _______, _______, _______, RM_HUED, RM_SATD, SCR_BACK, SCR_ENT, _______, SCR_DOWN,
         _______, _______, ZW_BT1, ZW_BT2, ZW_BT3, ZW_24G, _______, NK_TOGG, _______, _______, _______, _______, MO(2), MO(2), RM_VALU, SCR_UP,

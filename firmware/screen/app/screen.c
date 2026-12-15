@@ -608,7 +608,7 @@ TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
         timer_op(p, n);
     }
     if (cmd == 0x74 && n >= 2) { // built-in pages and auto toasts: 00 page mask [toast flags]
-        th_bmask = p[1] & 0x1Fu;
+        th_bmask = p[1] & 0x3Fu;
         if (n >= 3) {
             toast_flags = p[2];
         }

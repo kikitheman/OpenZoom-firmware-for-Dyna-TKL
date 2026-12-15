@@ -58,6 +58,7 @@ enum {
     TW_BACKDROP,     // the page's background (first one on a page): flags = kind (TB_*), fg and bg = its two colours, w = period
     TW_TIMER,        // the screen's own timer: mm:ss (h:mm:ss from an hour); flags & 2: the mode's name instead
     TW_LOCK,         // dec: 0 NUM, 1 CAPS, 2 SCROLL, 3 WIN lock; shown while on, in a box of colour alt (text: label)
+    TW_PET,          // a cat, 16 x 14 units of `scale` pixels: fg body, bg eyes, alt nose and paws; types with the WPM in `slot`
     TW_TYPES
 };
 
@@ -224,7 +225,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
         const uint8_t *w = img + woff + wsize * i;
         markers += w[0] == TW_PAGE;
         if (markers >= THEME_PAGES_MAX || (w[0] >= TW_VALUE && wsize < 32u) ||
-            ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING) && w[24] >= TH_VALUES) ||
+            ((w[0] == TW_VALUE || w[0] == TW_BAR || w[0] == TW_STRING || w[0] == TW_PET) && w[24] >= TH_VALUES) ||
             w[0] == 0 || w[0] >= TW_TYPES || w[1] > THEME_FONTS || (w[1] && th_u32(img + 16 + 4 * w[1]) == 0) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) || (wsize == 32u && w[30] >= TA_KINDS) ||
             w[2] == 0 || w[2] > 8 || w[3] > 2 || th_u16(w + 22) >= size) {
@@ -237,7 +238,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
 // The built-in system monitor page (an image of its own, generated from the PC app's layout). It is appended after the
 // pages of any theme that shows no live values itself, so every theme gets it.
 #include "sysimg.h" // th_bimg[TH_BUILTIN_COUNT]: system, weather, notifications, media, timer
-static uint8_t th_bmask = 0x1Fu; // which built-in pages are enabled (command 0x74)
+static uint8_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74)
 static uint8_t th_own_values;    // the theme has live-value widgets: it brings its own system page
 static uint8_t th_nb;            // enabled built-in pages, which come after the theme's own
 static uint8_t th_bk[TH_BUILTIN_COUNT];
@@ -869,6 +870,41 @@ TH_CODE static uint32_t th_hash(const char *s, uint32_t a, uint32_t b) {
     return h | 1u; // never 0 (0 = nothing drawn)
 }
 
+// The pet: rectangles {x, y, w, h, colour 0 body / 1 eyes / 2 accent} in units. Python's screentheme.PET is the same table.
+static const uint8_t th_pet_common[][5] TH_DATA = {{1, 0, 2, 2, 0}, {13, 0, 2, 2, 0}, {1, 2, 14, 8, 0}, {7, 7, 2, 1, 2}, {3, 10, 10, 2, 0}};
+static const uint8_t th_pet_open[][5] TH_DATA   = {{4, 4, 2, 3, 1}, {10, 4, 2, 3, 1}};
+static const uint8_t th_pet_blink[][5] TH_DATA  = {{4, 6, 2, 1, 1}, {10, 6, 2, 1, 1}};
+static const uint8_t th_pet_down[][5] TH_DATA   = {{2, 12, 4, 2, 2}, {10, 12, 4, 2, 2}};
+static const uint8_t th_pet_lup[][5] TH_DATA    = {{2, 10, 4, 2, 2}, {10, 12, 4, 2, 2}};
+static const uint8_t th_pet_rup[][5] TH_DATA    = {{2, 12, 4, 2, 2}, {10, 10, 4, 2, 2}};
+
+// 0 resting, 1 blinking (every 3.2 s while resting), 2 and 3 typing: the paws alternate faster the more words per minute.
+TH_CODE static uint32_t th_pet_frame(const uint8_t *w, const struct th_state *s) {
+    uint32_t slot = th_slot(w), wpm = ((s->valid >> slot) & 1u) && s->val[slot] > 0 ? (uint32_t)s->val[slot] : 0u;
+    if (!wpm) {
+        return s->ms % 3200u < 160u ? 1u : 0u;
+    }
+    return 2u + ((s->ms / (500u - (wpm > 100u ? 100u : wpm) * 4u)) & 1u);
+}
+
+TH_CODE static void th_pet(const uint8_t *w, const struct th_state *s, uint32_t hash_only, uint32_t *hash) {
+    uint32_t       f = th_pet_frame(w, s), k = w[2], x = th_u16(w + 4), y = th_u16(w + 6);
+    uint16_t       col[3] = {th_u16(w + 12), th_u16(w + 14), th_u16(w + 16)};
+    *hash = th_hash("", col[0] | (uint32_t)col[1] << 16, f | 0x40u);
+    if (hash_only || x + 16u * k > TH_W || y + 14u * k > TH_H) {
+        return;
+    }
+    th_back_rect(x, y, 16u * k, 14u * k);
+    const uint8_t(*sets[3])[5] = {th_pet_common, f == 1u ? th_pet_blink : th_pet_open, f == 2u ? th_pet_lup : f == 3u ? th_pet_rup : th_pet_down};
+    static const uint8_t n[3] = {5, 2, 2};
+    for (uint32_t g = 0; g < 3; g++) {
+        for (uint32_t i = 0; i < n[g]; i++) {
+            const uint8_t *r = sets[g][i];
+            TH_FILL(x + r[0] * k, y + r[1] * k, r[2] * k, r[3] * k, col[r[4]]);
+        }
+    }
+}
+
 TH_CODE static void th_battery_icon(const uint8_t *w, const struct th_state *s, uint32_t hash_only, uint32_t *hash) {
     uint32_t level = s->battery > 100 ? 100u : s->battery;
     uint16_t col   = s->charge == 2 ? th_u16(w + 16) : (s->battery && level <= 15u) ? th_u16(w + 18) : th_u16(w + 12);
@@ -971,6 +1007,14 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             th_bar(w, s, 1, &hash);
             if (hash != th_drawn[i].hash) {
                 th_bar(w, s, 0, &hash);
+                th_drawn[i].hash = hash;
+            }
+            continue;
+        }
+        if (w[0] == TW_PET) {
+            th_pet(w, s, 1, &hash);
+            if (hash != th_drawn[i].hash) {
+                th_pet(w, s, 0, &hash);
                 th_drawn[i].hash = hash;
             }
             continue;

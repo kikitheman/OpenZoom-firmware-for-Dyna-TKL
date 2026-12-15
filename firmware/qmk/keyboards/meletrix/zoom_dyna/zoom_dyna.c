@@ -374,6 +374,8 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         zw_request_sleep(false); // any other key cancels a pending sleep
         zd_screen_key_wake();    // and brings a blank screen back at once
     }
+    zd_screen_extra_key(keycode, record->event.pressed);
+    if (keycode == ZD_TMR || keycode == ZD_POMO || keycode == ZD_TMRX) return false;
     if (keycode == ZD_SCRB_DN || keycode == ZD_SCRB_UP) { // after the wake above: a blank screen comes back first
         if (record->event.pressed) zd_screen_bright_step(keycode == ZD_SCRB_UP ? 10 : -10);
         return false;

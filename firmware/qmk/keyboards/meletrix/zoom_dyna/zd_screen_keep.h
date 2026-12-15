@@ -22,5 +22,7 @@ void zd_keep_slept_unknown(void);
 void zd_screen_bright_step(int8_t delta);
 // Every complete frame from the screen (zd_screen_hid_reply): spots the answer to the info query.
 void zd_screen_bright_frame(const uint8_t *frame, uint16_t len);
+// Every key press goes here: counts keystrokes, runs the timer keys and the volume banners (OpenZoom screen firmware only).
+void zd_screen_extra_key(uint16_t keycode, bool pressed);
 // Current date/time as seconds since 2000-01-01 (zd_clock_core.h). False if unknown or stale.
 bool zd_keep_now_secs(uint32_t *secs);

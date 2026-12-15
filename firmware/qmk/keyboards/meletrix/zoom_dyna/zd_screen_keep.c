@@ -4,6 +4,7 @@
 #include "eeprom.h"
 #include "zd_screen.h"
 #include "zd_screen_keep.h"
+#include "zoom_dyna.h"
 #include "zd_trace.h"
 #include "zd_sleep.h"
 #include "zd_clock_core.h"
@@ -87,9 +88,12 @@ void zd_screen_bright_frame(const uint8_t *f, uint16_t len) {
     }
 }
 
+static bool probe; // the extras (timer keys, banners, counter) want to know whether the screen is an OpenZoom one
+
 static void bright_task(bool on, uint32_t now) {
-    if (!on || !bright_set || !bright_pending || (int32_t)(now - bright_due) < 0) return;
+    if (!on || !((bright_set && bright_pending) || probe) || (int32_t)(now - bright_due) < 0) return;
     if (oz == OZ_YES) {
+        if (!bright_set) { probe = false; return; }
         const uint8_t p[2] = {0x00, bright};
         if (zd_screen_send(CMD_BRIGHT, p, 2)) {
             if (bright_again) {
@@ -110,6 +114,75 @@ static void bright_task(bool on, uint32_t now) {
         oz = OZ_UNKNOWN; // no answer: try again (a few times)
     } else if (oz == OZ_NO) {
         bright_pending = false;
+        probe          = false;
+    }
+}
+
+// ---- extras for the OpenZoom screen firmware: timer keys, volume banners, keystroke counter. Nothing is sent to a stock screen.
+#define CMD_VALUES 0x70
+#define CMD_TOAST 0x72
+#define CMD_TIMER 0x73
+#define SLOT_KEYS 37
+#define COUNT_EVERY_MS 2000
+static uint32_t key_count, count_sent, count_at;
+static bool     timer_running;
+static uint32_t toast_at;
+
+static bool oz_send(uint8_t cmd, const uint8_t *p, uint16_t n) {
+    if (oz == OZ_YES) return zd_screen_send(cmd, p, n);
+    if (oz == OZ_UNKNOWN) {
+        probe   = true;
+        bright_due = timer_read32();
+    }
+    return false;
+}
+
+static void toast(const char *text) {
+    uint8_t p[2 + 16];
+    uint8_t n = 0;
+    p[0] = 0;
+    p[1] = 2;
+    while (text[n] && n < 16) { p[2 + n] = (uint8_t)text[n]; n++; }
+    if (timer_elapsed32(toast_at) < 120) return; // key repeat: one banner is enough
+    if (oz_send(CMD_TOAST, p, 2 + n)) toast_at = timer_read32();
+}
+
+void zd_screen_extra_key(uint16_t keycode, bool pressed) {
+    if (!pressed) return;
+    key_count++;
+    switch (keycode) {
+        case ZD_TMR: {
+            const uint8_t p[2] = {0, timer_running ? 2 : 1}; // first press starts a stopwatch, then pause / resume
+            if (oz_send(CMD_TIMER, p, 2)) timer_running = true;
+            break;
+        }
+        case ZD_TMRX: {
+            const uint8_t p[2] = {0, 0};
+            if (oz_send(CMD_TIMER, p, 2)) timer_running = false;
+            break;
+        }
+        case ZD_POMO: {
+            const uint8_t p[4] = {0, 4, 25, 5};
+            if (oz_send(CMD_TIMER, p, 4)) timer_running = true;
+            break;
+        }
+        case KC_VOLU: toast("VOLUME UP"); break;
+        case KC_VOLD: toast("VOLUME DOWN"); break;
+        case KC_MUTE: toast("MUTE"); break;
+        case KC_MNXT: toast("NEXT TRACK"); break;
+        case KC_MPRV: toast("PREVIOUS TRACK"); break;
+        case KC_MPLY: toast("PLAY / PAUSE"); break;
+        default: break;
+    }
+}
+
+static void extra_task(bool on, uint32_t now) {
+    if (!on || oz != OZ_YES || key_count == count_sent || (int32_t)(now - count_at) < 0) return;
+    uint16_t v = key_count > 32767 ? 32767 : (uint16_t)key_count;
+    const uint8_t p[5] = {0, SLOT_KEYS, 1, (uint8_t)(v & 0xFF), (uint8_t)(v >> 8)};
+    if (zd_screen_send(CMD_VALUES, p, 5)) {
+        count_sent = key_count;
+        count_at   = now + COUNT_EVERY_MS;
     }
 }
 
@@ -282,6 +355,7 @@ void zd_keep_task(void) {
     }
     was_on = on;
     bright_task(on, now);
+    extra_task(on, now);
     if (!on || (last_host_ms && timer_elapsed32(last_host_ms) < QUIET_MS)) return;
     if (time_ok && !time_stale && (int32_t)(now - due_time) >= 0) { // a stale time is not shown as if it were right
         uint8_t p[DATETIME_LEN];

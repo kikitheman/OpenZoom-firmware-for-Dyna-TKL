@@ -17,25 +17,25 @@ keyboard firmware flashed for the keyboard-side items.
 | Connection, battery, charging, Caps | screen | status page, v5 |
 | Num / Scroll / Win lock | built | lock widget (`T_LOCK`); status byte 18 carries Num/Caps/Scroll, byte 20 bit 0 the Win lock (keyboard firmware change, not flashed) |
 | Layer name, OS mode | built | layer widget with flag 1: text `BASE|GAME|FN` is the list of names; WIN/MAC |
-| WPM | built | status byte 19 (QMK `WPM_ENABLE`), value slot 35; not flashed. Keystroke counter and key visualiser: not built |
+| WPM, keystroke counter | built | status byte 19 (QMK `WPM_ENABLE`), value slot 35; key presses counted since power-up, sent as slot 37 (max 32767, resets at power-up; not a daily count). Key visualiser: not built. Not flashed |
 | On-board quick settings menu (knob) | not built | keyboard firmware work |
 | Polling rate 1000 / 4000 / 8000 Hz | not checked | `docs/hardware.md` lists a high-speed USB PHY; not verified; needs QMK USB work |
 | 12/24 h, fonts, date, weekday | screen (clock, date) / built (fonts) | themes |
 | Week number, world clock | built | week widget; second clock widget with a time zone offset |
 | Weather | built | built-in weather page (city, temperature, high/low, humidity, wind); the PC fetches from open-meteo every 15 min. The stock frame 0xFE is still ignored |
-| Pomodoro, stopwatch, countdown | built | timer runs on the screen (command 0x73), started from the Theme tab; a banner shows when it ends. Keyboard keys to start it: not built |
+| Pomodoro, stopwatch, countdown | built | timer runs on the screen (command 0x73), started from the Theme tab or by keys: Fn+F5 stopwatch start/pause, Fn+F6 Pomodoro 25/5, Fn+Home reset (keyboard firmware, not flashed); a banner shows when it ends |
 | Now playing, progress | built (unproven with a real player) | built-in page; source is a PowerShell helper on the Windows media session. Album art: not built |
 | Audio spectrum | not built | `audio.py` exists for RGB; needs a fast frame path |
-| Volume pop-up, mic mute | not built | needs keyboard events |
-| GIF fps / scaling / static images | screen | animation upload, fit modes; fps override not built |
-| Pixel pet / Bongo Cat | not built | needs WPM |
+| Volume pop-up, mic mute | partly | banners for volume up/down, mute and media keys pressed on the keyboard (they do not show the level: the keyboard does not know it). Mic mute: no key exists on this keyboard, not built |
+| GIF fps / scaling / static images | screen | animation upload, fit modes, speed levels (the PC app sets the frame timing); no separate fps number |
+| Pixel pet / Bongo Cat | built | "Typing pet" built-in page: a cat that blinks at rest and alternates paws faster with the WPM (widget `T_PET`); pixel-exact against the host renderer, not seen on the screen |
 | Modular layouts | built | themes with pages and widgets; no drag-and-drop editor |
 | Different fonts, backgrounds, animations per theme | built | 12 presets; backgrounds, blink/pulse/rainbow/typewriter |
 | RGB colour sync | not built | |
 | Toasts (layer, low battery, PC text) | built | banner over the page (command 0x72 from the PC; layer change and low battery by themselves, options in the Theme tab). Macro toasts: not built |
-| Auto-sleep | screen | display power command; timeout setting not built |
+| Auto-sleep | screen | display power command; the keyboard blanks the screen on its idle timers; no separate timeout setting |
 | Pixel shifting | not built | |
-| Low-footprint host daemon | partly | the feed uses one HID write a second and psutil; not measured (target under 1 % CPU) |
+| Low-footprint host daemon | measured | feed collection (sensors, network, disk, window titles) took 0.58 % of one core on the owner's 24-thread PC (2026-12-15); the HID write and the optional media helper are not included |
 
 "GIF upload is broken in the latest firmware" (from the list): this refers to the manufacturer's firmware. On the
 OpenZoom screen firmware GIF upload works and was measured on hardware (10 KB/s; the stored animation survives a power cycle).
