@@ -122,6 +122,25 @@ def test_pages_of_long_messages(c_renderer, tmp_path):  # noqa: F811
         assert c == list(T.render(_plain_theme(), T.State(), page, mask=0x7F, notif=img))
 
 
+def test_the_apps_own_chain_brings_the_messages_to_the_screen(screen, monkeypatch):
+    """usb_sender, the brightness wrapper, the collector and the feeder as the Theme tab puts them together."""
+    from types import SimpleNamespace
+    from openzoom_app import hid, screenbright, screenextras as X
+    o = {"nt_show": 2, "nt_hide": ""}
+    src = X.PaneSource(spawn=lambda: None)
+    src.options, src.list = (lambda: o), list(ITEMS)
+    monkeypatch.setattr(hid, "find_raw_path", lambda: "x")
+    monkeypatch.setattr(hid, "Transport", lambda p: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(oza, "UsbLink", lambda t: screen)
+    monkeypatch.setattr(oza, "is_openzoom_screen", lambda link: True)
+    monkeypatch.setattr(oza.FastLink, "tick", lambda self, link: True)
+    collector = screenfeed.Collector.__new__(screenfeed.Collector)
+    collector.extras = [src]
+    f = screenfeed.Feeder(collector, screenbright.BrightnessSync().wrap(screenfeed.usb_sender()))
+    f._read()
+    assert screen.count == len(pages(ITEMS)) and screen.do("k 3") == 1
+
+
 def test_feeder_tells_how_many_are_new():
     calls = []
 

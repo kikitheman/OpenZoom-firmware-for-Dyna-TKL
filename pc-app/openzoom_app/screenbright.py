@@ -102,9 +102,7 @@ class BrightnessSync:
                 self.pending = True
                 raise
             self.pending = False
-        for name in ("cover", "page"):                       # these go their own way (screenfeed.Feeder)
-            if hasattr(send, name):
-                setattr(wrapped, name, getattr(send, name))
+        vars(wrapped).update(vars(send))                     # cover, page, read go their own way (screenfeed.Feeder)
         return wrapped
 
 
