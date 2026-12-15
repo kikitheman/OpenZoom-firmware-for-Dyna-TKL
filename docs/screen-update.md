@@ -1,7 +1,15 @@
 # Updating the screen firmware from the PC app
 
-Status: **built, tested on the PC against a model of the keyboard and the module's flash. Not yet run end to end with a
-release downloaded from GitHub on the owner's hardware.** The write itself (keyboard command 0x2C, block by block, read
+Status: **tested on physical hardware (one keyboard, one screen module, Windows), 2026-12-16**, with the files of the
+GitHub release v1.0.0-rc.7: download and checksum check; a real update from the older design3 image (38 blocks differed, the
+module's own firmware was saved first, every block read back identical); the skip when the module already holds the file
+("already has this firmware"); the keyboard firmware of the release flashed through the app. Reading the 152 KB takes 30 to 40
+seconds (the first build needed several minutes, fixed in rc.8). Not tested: other units, Linux, a module with the vendor's
+original firmware, a write that fails halfway (repair by repeating it is tested only by the model and by the manual tool).
+The method itself (keyboard command 0x2C, block by block, read back) was also run many times with `tools/winhid.py screen romrestore`, see
+[investigation-screen-firmware.md](investigation-screen-firmware.md).
+
+Old status line: the write itself (keyboard command 0x2C, block by block, read
 back) was run on the owner's module many times with `tools/winhid.py screen romrestore`, see
 [investigation-screen-firmware.md](investigation-screen-firmware.md).
 

@@ -10,12 +10,20 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+## v1.0.0-rc.8 (release candidate, 2026-12-16)
+
+PC app update; the keyboard firmware and the screen firmware are the same as in rc.7 (rebuilt from the same sources).
+- **Update screen firmware...** window: four steps with marks, a percentage, the elapsed time, and the result stays in the window instead of a pop-up. It tells you to **remove the top half of the keyboard** so the screen is disconnected, and to put it back on when asked.
+- Reading the module's firmware takes 30 to 40 seconds (it took several minutes): no 10 ms wait before every keyboard command.
+- Only the blocks that differ are written, and "already has this firmware" no longer claims a restart.
+- Tested on hardware with rc.7 files (see docs/screen-update.md).
+
 ## v1.0.0-rc.7 (release candidate, 2026-12-15)
 
 First release with the screen firmware as a release file and the **Update screen firmware...** button (Theme tab); the screen update was tested on hardware only up to the "already has this firmware" skip. Keyboard firmware and screen firmware of this release belong together. rc.6 had the same files but an older app wording.
 
 ### Added
-- **Update screen firmware... button** (Theme tab) **[built; tested against a model, not yet with a release on the hardware]**: fetches `openzoom_screen_<tag>.bin` from the newest GitHub release, checks checksum, size and tag, walks you through taking the top half of the keyboard off and on (the screen is disconnected meanwhile), writes only the blocks that differ, saves the module's own firmware first if it is not OpenZoom, writes and reads back every block. The release workflow now builds the screen firmware and the keyboard firmware with the screen update. See docs/screen-update.md.
+- **Update screen firmware... button** (Theme tab) **[tested on hardware with release rc.7: real update, skip when identical; see docs/screen-update.md]**: fetches `openzoom_screen_<tag>.bin` from the newest GitHub release, checks checksum, size and tag, walks you through taking the top half of the keyboard off and on (the screen is disconnected meanwhile), writes only the blocks that differ, saves the module's own firmware first if it is not OpenZoom, writes and reads back every block. The release workflow now builds the screen firmware and the keyboard firmware with the screen update. See docs/screen-update.md.
 - **One font for the whole screen** **[built; not yet on the screen]**: every page (built-in pages, menu, banners, notifications, now playing, the designs) draws in the Ubuntu font, as smooth letters in the firmware (a 55 KB set, "Ubuntu derivative OpenZoom", Ubuntu Font Licence 1.0). The Theme tab has a **Screen font** choice: Ubuntu, each look's own font, the old pixel letters, or any font file; it travels inside the theme. New widget type "rows of text" for the notification pages.
 - **Notifications pages restyled** **[built; not yet on the screen]**: they follow your look (colours, gradient, font) and show the text in the smooth letters, with the sizes measured in pixels.
 - **Notifications can be read one by one on the screen** **[HW]** (opening them with Fn+Enter): on the notifications page Fn+Enter opens the newest, Ctrl + knob or Fn+PgUp / Fn+PgDn go through them, Fn+Esc goes back (by itself after a minute). Up to 18 pages, long messages over several; a new message does not move the one being read. Needs "App and sender" or "App, sender and message" in the app. Screen command 0x7C, kept in the screen's newly tested RAM.
