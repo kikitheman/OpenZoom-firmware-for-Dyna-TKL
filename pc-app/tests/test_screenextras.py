@@ -66,3 +66,40 @@ def test_collector_merges_extras_and_survives_a_broken_one():
     c = F.Collector(monitor=None, ps=None, smi=lambda: None, ping=lambda h: None, gpu_counter=False)
     c.extras = [Bad(), Good()]
     assert c.values()[S["wx_temp"]] == 3 and c.strings() == {1: "Hi"}
+
+
+def test_colour_to_lighting_hue_and_saturation():
+    assert X.colour_to_hs("#ff0000") == (0, 255)
+    assert X.colour_to_hs("#00ff00") == (85, 255)
+    assert X.colour_to_hs("#0000ff") == (170, 255)
+    assert X.colour_to_hs("#ffffff")[1] == 0
+
+
+def test_album_art_frames():
+    import io
+    from PIL import Image
+    im = Image.new("RGB", (200, 100), (255, 0, 0))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    fr = X.art_frames(buf.getvalue())
+    assert len(fr) == 22                                     # 64 rows, 3 a frame
+    assert fr[0][1] == 0x76
+    n = (fr[0][2] << 8) | fr[0][3]
+    assert n == 7 + 2 * 64 * 3
+    assert fr[0][4:4 + 7] == bytes((0, 0, 248, 0, 40, 64, 3))
+    assert fr[0][4 + 7:4 + 9] == bytes((0xF8, 0x00))         # red as RGB565
+    assert X.art_frames(b"not a picture") == []
+
+
+def test_media_source_hands_out_art_frames_once_per_picture():
+    import base64
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (0, 255, 0)).save(buf, "PNG")
+    m = X.MediaSource(spawn=lambda: None)
+    m.art = base64.b64encode(buf.getvalue()).decode()
+    first = m.frames()
+    assert len(first) == 22 and m.frames() is first
+    m.art = ""
+    assert m.frames() == []

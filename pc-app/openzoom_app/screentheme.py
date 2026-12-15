@@ -721,7 +721,7 @@ def _builtin_widgets(k: int) -> list:
         string(6, 132, 2, STR_NOTIF_SUM, 25, _DIM)
     elif k == 3:                                                            # now playing
         text(6, 6, 2, "NOW PLAYING")
-        string(6, 44, 3, STR_MEDIA, 17, WHITE)
+        string(6, 44, 3, STR_MEDIA, 13, WHITE)         # the album art takes x 248 to 312, y 40 to 104
         bar(6, 108, 308, 12, "media_progress")
         val(6, 128, 3, "media_pos", flags=1, fg=_DIM)
         val(314, 128, 3, "media_len", flags=1, fg=_DIM, align=RIGHT)

@@ -140,7 +140,13 @@ which exist (default all) and which banners show by themselves (bit 0 layer chan
 | `0x71` | `00 slot len text` | strings: 0 now playing, 1 weather, 2 latest notification, 3 summary |
 | `0x72` | `00 seconds text` | banner over the bottom of the page (not over a picture) |
 | `0x73` | `00 op a b` | timer: 0 reset, 1 stopwatch, 2 pause/resume, 3 countdown (a:b seconds), 4 Pomodoro (a/b minutes) |
-| `0x74` | `00 mask toastflags` | built-in pages and automatic banners |
+| `0x74` | `00 mask toastflags` | built-in pages and automatic banners (mask now 6 bits) |
+| `0x76` | `00 x(2) y(2) w h` + w*h RGB565 | album art: drawn straight to the display, only while the now-playing page shows (the PC resends every 6 s; the page's art box is x 248, y 40, 64 x 64) |
+
+Quick settings menu: Fn+Enter (nav 3) opens it on the screen, knob / Fn+Up / Fn+Down move, Fn+Enter changes the item
+(brightness 100/75/50/25/10, layer and battery banners, stopwatch, pet page), Fn+Esc closes it; it closes itself after
+12 s. The settings live in RAM only. The brightness item does not tell the keyboard, which may send its own level after
+the next screen wake.
 
 Slots 0-23 and 32-34 show `--` ten seconds after the PC stops sending; the rest stay. Keyboard status frame `0x35`:
 byte 19 = WPM, byte 20 bit 0 = Windows key locked (OpenZoom keyboard firmware only).

@@ -18,6 +18,7 @@ from .weather import screen_frame
 NO_VALUE = -0x8000
 GPU_EVERY_S = 3.0
 PING_EVERY_S = 5.0
+ART_EVERY_S = 6.0
 GB = 1024.0 ** 3
 
 
@@ -240,6 +241,16 @@ class Collector:
                 pass                                 # one broken source must not stop the others
         return out
 
+    def extra_frames(self) -> list:
+        """Bulky frames (album art) from the sources; the feeder sends them now and then, not every second."""
+        out = []
+        for src in self.extras:
+            try:
+                out += getattr(src, "frames", lambda: [])()
+            except Exception:
+                pass
+        return out
+
     def strings(self) -> dict:
         out = {}
         for src in self.extras:
@@ -289,7 +300,7 @@ class Feeder:
         self.sent = 0
         self._sleep = sleep or self._stop.wait
         self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
-        self._strings, self._strings_at, self._periodic_at = {}, -1e9, -1e9
+        self._strings, self._strings_at, self._periodic_at, self._art_at = {}, -1e9, -1e9, -1e9
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -315,6 +326,10 @@ class Feeder:
                 for slot, text in strs.items():
                     if self._strings.get(slot) != text or time.monotonic() - self._strings_at >= 5.0:
                         frames.append(string_frame(slot, text))
+                ex = getattr(self.collector, "extra_frames", None)
+                if ex and time.monotonic() - self._art_at >= ART_EVERY_S:   # the screen's page redraw wipes the art: send it again
+                    self._art_at = time.monotonic()
+                    frames += ex()
                 periodic = getattr(self.collector, "periodic", None)    # settings the screen forgets at power-off, resent
                 if periodic and time.monotonic() - self._periodic_at >= 30.0:
                     frames += periodic()

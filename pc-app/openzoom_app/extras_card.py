@@ -65,6 +65,11 @@ def build(tab, parent):
     ttk.Label(c, text="Banners the screen shows by itself").pack(anchor="w", pady=(6, 0))
     ttk.Checkbutton(c, text="Layer change", variable=tab._var("toast_layer", "bool"), command=lambda: _pages(tab)).pack(anchor="w")
     ttk.Checkbutton(c, text="Low battery", variable=tab._var("toast_battery", "bool"), command=lambda: _pages(tab)).pack(anchor="w")
+    row = ttk.Frame(c)
+    row.pack(fill="x", pady=(6, 0))
+    ttk.Button(row, text="Set keyboard lighting to the theme's accent colour", command=lambda: sync_lighting(tab)).pack(side="left")
+    ttk.Label(c, text="Uses the Keyboard tab's connection (connect there first); it changes the lighting colour, not the effect.",
+              foreground="gray", wraplength=360, justify="left").pack(anchor="w")
     ttk.Label(c, text="Timer on the screen").pack(anchor="w", pady=(6, 0))
     row = ttk.Frame(c)
     row.pack(fill="x", pady=(2, 0))
@@ -83,6 +88,21 @@ def build(tab, parent):
     ttk.Entry(row, textvariable=tab.x_toast, width=26).pack(side="left")
     ttk.Button(row, text="Show banner", command=lambda: send(tab, [X.toast_frame(tab.x_toast.get(), 5)])).pack(side="left", padx=4)
     ttk.Label(c, textvariable=tab.x_msg, foreground="gray", wraplength=360, justify="left").pack(anchor="w", pady=(4, 0))
+
+
+def sync_lighting(tab):
+    """Keyboard lighting hue / saturation from the theme's connection (accent) colour, through the Keyboard tab's VIA link."""
+    kbd = getattr(tab.winfo_toplevel(), "kbd_tab", None)
+    via = getattr(kbd, "via", None)
+    if not via:
+        tab.x_msg.set("Connect the keyboard on the Keyboard tab first.")
+        return
+    try:
+        hue, sat = X.colour_to_hs(tab.o.get("accent") or "#00ffff")
+        via.rgb_set("color", hue, sat)
+        tab.x_msg.set("Lighting colour set (hue %d, saturation %d). Save it on the Keyboard tab to keep it." % (hue, sat))
+    except Exception as e:
+        tab.x_msg.set("Could not set the lighting: %s" % e)
 
 
 def _countdown(tab):

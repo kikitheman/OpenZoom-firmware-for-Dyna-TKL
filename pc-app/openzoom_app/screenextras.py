@@ -180,10 +180,17 @@ class NotificationSource:
 
 _MEDIA_PS = r"""
 $ErrorActionPreference='Stop'
+$null=[Windows.Storage.Streams.DataReader,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$lastKey=''
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]
 $aw=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
 function W($op,$t){$m=$aw.MakeGenericMethod($t);$k=$m.Invoke($null,@($op));$k.Wait(-1)|Out-Null;$k.Result}
+function Art($p){try{$th=$p.Thumbnail;if(!$th){return $null}
+ $st=W ($th.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+ $n=[uint32]$st.Size;if($n -gt 1500000){return $null}
+ $r=New-Object Windows.Storage.Streams.DataReader($st);W ($r.LoadAsync($n)) ([uint32])|Out-Null
+ $b=New-Object byte[] $n;$r.ReadBytes($b);[Convert]::ToBase64String($b)}catch{$null}}
 $mgr=W ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 while($true){
   $o=@{}
@@ -193,6 +200,8 @@ while($true){
       $p=W ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
       $t=$s.GetTimelineProperties();$i=$s.GetPlaybackInfo()
       $o=@{artist=$p.Artist;title=$p.Title;pos=[int]$t.Position.TotalSeconds;len=[int]$t.EndTime.TotalSeconds;playing=([int]$i.PlaybackStatus -eq 4)}
+      $key=$p.Artist+'|'+$p.Title
+      if($key -ne $lastKey){$lastKey=$key;$a=Art $p;$o['art']=if($a){$a}else{''}}
     }
   }catch{}
   [Console]::Out.WriteLine(($o|ConvertTo-Json -Compress));[Console]::Out.Flush()
@@ -211,7 +220,8 @@ def parse_media(line: str):
         return None
     try:
         return {"artist": str(d.get("artist") or ""), "title": str(d.get("title") or ""), "pos": max(0, int(d.get("pos") or 0)),
-                "len": max(0, int(d.get("len") or 0)), "playing": bool(d.get("playing"))}
+                "len": max(0, int(d.get("len") or 0)), "playing": bool(d.get("playing")),
+                "art": d.get("art") if isinstance(d.get("art"), str) else None}      # base64 picture, only sent when the track changes
     except (ValueError, TypeError):
         return None
 
@@ -222,6 +232,8 @@ class MediaSource:
 
     def __init__(self, spawn=None):
         self.spawn, self.info = spawn, None
+        self.art = ""                         # base64 of the current track's picture
+        self._art_frames, self._art_src = [], None
         self._proc = None
         self._lock = threading.Lock()
 
@@ -250,8 +262,13 @@ class MediaSource:
         p = self._proc
         try:
             for line in p.stdout:
+                m = parse_media(line)
                 with self._lock:
-                    self.info = parse_media(line)
+                    if m and m["art"] is not None:
+                        self.art = m["art"]               # a new track: its picture, or "" for none
+                    self.info = m
+                    if m is None:
+                        self.art = ""
         except Exception:
             pass
 
@@ -277,6 +294,19 @@ class MediaSource:
             v[S["media_progress"]] = min(100, round(100 * m["pos"] / m["len"]))
         return v
 
+    def frames(self):
+        """The album art frames of the current track (built once per picture)."""
+        import base64
+        with self._lock:
+            art = self.art
+        if art != self._art_src:
+            self._art_src = art
+            try:
+                self._art_frames = art_frames(base64.b64decode(art)) if art else []
+            except Exception:
+                self._art_frames = []
+        return self._art_frames
+
     def strings(self):
         with self._lock:
             m = self.info
@@ -284,6 +314,49 @@ class MediaSource:
             return {T.STR_MEDIA: ""}
         text = " - ".join(x for x in (m["artist"], m["title"]) if x)
         return {T.STR_MEDIA: ("" if m["playing"] else "(paused) ") + text}
+
+
+# ------------------------------------------------------------------ album art
+
+ART_X, ART_Y, ART_SIZE, ART_ROWS = 248, 40, 64, 3      # where the now-playing page leaves room for it; rows per frame
+
+
+def art_frames(image_bytes: bytes, x: int = ART_X, y: int = ART_Y, size: int = ART_SIZE):
+    """A picture file (PNG, JPEG...) -> the 0x76 frames that draw it size x size at x, y (RGB565, 3 rows a frame).
+    [] if it cannot be read."""
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        w, h = im.size
+        side = min(w, h)
+        im = im.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side)).resize((size, size), Image.LANCZOS)
+    except Exception:
+        return []
+    raw = im.tobytes()
+    px = [tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)]
+    frames = []
+    for r in range(0, size, ART_ROWS):
+        rows = min(ART_ROWS, size - r)
+        pay = bytearray((0, x >> 8, x & 255, (y + r) >> 8, (y + r) & 255, size, rows))
+        for (R, G, B) in px[r * size:(r + rows) * size]:
+            v = (R >> 3) << 11 | (G >> 2) << 5 | (B >> 3)
+            pay += bytes((v >> 8, v & 255))
+        frames.append(screen_frame(0x76, bytes(pay)))
+    return frames
+
+
+# ------------------------------------------------------------------ keyboard lighting from the theme
+
+def colour_to_hs(colour: str):
+    """'#rrggbb' -> (hue, saturation), both 0 to 255 as the keyboard's lighting (QMK / VIA) takes them."""
+    import colorsys
+    c = colour.strip().lstrip("#")
+    if len(c) != 6:
+        raise ValueError("colour must be #rrggbb")
+    r, g, b = (int(c[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    h, s, _v = colorsys.rgb_to_hsv(r, g, b)
+    return min(255, round(h * 255)), min(255, round(s * 255))
 
 
 # ------------------------------------------------------------------ the screen's timer, toasts, page selection

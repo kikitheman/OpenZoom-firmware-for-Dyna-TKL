@@ -669,6 +669,23 @@ TH_CODE static void menu_nav(uint8_t dir) {
     menu_until = ms_now + 12000u;
 }
 
+// Album art: command 0x76 `00 x(2) y(2) w h` + w*h RGB565 pixels (big endian): drawn straight to the display, but only while the
+// now-playing page is the one showing (the page redraw wipes it, so the PC sends the picture again every few seconds).
+TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
+    uint32_t x = (uint32_t)p[1] << 8 | p[2], y = (uint32_t)p[3] << 8 | p[4], w = p[5], h = p[6];
+    uint32_t tp = page ? page - 1u : 0u;
+    if (n < 8 || !w || !h || n != 7u + 2u * w * h || x + w > TH_W || y + h > TH_H || !page || up.active || menu_on || toast_on ||
+        !power_on || tp < th_pages || tp - th_pages >= th_nb || th_bk[tp - th_pages] != 3) {
+        return;
+    }
+    lcd_window((uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h);
+    lcd_begin(0x2C);
+    for (uint32_t i = 0; i < 2u * w * h; i++) {
+        ssi_put(p[7 + i]);
+    }
+    lcd_end();
+}
+
 TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
     if (cmd == 0x72 && n >= 3) { // toast from the PC: 00 seconds text
         char     t[TH_TEXT_MAX + 1];
@@ -766,6 +783,9 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     }
     if (cmd == 0x31 || cmd == 0x32 || cmd == 0x35 || cmd == 0x38 || cmd == 0x39) {
         send_ack(cmd);
+    }
+    if (cmd == 0x76) {
+        handle_art(p, n);
     }
     if (cmd >= 0x72 && cmd <= 0x74) {
         handle_ext(cmd, p, n);
