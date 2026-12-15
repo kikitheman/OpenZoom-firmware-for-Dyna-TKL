@@ -159,3 +159,36 @@ def test_screen_receive_ring_in_c(tmp_path):
     subprocess.run([gcc, "-O1", "-Wall", "-Wextra", "-Werror", "-o", exe, src], check=True, env=env)
     r = subprocess.run([exe], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout
+
+
+def test_self_test_report():
+    asked = []
+
+    def screen(value, status=0):
+        return FakeLink(lambda c, p: asked.append((c, p)) or reply(status, value))
+    good = oza.self_test(screen(0x1F | 96 << 8 | 96 << 16), oza.SELFTEST_RUN)
+    assert asked == [(0x78, b"\x00\xfc")]
+    assert good["ram_ok"] and good["speed_ok"] and good["flash_ok"] and good["measured_mhz"] == good["mhz"] == 96
+    assert "good" in oza.self_test_text(good) and "WRONG" not in oza.self_test_text(good)
+    bad = oza.self_test(screen(0x0F | 96 << 8 | 48 << 16))
+    assert "checksum WRONG" in oza.self_test_text(bad) and "now at 48 MHz" in oza.self_test_text(bad)
+    ram = oza.self_test(screen(0x01 | 48 << 16 | 3 << 24))
+    assert "FAILED" in oza.self_test_text(ram) and "0x11006800" in oza.self_test_text(ram)
+    assert "not run" in oza.self_test_text(oza.self_test(screen(48 << 16)))
+    assert oza.self_test(screen(7, 1)) is None and oza.self_test(FakeLink(lambda c, p: None)) is None
+
+
+def test_screen_ram_test_in_c(tmp_path):
+    """firmware/screen/app/selftest.h built for the PC: good memory passes, bad and aliased memory is found."""
+    import subprocess
+    import pytest
+    from test_screenbright import _gcc
+    gcc = _gcc()
+    if not gcc:
+        pytest.skip("no host C compiler")
+    src = os.path.join(HERE, "..", "..", "firmware", "screen", "app", "test", "selftest_host.c")
+    exe = str(tmp_path / "selftest_host.exe")
+    env = dict(os.environ, PATH=os.path.dirname(gcc) + os.pathsep + os.environ.get("PATH", ""))
+    subprocess.run([gcc, "-O1", "-Wall", "-Wextra", "-Werror", "-o", exe, src], check=True, env=env)
+    r = subprocess.run([exe], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout

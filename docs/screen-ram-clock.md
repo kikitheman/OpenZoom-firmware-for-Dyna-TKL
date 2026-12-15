@@ -1,6 +1,6 @@
 # Screen module: more RAM and a 96 MHz CPU (investigation, 2026-12-15)
 
-Investigation only: nothing here is implemented. Tags: **V** verified (our analysis of the boot ROM and the stock
+Sections 1 and 2 are the investigation; section 3 is the test image built from it (not yet run on the module). Tags: **V** verified (our analysis of the boot ROM and the stock
 firmware, or our own hardware results), **S** FR800x SDK headers (addresses and layouts only), **I** inference,
 **U** unknown. The ROM and stock-firmware analysis stays private; only conclusions are written here.
 
@@ -64,21 +64,31 @@ Solid fills (DMA) and pictures read from flash (cache misses) gain less. Power u
   independent (above), but the cache's bus runs at the CPU clock. **U**
 - Recovery in either case is the usual screen write through the ROM boot loader, which does not depend on our firmware.
 
-## 3. Proposed test image (one write, self-checking)
+## 3. Test image `selftest1` (built 2026-12-15, not yet run on the module)
 
-Built on top of `speed1`, with checks that keep a failed test from affecting normal use:
+`speed1` plus a self-test that runs **only on request**, not at every start as first planned: if the CPU stops at
+96 MHz, unplugging the screen cable brings it back at 48 MHz, with no screen write needed.
 
-1. **RAM test at start:** write and read back patterns over 0x11005C00 to 0x1100C000. Report the result. Nothing uses
-   the area yet.
-2. **Clock test:** switch to 96 MHz through the ROM's own routine (so its delay value is right too). Measure the CPU
-   clock against the UART, whose clock does not change: count cycles while sending bytes at a known baud rate. Then
-   compare a checksum of 16 KB of our own image in flash with one taken at 48 MHz. On any difference, or a measured
-   clock that is not about 96 MHz, switch back to 48 MHz at once and stay there.
-3. Fix the 48 MHz case on the way: set the clock through the ROM routine, so its value says 48, not 8.
-4. Report everything through command 0x78 (`00 FD`: RAM result, measured MHz, clock in use) and in the start-up
-   letters on the UART.
-5. SysTick, `delay_ms`, the timings and the backlight PWM take the clock in use from one variable.
+`python -m openzoom_app.oza --self-test run` (in `pc-app/`, with the PC app closed), command `0x78 00 FC`:
 
-If both pass on the module, the next build moves the stack to 0x1100C000, gives the linker the 36 KB, moves the theme
-code back to RAM and enlarges the receive ring. Recommended order: test the `speed1` image first, so quad, DMA and the
-interrupt are known before more changes.
+1. **RAM:** patterns over 0x11005C00 to 0x1100C000 (25 KB), all written before they are read back, then inverted.
+2. **Clock** (only if the RAM is good): the test code is copied to 0x11006000 and runs there, so this also tries running
+   code from the new RAM. It times 12 bytes on the UART (whose clock does not change) and sums the whole firmware area in
+   flash with an emptied cache, at 48 MHz and again at 96 MHz.
+3. Measured 93 to 99 MHz and the same sum: the CPU stays at 96 MHz until the screen restarts. Otherwise it goes back to
+   48 MHz at once. Starting an upload or deleting an animation or theme also goes back to 48 MHz first, so flash is
+   only written at the proven clock.
+
+`--self-test show` (`00 FD`) repeats the last result, `--self-test stop` (`00 FB`) goes back to 48 MHz. Answer value:
+bit 0 RAM tested, 1 RAM good, 2 clock tested, 3 speed right, 4 flash sum right; bits 8-15 measured MHz; 16-23 MHz in
+use; 24-31 first bad KB. `--draw-times` before and after gives the gain.
+
+Also changed: the start-up sets 48 MHz through the ROM's routine, so the ROM's own delays are right (they assumed
+8 MHz); the tick, delays, timings and the backlight PWM follow the clock in use.
+
+**Checked on the PC only:** the build has no warnings; the RAM test finds stuck bits, aliased addresses and missing memory
+in a host test; flash routines, interrupt and clock test call nothing outside RAM and ROM (disassembly); 236 bytes of
+the old RAM area are free. The measurement takes the 48 MHz as given: it checks the ratio, not the absolute clock.
+
+**If both pass**, the next build moves the stack to 0x1100C000, gives the linker the 36 KB, moves the theme code back to
+RAM and enlarges the receive ring. A pass is one short test: 96 MHz becomes the default only after longer use.

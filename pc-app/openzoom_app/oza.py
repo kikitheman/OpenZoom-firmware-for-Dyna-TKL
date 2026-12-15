@@ -672,6 +672,37 @@ def draw_times(link: UsbLink):
     return (st[1] & 0xFFFF) / 10, (st[1] >> 16) / 10
 
 
+SELFTEST_STOP, SELFTEST_RUN, SELFTEST_RESULT = 0xFB, 0xFC, 0xFD
+
+
+def self_test(link: UsbLink, what: int = SELFTEST_RESULT):
+    """The screen's RAM and 96 MHz self-test (docs/screen-ram-clock.md). SELFTEST_RUN runs it and, if all is right,
+    leaves the CPU at 96 MHz until the screen restarts; SELFTEST_STOP goes back to 48 MHz; SELFTEST_RESULT only asks.
+    -> dict, or None (no answer, refused during an upload, or a firmware without the test)."""
+    st = _status(link.request(CMD_FAST, bytes((0, what)), timeout=2.0))
+    if not st or st[0]:
+        return None
+    v = st[1]
+    return {"ram_tested": bool(v & 1), "ram_ok": bool(v & 2), "clock_tested": bool(v & 4), "speed_ok": bool(v & 8),
+            "flash_ok": bool(v & 16), "measured_mhz": (v >> 8) & 0xFF, "mhz": (v >> 16) & 0xFF, "bad_kb": v >> 24}
+
+
+def self_test_text(r) -> str:
+    if not r["ram_tested"]:
+        lines = ["Self-test: not run since the screen started."]
+    elif not r["ram_ok"]:
+        lines = ["RAM 0x11005C00 to 0x1100C000: FAILED, first bad word in KB %d (0x%08X). Clock test skipped."
+                 % (r["bad_kb"], 0x11005C00 + 1024 * r["bad_kb"])]
+    else:
+        lines = ["RAM 0x11005C00 to 0x1100C000 (25 KB): good"]
+        if r["clock_tested"]:
+            lines.append("96 MHz: measured %d MHz (%s), flash checksum %s"
+                         % (r["measured_mhz"], "right" if r["speed_ok"] else "WRONG",
+                            "right" if r["flash_ok"] else "WRONG"))
+    lines.append("CPU now at %d MHz" % r["mhz"])
+    return "\n".join(lines)
+
+
 class FastLink:
     """Keeps the keyboard-to-screen link at 921600 baud while live data flows (both ends drop back to 115200 3 s
     after the last upload command, 0x60-0x64). tick(link) every frame: it switches once, then sends a harmless
@@ -826,6 +857,9 @@ def main(argv=None):
                          "(7 = all, the default; 0 = as before); -1 shows the current mode")
     ap.add_argument("--draw-times", action="store_true",
                     help="last and slowest full page draw since the display mode was set")
+    ap.add_argument("--self-test", choices=("run", "show", "stop"),
+                    help="screen RAM and 96 MHz test: run it (the CPU stays at 96 MHz until the screen restarts if all "
+                         "is right), show the last result, or stop (back to 48 MHz). If the screen freezes: unplug it")
     a = ap.parse_args(argv)
     img = None
     if a.file:
@@ -843,7 +877,8 @@ def main(argv=None):
             MAX_IMAGE // 1024))
         if a.save:
             open(a.save, "wb").write(img)
-    if a.dry_run or (img is None and not a.delete and not a.stats and a.display_mode is None and not a.draw_times):
+    if a.dry_run or (img is None and not a.delete and not a.stats and a.display_mode is None and not a.draw_times
+                     and not a.self_test):
         return 0
     path = hidt.find_raw_path()
     if not path:
@@ -870,6 +905,15 @@ def main(argv=None):
                   "receive ring lost %d byte(s)" % (m, "on" if m & FAST_QUAD else "off", "on" if m & FAST_DMA else "off",
                                                     "on" if m & FAST_IRQ else "off", fails, lost))
             return 0
+        if a.self_test:
+            res = self_test(link, {"run": SELFTEST_RUN, "show": SELFTEST_RESULT, "stop": SELFTEST_STOP}[a.self_test])
+            if res is None:
+                print("No result: this screen firmware has no self-test, an upload is running, or the screen stopped "
+                      "(then unplug its cable and plug it in again).")
+                return 1
+            print(self_test_text(res))
+            good = res["ram_ok"] and res["speed_ok"] and res["flash_ok"]
+            return 0 if a.self_test != "run" or good else 1
         if a.draw_times:
             d = draw_times(link)
             if d is None:

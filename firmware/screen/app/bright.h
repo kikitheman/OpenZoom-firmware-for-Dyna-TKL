@@ -22,7 +22,9 @@
 #define PWM_CH 4                      // PA4 function 6 = PWM4
 #define PWM_BIT (1u << PWM_CH)
 #define BL_MIN 5                      // percent: the screen never goes fully black through this command
+#ifndef BL_PRESCALE
 #define BL_PRESCALE 15                // PWM clock = system clock / (BL_PRESCALE + 1) as the SDK's pwm_init uses it (assumption)
+#endif
 #define BL_PERIOD 99                  // 100 steps, 1 % each
 #define PA4_MUX_SHIFT 16              // port A mux register at SYS_BASE + 0x20, 4 bits per pin
 #define PA4_FUNC_PWM 6u

@@ -44,8 +44,11 @@
 #define SYST_RVR 0xE000E014UL
 #define SYST_CVR 0xE000E018UL
 
-#define CPU_HZ 48000000UL
-#define CLOCK_SELECT_48MHZ 4 // boot ROM clock table: 0 = 8, 1 = 16, 2 = 24, 3 = 32, 4 = 48, 5 = 96 MHz
+// The boot ROM's clock routine: sets the select bits (SYS_BASE bits 0-2) and remembers the MHz for the ROM's own delays.
+#define ROM_SET_PCLK ((void (*)(uint32_t))0x0001C49DUL)
+#define CLOCK_SELECT_48MHZ 4u // boot ROM clock table: 0 = 8, 1 = 16, 2 = 24, 3 = 32, 4 = 48, 5 = 96 MHz
+#define CLOCK_SELECT_96MHZ 5u // only after the self-test (command 0x78 00 FC)
+static uint32_t clk_mhz = 48; // the CPU clock in use: tick, delays, timings and the backlight PWM follow it
 
 #define PA2 (1u << 2) // display reset
 #define PA3 (1u << 3) // display tearing signal (input, unused)
@@ -103,8 +106,8 @@ static void delay_loops(uint32_t n) {
         __asm__ volatile("nop");
     }
 }
-static void delay_ms(uint32_t ms) { // at least ms milliseconds at 48 MHz (about 4 cycles a pass)
-    delay_loops(ms * 12000u);
+static void delay_ms(uint32_t ms) { // at least ms milliseconds (about 4 cycles a pass)
+    delay_loops(ms * 250u * clk_mhz);
 }
 
 static void uart_putc(char c) {
@@ -127,8 +130,8 @@ static void pa_write(uint32_t mask, int high) {
 }
 
 TH_CODE static void clock_setup(void) {
-    REG(SYS_BASE) = (REG(SYS_BASE) & ~7u) | CLOCK_SELECT_48MHZ;
-    REG(SYST_RVR) = CPU_HZ / 1000u - 1u;
+    ROM_SET_PCLK(CLOCK_SELECT_48MHZ);
+    REG(SYST_RVR) = clk_mhz * 1000u - 1u;
     REG(SYST_CVR) = 0;
     REG(SYST_CSR) = 5; // processor clock, counter on, no interrupt
 }
@@ -140,6 +143,7 @@ static void tick_poll(void) {
     }
 }
 
+#define BL_PRESCALE (clk_mhz / 3u - 1u) // 15 at 48 MHz, 31 at 96: the same 30 kHz
 #include "bright.h"
 
 TH_CODE static void gpio_setup(void) {
@@ -1081,8 +1085,125 @@ TH_CODE static uint32_t dma_fill(uint16_t colour, uint32_t n) {
 // slowest full page draw in 0.1 ms (low and high 16 bits). Not kept: every start begins with FAST_DEFAULT.
 static uint16_t draw_last, draw_worst; // full page draws, 0.1 ms
 
+// ---------------------------------------------------------------- self-test: more RAM, 96 MHz (docs/screen-ram-clock.md)
+//
+// Only on request (0x78 00 FC), never at start: if the CPU stops at 96 MHz, unplugging the screen brings it back.
+// 1. Pattern test of the RAM above the stack, 0x11005C00 to 0x1100C000. 2. If it passed, the clock test is copied there
+// (so it also runs from there, not from flash) and compares 96 MHz with 48: the time to send 12 bytes on the UART, whose
+// own clock does not change, and a checksum of the firmware area read from flash with an empty cache.
+// 3. Both right: the CPU stays at 96 MHz until the next start, 0x78 00 FB or an upload; else back to 48 MHz at once.
+#define HI_RAM 0x11005C00UL
+#define HI_RAM_END 0x1100C000UL
+#define HI_CODE __attribute__((section(".hi.text"), noinline))
+#define RT_CODE TH_CODE
+#define RT_WRITE(i, v) (REG(HI_RAM + 4u * (i)) = (v))
+#define RT_READ(i) REG(HI_RAM + 4u * (i))
+#include "selftest.h"
+
+extern uint32_t __hi_load[], __hi_start[], __hi_end[];
+
+// Bits: 0 RAM tested, 1 RAM good, 2 clock tested, 3 speed right, 4 flash checksum right; 8-15 measured MHz;
+// 16-23 MHz in use; 24-31 first bad KB of the RAM area.
+static uint32_t test_result;
+static uint32_t test_report(void) {
+    return test_result | clk_mhz << 16;
+}
+
+HI_CODE static void clk_set(uint32_t select, uint32_t mhz) {
+    uint32_t primask;
+    __asm__ volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
+    ROM_SET_PCLK(select);
+    __asm__ volatile("dsb\n isb" ::: "memory");
+    clk_mhz       = mhz;
+    REG(SYST_RVR) = mhz * 1000u - 1u;
+    REG(SYST_CVR) = 0;
+    __asm__ volatile("msr primask, %0" ::"r"(primask) : "memory");
+}
+
+HI_CODE static uint32_t clk_uart_cycles(void) { // CPU cycles for 12 bytes (about 1 ms at 115200: the receive FIFO holds it)
+    uint32_t primask;
+    __asm__ volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
+    uart_putc('T'); // like the start-up letters: the keyboard skips what is not a frame
+    while (!(REG(UART0_BASE + 0x14) & 0x40)) {
+    }
+    uint32_t t0 = REG(0xE0001004UL);
+    for (uint32_t i = 0; i < 12u; i++) {
+        uart_putc('T');
+    }
+    while (!(REG(UART0_BASE + 0x14) & 0x40)) {
+    }
+    t0 = REG(0xE0001004UL) - t0;
+    __asm__ volatile("msr primask, %0" ::"r"(primask) : "memory");
+    return t0;
+}
+
+HI_CODE static uint32_t clk_flash_sum(void) {
+    FL_BEGIN();
+    FL_DONE(); // cache off and on: emptied, so the flash is really read
+    uint32_t sum = 0;
+    for (uint32_t a = 0; a < 0x26000u; a += 4u) {
+        sum = (sum << 1 | sum >> 31) + REG(XIP + a);
+        if (!(a & 0x3FFu)) {
+            tick_poll();
+        }
+    }
+    return sum;
+}
+
+HI_CODE static void clk_test(void) {
+    uint32_t cycles = clk_uart_cycles(), sum = clk_flash_sum();
+    clk_set(CLOCK_SELECT_96MHZ, 96);
+    uint32_t mhz = (clk_uart_cycles() * 48u + cycles / 2u) / cycles;
+    uint32_t ok  = (mhz >= 93u && mhz <= 99u ? 8u : 0u) | (clk_flash_sum() == sum ? 16u : 0u);
+    if (ok != 24u) {
+        clk_set(CLOCK_SELECT_48MHZ, 48);
+        FL_BEGIN();
+        FL_DONE(); // nothing read at 96 MHz stays in the cache
+    }
+    test_result |= 4u | ok | (mhz > 255u ? 255u : mhz) << 8;
+}
+
+TH_CODE static void clk_normal(void) { // back to 48 MHz (clk_set is in place whenever the clock is not 48)
+    if (clk_mhz != 48u) {
+        clk_set(CLOCK_SELECT_48MHZ, 48);
+        bl_apply();
+    }
+}
+
+TH_CODE static void self_test(void) {
+    clk_normal();
+    uint32_t words = (HI_RAM_END - HI_RAM) / 4u, bad = ram_test(words);
+    test_result = bad == words ? 3u : 1u | (bad / 256u) << 24;
+    if (bad != words) {
+        return;
+    }
+    for (uint32_t *s = __hi_load, *d = __hi_start; d < __hi_end;) {
+        *d++ = *s++;
+    }
+    __asm__ volatile("dsb\n isb" ::: "memory");
+    clk_test();
+    bl_apply(); // the backlight PWM follows the clock
+}
+
 TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
     if (n < 2) {
+        return;
+    }
+    if (p[1] >= 0xFB && p[1] <= 0xFD) { // FB: back to 48 MHz, FC: run the self-test, FD: its last result
+        if (p[1] != 0xFD && up.active) {
+            send_reply(0x78, 1, test_report()); // not during an upload
+            return;
+        }
+        if (p[1] == 0xFC) {
+            self_test();
+        } else if (p[1] == 0xFB) {
+            clk_normal();
+        }
+        if (p[1] != 0xFD) {
+            draw_worst  = 0;
+            page_change = 1; // draw again (and time it) at the clock in use
+        }
+        send_reply(0x78, 0, test_report());
         return;
     }
     if (p[1] == 0xFF) {
@@ -1303,7 +1424,7 @@ static void oza_task(int first) {
         page_change = 1; // the display no longer holds frame j-1: redraw from the key frame
         return;
     }
-    uint32_t took = (REG(DWT_CYCCNT) - t0) / (CPU_HZ / 10000u);
+    uint32_t took = (REG(DWT_CYCCNT) - t0) / (clk_mhz * 100u);
     oza.cur = j;
     uint32_t d = oza_delay(j);
     play_stat.sum += took;
@@ -1406,6 +1527,10 @@ static void app(void) {
     for (;;) {
         uart_rx_poll();
         if (up_cmd) {
+            const uint8_t *q = (const uint8_t *)up_buf;
+            if (up_cmd == 0x60 || (up_cmd == 0x63 && (q[1] == 2 || q[1] == 3))) {
+                clk_normal(); // flash is erased and written at the proven clock only
+            }
             upload_command();
             continue;
         }
@@ -1438,7 +1563,7 @@ static void app(void) {
                 dirty_status = dirty_time = 0;
                 uint32_t t0  = REG(0xE0001004UL);
                 draw_status(1);
-                uint32_t t = (REG(0xE0001004UL) - t0) / (CPU_HZ / 10000u);
+                uint32_t t = (REG(0xE0001004UL) - t0) / (clk_mhz * 100u);
                 draw_last  = (uint16_t)(t > 0xFFFFu ? 0xFFFFu : t);
                 draw_worst = draw_last > draw_worst ? draw_last : draw_worst;
             } else if (page == PAGE_UPLOAD) {
