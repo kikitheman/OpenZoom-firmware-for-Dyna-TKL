@@ -7,7 +7,7 @@ from tkinter import ttk
 from . import screenextras as X, screenfeed, screentheme as T, settings, weather
 
 PAGES = (("bp_system", "System monitor"), ("bp_weather", "Weather"), ("bp_notif", "Notifications"),
-         ("bp_media", "Now playing"), ("bp_timer", "Timer"), ("bp_pet", "Typing pet"))
+         ("bp_media", "Now playing"), ("bp_timer", "Timer and Pomodoro"), ("bp_pet", "Typing pet"))
 
 
 def page_mask(o) -> int:
@@ -58,15 +58,23 @@ def send(tab, frames):
     threading.Thread(target=run, daemon=True).start()
 
 
-def build(tab, parent):
+def build_pages(tab, parent):
+    """The "Pages on the screen" card, at the top of the options: which built-in pages the knob and Fn+PgUp / PgDn go through."""
+    from . import spectrum_card
     tab.x_msg = tk.StringVar(value="")
-    c = tab._card(parent, "Screen extras")
-    ttk.Label(c, text="Pages the screen firmware adds after the theme's own (cycle with the knob or Fn key):",
-              wraplength=360, justify="left").pack(anchor="w")
+    c = tab._card(parent, "Pages on the screen")
     grid = ttk.Frame(c)
-    grid.pack(fill="x", pady=(2, 6))
-    for i, (key, label) in enumerate(PAGES):
-        ttk.Checkbutton(grid, text=label, variable=tab._var(key, "bool"), command=lambda: _pages(tab)).grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 10))
+    grid.pack(fill="x")
+    for i, (key, label) in enumerate(PAGES + (("bp_spectrum", "Audio spectrum"),)):
+        changed = (lambda: spectrum_card.toggled(tab)) if key == "bp_spectrum" else (lambda: _pages(tab))
+        ttk.Checkbutton(grid, text=label, variable=tab._var(key, "bool"), command=changed).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 12))
+    ttk.Label(c, text="Untick a page and the screen skips it at once. The status page and the picture always stay. The app tells the "
+                      "screen again at every start; without the app the screen shows its usual pages.", foreground="gray", wraplength=330,
+              justify="left").pack(anchor="w", pady=(6, 0))
+
+
+def build(tab, parent):
+    c = tab._card(parent, "Screen extras")
     ttk.Label(c, text="Data for those pages (needs the live feed)").pack(anchor="w")
     row = ttk.Frame(c)
     row.pack(fill="x", pady=(2, 0))

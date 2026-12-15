@@ -43,7 +43,7 @@ def build(tab, parent):
               justify="left").pack(anchor="w", pady=(6, 0))
 
 
-def preview(tab, img, page):
+def preview(tab, img, page, mask):
     """The page as the screen shows it, with the track that is playing or an example."""
     media = getattr(tab, "x_sources", {}).get("media")
     info = media.info if media else None
@@ -52,7 +52,7 @@ def preview(tab, img, page):
     S = T.SLOTS
     st = T.State(values={S["media_pos"]: 83, S["media_left"]: -148, S["media_progress"]: 36}, strings=["", "", "", "", artist, title],
                  ms=tab.preview_ms)
-    px = list(T.render(img, st, page, media=T.now_playing_page(tab.o, artist, title)))
+    px = list(T.render(img, st, page, mask, media=T.now_playing_page(tab.o, artist, title)))
     if tab.o.get("np_cover"):
         data = media.cover()[1] if info else b""
         for i in range(T.COVER ** 2):

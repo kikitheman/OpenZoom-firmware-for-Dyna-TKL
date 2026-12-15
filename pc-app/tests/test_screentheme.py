@@ -528,3 +528,31 @@ def test_song_name_rows():
     assert texts("I Troldskog Faren Vild") == [(2, "I Troldskog"), (2, "Faren Vild")]      # too long for that: small ones
     assert len(texts("word " * 40)) == 4 and texts("word " * 40)[-1][1].endswith("...")
     assert not any(w.slot == T.SLOTS["media_left"] for w in T.now_playing_widgets({}, "A", "B") if w.type == T.T_VALUE)
+
+
+def test_unticked_pages_leave_the_screen_and_the_preview(tmp_path, monkeypatch):
+    import tkinter as tk
+    from openzoom_app import extras_card, settings, spectrum_card, theme_tab
+    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "s.json"))
+    sent = []
+    monkeypatch.setattr(extras_card, "send", lambda tab, frames: sent.extend(frames))
+    monkeypatch.setattr(theme_tab.ThemeTab, "_feed_toggled", lambda self: None)
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    try:
+        tab = theme_tab.ThemeTab(root, lambda *a: None)
+        for key in ("bp_timer", "bp_pet"):
+            tab.v[key].set(False)
+        extras_card._pages(tab)
+        tab._refresh_now()
+        names = tab.page_cb.cget("values")
+        assert "Timer" not in names and "Typing pet" not in names and "Now playing" in names
+        assert sent[-1][5] == 0x0F                              # mask: system, weather, notifications, now playing
+        tab.page_v.set("Now playing")
+        tab._refresh_now()
+        assert tab._img
+        assert settings.load()["screen_theme"]["bp_pet"] is False
+    finally:
+        root.destroy()

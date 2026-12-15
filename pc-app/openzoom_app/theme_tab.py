@@ -97,6 +97,7 @@ class ThemeTab(ttk.Frame):
         return var
 
     def _build_options(self, parent):
+        extras_card.build_pages(self, parent)
         c = self._card(parent, "Look")
         row = ttk.Frame(c)
         row.pack(fill="x")
@@ -415,18 +416,18 @@ class ThemeTab(ttk.Frame):
             th = self._theme()
             img = th.build()
             from PIL import ImageTk
-            n_pages = T.page_count(img)
             widgets = T.parse(img)[2]
-            builtin = [T.BUILTIN_NAMES[k] for k in T.builtin_indexes(widgets, T.BUILTIN_ALL)]
-            names = ["Status page"] + ["Theme page %d" % i for i in range(1, n_pages - len(builtin))] + builtin
+            mask = extras_card.page_mask(self.o)                    # the pages the screen goes through
+            names = ["Status page"] + ["Theme page %d" % i for i in range(1, len(T.split_pages(widgets, 0)))]
+            names += [T.BUILTIN_NAMES[k] for k in T.builtin_indexes(widgets, mask)]
             self.page_cb.config(values=names)
             if self.page_v.get() not in names:
                 self.page_v.set(names[0])
             page = self.page_v.get()
             if page == "Now playing":
-                px = nowplaying_card.preview(self, img, names.index(page))
+                px = nowplaying_card.preview(self, img, names.index(page), mask)
             else:
-                px = T.render(img, self._state(), names.index(page))
+                px = T.render(img, self._state(), names.index(page), mask)
             pic = T.to_image(px).resize((640, 344))
             self._photo = ImageTk.PhotoImage(pic)
             self.canvas.config(image=self._photo)

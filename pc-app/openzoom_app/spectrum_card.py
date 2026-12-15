@@ -21,7 +21,7 @@ def feed_of(tab):
 def build(tab, parent):
     c = tab._card(parent, "Audio spectrum")
     ttk.Checkbutton(c, text="Audio spectrum page (the screen shows the sound this PC plays)",
-                    variable=tab._var("bp_spectrum", "bool"), command=lambda: toggled(tab)).pack(anchor="w")
+                    variable=tab.v.get("bp_spectrum") or tab._var("bp_spectrum", "bool"), command=lambda: toggled(tab)).pack(anchor="w")
     tab.sp_msg = tk.StringVar(value="Off.")
     ttk.Label(c, textvariable=tab.sp_msg, foreground="gray", wraplength=330, justify="left").pack(anchor="w", pady=(6, 0))
     ttk.Label(c, text="Needs the USB cable. Turn the knob with Ctrl or press Fn+PgUp / PgDn to reach the page. The PC listens and sends "
