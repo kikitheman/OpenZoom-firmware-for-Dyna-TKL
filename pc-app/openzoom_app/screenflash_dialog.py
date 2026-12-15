@@ -3,6 +3,7 @@ progress window. The work is in screenflash.py. `tab` is the Theme tab (its afte
 import os
 import tempfile
 import threading
+import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -87,6 +88,16 @@ class ScreenUpdate:
         self._run(tag, path)
 
     # ------------------------------------------------------------ the write
+    STEPS = ("Disconnect the screen: remove the top half of the keyboard, then put it back on",
+             "Read the firmware on the screen module",
+             "Write the changed parts and check them",
+             "Start the screen")
+
+    @staticmethod
+    def step_of(frac):
+        """Which of STEPS the progress (0..1 of screenflash.flash) belongs to."""
+        return 0 if frac <= 0 else 1 if frac < 0.245 else 2 if frac < 0.98 else 3
+
     def _run(self, tag, path):
         tab = self.tab
         with open(path, "rb") as f:
@@ -95,17 +106,41 @@ class ScreenUpdate:
         top.title(TITLE)
         top.transient(tab.winfo_toplevel())
         top.resizable(False, False)
-        frame = ttk.Frame(top, padding=16)
+        frame = ttk.Frame(top, padding=18)
         frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Updating the screen firmware to %s" % tag, font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(frame, text="Keep the keyboard on its USB cable and do not close this window.", foreground="gray").pack(anchor="w", pady=(0, 10))
+        marks = []
+        for n, name in enumerate(self.STEPS):
+            row = ttk.Frame(frame)
+            row.pack(anchor="w", fill="x", pady=1)
+            m = ttk.Label(row, text="\u25CB", width=2)
+            m.pack(side="left")
+            ttk.Label(row, text="%d. %s" % (n + 1, name), wraplength=440, justify="left").pack(side="left")
+            marks.append(m)
+        bar = ttk.Progressbar(frame, length=480, maximum=1000, mode="indeterminate")
+        bar.pack(pady=(14, 2))
+        percent = tk.StringVar(value="")
+        ttk.Label(frame, textvariable=percent).pack(anchor="e")
         text = tk.StringVar(value="Connecting to the keyboard...")
-        ttk.Label(frame, textvariable=text, wraplength=460, justify="left").pack(anchor="w")
-        bar = ttk.Progressbar(frame, length=460, maximum=1000)
-        bar.pack(pady=12)
+        info = ttk.Label(frame, textvariable=text, wraplength=480, justify="left")
+        info.pack(anchor="w", pady=(4, 8))
         cancel = threading.Event()
         btn = ttk.Button(frame, text="Cancel", command=lambda: (cancel.set(), btn.config(state="disabled")))
         btn.pack(anchor="e")
         top.protocol("WM_DELETE_WINDOW", lambda: None)               # closing it mid-write would help nobody
-        state = {"text": "", "frac": 0.0, "done": False}
+        top.update_idletasks()
+        top.geometry("+%d+%d" % (tab.winfo_rootx() + max(20, (tab.winfo_width() - top.winfo_reqwidth()) // 2),
+                                 tab.winfo_rooty() + max(20, (tab.winfo_height() - top.winfo_reqheight()) // 3)))
+        top.attributes("-topmost", True)                              # never behind the main window
+        top.lift()
+        top.focus_force()
+        try:
+            top.grab_set()                                                # the main window stays still meanwhile
+        except tk.TclError:
+            pass                                                      # a window that is not shown yet: not needed
+        t0 = time.monotonic()
+        state = {"text": "", "frac": 0.0, "done": False, "step": -1}
         tab._busy = True
         if tab.feeder:
             tab.feeder.paused.set()
@@ -113,8 +148,6 @@ class ScreenUpdate:
 
         def progress(frac, message):
             state["frac"], state["text"] = frac, message
-            if frac >= 0.25:
-                tab.after(0, lambda: btn.config(state="disabled"))   # no cancelling once the module is being written
 
         def job():
             from . import hid
@@ -128,11 +161,33 @@ class ScreenUpdate:
                 finally:
                     t.close()
 
+        def show_step(n):
+            for i, m in enumerate(marks):
+                m.config(text="\u2713" if i < n else "\u25B6" if i == n else "\u25CB")
+
         def tick():
-            text.set(state["text"] or text.get())
-            bar["value"] = int(state["frac"] * 1000)
-            if not state["done"]:
-                top.after(200, tick)
+            if state["done"]:
+                return
+            step, frac = self.step_of(state["frac"]), state["frac"]
+            if step != state["step"]:
+                state["step"] = step
+                show_step(step)
+                if step == 0:
+                    bar.configure(mode="indeterminate")
+                    bar.start(12)
+                else:
+                    bar.stop()
+                    bar.configure(mode="determinate")
+                if step >= 2:
+                    btn.config(state="disabled")                        # no cancelling once the module is being written
+            if step > 0:
+                bar["value"] = int(frac * 1000)
+                percent.set("%d%%" % round(frac * 100))
+            else:
+                percent.set("")
+            e = int(time.monotonic() - t0)
+            text.set("%s\n(%d:%02d)" % (state["text"] or text.get().split("\n")[0], e // 60, e % 60))
+            top.after(200, tick)
         tick()
 
         def finished(r, err):
@@ -140,12 +195,23 @@ class ScreenUpdate:
             tab._busy = False
             if tab.feeder:
                 tab.feeder.paused.clear()
-            top.destroy()
+            bar.stop()
+            bar.configure(mode="determinate")
+            top.protocol("WM_DELETE_WINDOW", top.destroy)
+            btn.config(text="Close", state="normal", command=top.destroy)
             if err:
+                bar["value"] = 0
+                percent.set("Failed")
+                show_step(max(0, state["step"]))
+                text.set(str(err))
                 tab.set_status("Error", "Screen update failed")
-                messagebox.showerror(TITLE, str(err))
             else:
+                bar["value"] = 1000
+                percent.set("100%")
+                show_step(len(self.STEPS))
+                text.set("%s\n\nThe screen restarts with the new firmware. Press \"Send theme to screen\" to put your look "
+                         "on it again if the screen shows its built-in one." % r)
                 tab.set_status("Done", "Screen firmware %s written" % tag)
-                messagebox.showinfo(TITLE, "%s\n\nThe screen restarts with the new firmware. Press \"Send theme to screen\" to put your look "
-                                    "on it again if the screen shows its built-in one." % r)
+            top.attributes("-topmost", False)
+            top.lift()
         self._bg(job, finished)
