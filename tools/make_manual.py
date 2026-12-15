@@ -10,7 +10,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-VERSION = "v1.0.0-rc.5"
+VERSION = "v1.0.0-rc.7"
 TAN = colors.HexColor("#EBD596")
 GRID = colors.black
 OK = "Tested (basic use)"
@@ -124,12 +124,16 @@ def build(out):
 
     s += [keytable([
         ("LCD screen control", [
-            ("Fn+Del", "Tap", "Screen on / off (remembered)", OK),
-            ("Ctrl + knob turn", "Turn", "Screen menu up (counter-clockwise) / down (clockwise). No volume change.", OK),
-            ("Fn+Enter", "Tap", "Select / enter the sub-page. Fn + knob press does the same.", OK),
+            ("Fn+Del", "Tap", "Screen on / off (remembered). Fn+RShift+Del does the same.", OK),
+            ("Ctrl + knob turn", "Turn", "Screen menu up (counter-clockwise) / down (clockwise). No volume change. See section 3.", OK),
+            ("Fn+Enter", "Tap", "Select / enter the sub-page. Fn + knob press does the same. Opens the screen menu or the notification reader (section 3).", OK),
             ("Fn+PgUp / Fn+PgDn", "Tap", "Menu down / up", OK),
             ("Fn+Esc", "Tap", "Back to the previous page. Fn+Backspace does the same.", OK),
             ("Fn+RShift+Enter", "Tap", "Back", NT),
+            ("Fn+F3 / Fn+F4", "Tap or hold", "Screen backlight dimmer / brighter in steps of 5% (100 down to 5); repeats while held. Only with the OpenZoom screen firmware. Not the computer's display brightness (that is Fn+F1 / F2).", "Built, not yet tested (CHANGELOG says tested)"),
+            ("Fn+F5", "Tap", "Screen stopwatch: first press starts, then pause / resume. Only with the OpenZoom screen firmware.", NT),
+            ("Fn+F6", "Tap", "Screen Pomodoro timer, 25 minutes focus / 5 minutes break. A banner shows when a period ends.", NT),
+            ("Fn+Home", "Tap", "Reset the screen timer", NT),
         ]),
         ("Keyboard settings", [
             ("Fn+N", "Tap", "N-key rollover on / off. The N key flashes green (now on) or red (now off) for half a second. On by default.", OK),
@@ -141,8 +145,9 @@ def build(out):
             ("Fn+F10 / F11 / F12", "Tap", "Mute / volume down / volume up", NT),
         ]),
         ("Knob", [
-            ("Turn", "Turn", "Volume down / up", NT),
-            ("Press", "Tap", "Play / pause", NT),
+            ("Turn", "Turn", "Volume down / up (also with Fn held)", NT),
+            ("Press", "Tap", "Play / pause (with Fn held: select on the screen)", NT),
+            ("Ctrl + turn", "Turn", "Screen pages and menu (section 3); the computer gets no volume change", OK),
         ]),
         ("Reset and restart", [
             ("Fn+Left Shift+R", "Hold 5 s", "Factory reset: clears every saved setting (keymap, lighting, macros, tables, weather, wireless host, and more). The R key flashes red while held; let go of Left Shift to cancel.", NT),
@@ -150,14 +155,46 @@ def build(out):
         ]),
     ], header=False)]
 
-    s += [PageBreak(), section("3. Flash mode (updating the firmware)"), two_col([
+    s += [PageBreak(), section("3. Screen commands (OpenZoom screen firmware)"), Spacer(1, 1 * mm),
+          P("Keys and knob that act on the keyboard screen. They are sent only to the OpenZoom screen firmware. The screen menu "
+            "is not seen on the screen yet and its settings are kept in the screen's memory only (lost at power-off)."), Spacer(1, 1.5 * mm),
+          keytable([
+              ("Pages", [
+                  ("Ctrl + knob turn, Fn+PgDn / Fn+PgUp", "Turn / tap", "While no menu or notification is open: counter-clockwise or Fn+PgDn goes to the next page, clockwise or Fn+PgUp to the previous one. Order: status page, picture page, then the other pages of the look (the built-in pages that are switched on).", NT),
+              ]),
+              ("Screen menu", [
+                  ("Fn+Enter", "Tap", "Open the menu on any page except the picture page. It closes by itself after 12 s without a key. On the notifications page it opens the menu only while no notification is stored (otherwise it starts the reader, below).", NT),
+                  ("Ctrl + knob turn / Fn+PgUp / Fn+PgDn", "Turn / tap", "Move up (counter-clockwise or Fn+PgDn) or down (clockwise or Fn+PgUp) in the list, wrapping round.", NT),
+                  ("Fn+Enter or Fn+knob press", "Tap", "Change the highlighted item (below).", NT),
+                  ("Fn+Esc (or Fn+Backspace)", "Tap", "Close the menu and return to the page.", NT),
+              ]),
+              ("Menu items", [
+                  ("Brightness", "Select", "Cycles the backlight 100%, 75%, 50%, 25%, 10%, then 100% again.", NT),
+                  ("Layer banner", "Select", "Banner when the layer changes: ON / OFF.", NT),
+                  ("Battery banner", "Select", "Low-battery banner: ON / OFF.", NT),
+                  ("Stopwatch", "Select", "Starts the stopwatch; selecting again while it runs resets it (shows RUN / OFF).", NT),
+                  ("Pet page", "Select", "Typing pet page on / off.", NT),
+                  ("Close", "Select", "Closes the menu.", NT),
+              ]),
+              ("Reading notifications", [
+                  ("Fn+Enter", "Tap", "On the notifications page: open the newest notification.", OK),
+                  ("Ctrl + knob turn, Fn+PgUp / Fn+PgDn", "Turn / tap", "Go through them one by one: clockwise or Fn+PgUp next, counter-clockwise or Fn+PgDn previous, wrapping round. A new message does not move the one being read.", OK),
+                  ("Fn+Esc or Fn+Enter", "Tap", "Back to the overview. It also goes back by itself after a minute without a key.", OK),
+              ]),
+          ], header=True), Spacer(1, 1.5 * mm),
+          P("Notification reading needs 'App and sender' or 'App, sender and message' in the PC app (Theme tab, Notifications page). Up to 18 pages; "
+            "a long message uses several. The texts go to the screen only and are not saved. In the PC app the Theme tab also sets pages on the "
+            "screen, the Screen font, brightness and the Update screen firmware button (docs/screen-update.md).", note), Spacer(1, 3 * mm)]
+
+    s += [section("4. Flash mode (updating the firmware)"), two_col([
         ("LShift + RShift + B", "Hold both Shift keys and press B: the keyboard enters flash mode (USB device 2E3C:DF11). Tested."),
         ("Esc while plugging in", "Hold Esc while plugging in the USB cable. Built, not yet tested."),
         ("DFU button", "Hold the DFU button under the PCB and plug in the cable. Built, not yet tested."),
         ("OpenZoom PC app", "Settings > Update firmware downloads the latest release and does the flashing for you. Tested."),
+        ("Screen firmware", "Theme tab > Update screen firmware... updates the screen module itself (separate from the keyboard; you remove the top half of the keyboard while it runs). Tested on hardware (one unit, Windows): download, real update, skip when identical."),
     ], widths=(0.24, 0.76)), Spacer(1, 3 * mm)]
 
-    s += [section("4. Typing tools (set in the PC app)"), Spacer(1, 1 * mm),
+    s += [section("5. Typing tools (set in the PC app)"), Spacer(1, 1 * mm),
           P("These work over USB, Bluetooth and 2.4 GHz. None is on a key by default: choose it in the app's Keymap list (Keyboard page) "
             "and click a key. Combos and key overrides need no key. Details are in the docs folder."), Spacer(1, 1.5 * mm),
           keytable([
@@ -170,7 +207,7 @@ def build(out):
               ("Key overrides", [("Advanced keys tab", "Modifier + key", "While a modifier is held a key sends something else, for example Shift+Backspace = Delete (8 overrides).", OK)]),
           ], header=False), Spacer(1, 3 * mm)]
 
-    s += [section("5. Indicator lights"), two_col([
+    s += [section("6. Indicator lights"), two_col([
         ("Caps Lock", "The Caps Lock key lights white while Caps Lock is on."),
         ("Z / X / C / V", "The key of the selected wireless host flashes green while it connects and fast blue while pairing; then it goes back to its normal colour."),
         ("Number row", "While Fn+Insert is held, keys 1 to 0 show the battery level (see section 2)."),
@@ -178,7 +215,7 @@ def build(out):
         ("R key", "Flashes red during the 5-second factory-reset hold."),
     ], widths=(0.2, 0.8)), Spacer(1, 3 * mm)]
 
-    s += [section("6. Differences from the original manual"), Spacer(1, 1 * mm),
+    s += [section("7. Differences from the original manual"), Spacer(1, 1 * mm),
           P("The original Meletrix manual describes the original firmware. These items are different or missing in OpenZoom:"), Spacer(1, 1.5 * mm),
           two_col([
               ("Pairing time", "Hold 3 seconds (original: 5 seconds)."),
