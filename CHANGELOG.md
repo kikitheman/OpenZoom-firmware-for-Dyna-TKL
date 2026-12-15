@@ -10,6 +10,10 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+## v1.0.0-rc.7 (release candidate, 2026-12-15)
+
+First release with the screen firmware as a release file and the **Update screen firmware...** button (Theme tab); the screen update was tested on hardware only up to the "already has this firmware" skip. Keyboard firmware and screen firmware of this release belong together. rc.6 had the same files but an older app wording.
+
 ### Added
 - **Update screen firmware... button** (Theme tab) **[built; tested against a model, not yet with a release on the hardware]**: fetches `openzoom_screen_<tag>.bin` from the newest GitHub release, checks checksum, size and tag, walks you through taking the top half of the keyboard off and on (the screen is disconnected meanwhile), writes only the blocks that differ, saves the module's own firmware first if it is not OpenZoom, writes and reads back every block. The release workflow now builds the screen firmware and the keyboard firmware with the screen update. See docs/screen-update.md.
 - **One font for the whole screen** **[built; not yet on the screen]**: every page (built-in pages, menu, banners, notifications, now playing, the designs) draws in the Ubuntu font, as smooth letters in the firmware (a 55 KB set, "Ubuntu derivative OpenZoom", Ubuntu Font Licence 1.0). The Theme tab has a **Screen font** choice: Ubuntu, each look's own font, the old pixel letters, or any font file; it travels inside the theme. New widget type "rows of text" for the notification pages.
