@@ -685,7 +685,7 @@ DEFAULT_OPTIONS = {
     "hour12": False, "seconds": True, "ampm": False,
     "clock_scale": 6, "show_conn": True, "show_battery_text": True, "show_battery_icon": True,
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
-    "date_format": 0, "start_page": 0, "label": "", "page_system": False, "feed": True, "feed_host": "1.1.1.1",
+    "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour
     "back_kind": 0, "back_c1": "#000000", "back_c2": "#101828", "back_period": 8,

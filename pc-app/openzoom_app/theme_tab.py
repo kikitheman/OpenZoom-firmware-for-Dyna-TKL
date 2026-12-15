@@ -53,7 +53,7 @@ class ThemeTab(ttk.Frame):
         self._build_options(left)
         self._build_preview(right)
         self._refresh_now()
-        if self.o.get("feed"):
+        if self.o.get("live_feed"):
             self._feed_toggled()
 
     # ------------------------------------------------------------ layout of the controls
@@ -187,7 +187,7 @@ class ThemeTab(ttk.Frame):
         ttk.Checkbutton(c, text="Add a system monitor page (temperatures, loads, memory, fans, network, ping)",
                         variable=self._var("page_system", "bool")).pack(anchor="w")
         ttk.Checkbutton(c, text="Send live values to the screen once a second (needs the USB cable)",
-                        variable=self._var("feed", "bool"), command=self._feed_toggled).pack(anchor="w", pady=(4, 0))
+                        variable=self._var("live_feed", "bool"), command=self._feed_toggled).pack(anchor="w", pady=(4, 0))
         row = ttk.Frame(c)
         row.pack(fill="x", pady=(4, 0))
         ttk.Label(row, text="Ping target").pack(side="left")
@@ -202,7 +202,7 @@ class ThemeTab(ttk.Frame):
             self.after(500, self._play_tick)
 
     def _feed_toggled(self):
-        if self.o.get("feed"):
+        if self.o.get("live_feed"):
             if self.feeder is None:
                 from . import sysinfo
                 col = screenfeed.Collector(monitor=sysinfo.Monitor(), host=self.o.get("feed_host") or "1.1.1.1")
@@ -215,7 +215,7 @@ class ThemeTab(ttk.Frame):
             self.feed_msg.set("Off.")
 
     def _feed_poll(self):
-        if self.feeder and self.o.get("feed"):
+        if self.feeder and self.o.get("live_feed"):
             self.feeder.collector.host = self.o.get("feed_host") or "1.1.1.1"
             self.feed_msg.set(self.feeder.note)
             self.after(1000, self._feed_poll)
@@ -323,7 +323,7 @@ class ThemeTab(ttk.Frame):
         name = self.preset.get()
         if name not in T.PRESETS:
             return
-        keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "page_system", "feed", "feed_host")}
+        keep = {k: self.o[k] for k in ("font_bpp", "start_page", "label", "page_system", "live_feed", "feed_host")}
         if not any(T.PRESETS[name].get(k) for k in ("clock_font_try", "text_font_try")):     # a preset with its own fonts brings them
             keep.update({k: self.o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px")})
         self._applying = True

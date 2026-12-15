@@ -295,3 +295,8 @@ def test_a_theme_with_a_bad_background_or_animation_is_refused():
     th = T.Theme(widgets=[T.Widget(T.T_TIME, anim=7)])
     with pytest.raises(T.ThemeError):
         T.parse(th.build())
+
+
+def test_old_saved_settings_do_not_switch_the_live_feed_off():
+    o = T.options(**{k: v for k, v in {"feed": False, "clock": "#ffffff"}.items() if k in T.DEFAULT_OPTIONS})
+    assert o["live_feed"] is True and o["clock"] == "#ffffff"
