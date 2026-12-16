@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from . import oza, screenflash as F, updater as U
+from . import oza, screenflash as F, settings, updater as U
 
 TITLE = "Update screen firmware"
 
@@ -85,7 +85,18 @@ class ScreenUpdate:
                 "Use at your own risk, see the disclaimer." % (tag, digest), icon="warning"):
             tab.set_status("Idle", "Screen update cancelled; nothing was changed")
             return
-        self._run(tag, path)
+        self._run(tag, path, digest)
+
+    @staticmethod
+    def open_folder(path):
+        try:
+            if os.name == "nt":
+                os.startfile(path)                                            # noqa: S606
+            else:
+                import subprocess
+                subprocess.Popen(["xdg-open", path])
+        except OSError:
+            pass
 
     # ------------------------------------------------------------ the write
     STEPS = ("Disconnect the screen: remove the top half of the keyboard, then put it back on",
@@ -98,7 +109,7 @@ class ScreenUpdate:
         """Which of STEPS the progress (0..1 of screenflash.flash) belongs to."""
         return 0 if frac <= 0 else 1 if frac < 0.245 else 2 if frac < 0.98 else 3
 
-    def _run(self, tag, path):
+    def _run(self, tag, path, digest=""):
         tab = self.tab
         with open(path, "rb") as f:
             image = f.read()
@@ -157,7 +168,7 @@ class ScreenUpdate:
                     raise F.FlashError("Keyboard not found (USB cable).")
                 t = hid.Transport(p)
                 try:
-                    return F.flash(t, image, progress, cancel, os.path.join(os.path.expanduser("~"), "OpenZoom", "backups"))
+                    return F.flash(t, image, progress, cancel, F.backup_dir())
                 finally:
                     t.close()
 
@@ -213,6 +224,12 @@ class ScreenUpdate:
                 text.set(r if same else "%s\n\nThe screen restarts with the new firmware. Press \"Send theme to screen\" to put your look "
                          "on it again if the screen shows its built-in one." % r)
                 tab.set_status("Done", "Screen firmware %s written" % tag)
+                if digest:                                                    # the module now holds this file (written, or found identical)
+                    settings.update(screen_fw_sha=digest, screen_fw_tag=tag)
+                    if hasattr(tab, "show_fw_state"):
+                        tab.show_fw_state()
+                if "saved in" in r and os.path.isdir(F.backup_dir()):          # a copy of the old firmware was made: show where
+                    ttk.Button(frame, text="Open backup folder", command=lambda: self.open_folder(F.backup_dir())).pack(anchor="w", before=btn)
             top.attributes("-topmost", False)
             top.lift()
         self._bg(job, finished)

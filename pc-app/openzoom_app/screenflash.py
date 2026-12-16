@@ -54,6 +54,34 @@ def find_screen_assets(rel):
     raise U.UpdateError("This release has no screen firmware (openzoom_screen_*.bin with a checksum file).")
 
 
+def backup_dir():
+    """Where the module's own firmware is saved before it is replaced (user folder, not the app folder)."""
+    return os.path.join(os.path.expanduser("~"), "OpenZoom", "backups")
+
+
+def release_info(rel):
+    """(tag, sha256 of the screen firmware, file name) of a release, for the 'is there a newer one' notice."""
+    asset, sasset = find_screen_assets(rel)
+    try:
+        sha = U.parse_sha(U._get(sasset["browser_download_url"]).decode("utf-8", "replace"))
+    except U.UpdateError:
+        raise
+    except Exception as e:
+        raise U.UpdateError("Could not download the checksum: %s" % e)
+    return rel.get("tag_name", "?"), sha, asset["name"]
+
+
+def update_state(installed_sha, installed_tag, info):
+    """-> (state, sentence). state: unknown (this app has not written or confirmed the screen's firmware yet), current or newer.
+    Compared by checksum: a release that carries the very same screen firmware as before is not 'newer'."""
+    tag, sha, _ = info
+    if not installed_sha:
+        return "unknown", "Screen firmware: not checked yet. The newest release has %s; press Update screen firmware... to check and install it." % tag
+    if installed_sha == sha:
+        return "current", "Screen firmware: up to date (%s)." % (installed_tag or tag)
+    return "newer", "Newer screen firmware available: %s. Press Update screen firmware... to install it." % tag
+
+
 def check_image(data: bytes):
     """Only ever write what is the right size and ours."""
     if len(data) != FW_END:

@@ -43,7 +43,9 @@ def _texts(top):
     return out
 
 
-def _run(monkeypatch, fake_flash):
+def _run(monkeypatch, fake_flash, tmp_path=None):
+    from openzoom_app import settings
+    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "settings.json"))       # never the user's real settings
     root = _root()
     tab = Tab(root)
     tab.pack()
@@ -55,7 +57,7 @@ def _run(monkeypatch, fake_flash):
     monkeypatch.setattr(hid, "find_raw_path", lambda: "x")
     monkeypatch.setattr(hid, "Transport", lambda p: type("T", (), {"close": lambda self: None})())
     monkeypatch.setattr(F, "flash", fake_flash)
-    D.ScreenUpdate(tab)._run("v9", path)
+    D.ScreenUpdate(tab)._run("v9", path, "d" * 64)
     tops = [w for w in tab.winfo_children() if isinstance(w, tk.Toplevel)]
     assert len(tops) == 1
     return root, tab, tops[0]
@@ -72,14 +74,14 @@ def test_the_steps_follow_the_progress():
     assert [D.ScreenUpdate.step_of(f) for f in (0, 0.02, 0.24, 0.25, 0.9, 0.98, 1.0)] == [0, 1, 1, 2, 2, 3, 3]
 
 
-def test_the_window_shows_steps_and_keeps_the_result(monkeypatch):
+def test_the_window_shows_steps_and_keeps_the_result(monkeypatch, tmp_path):
     def fake(t, image, progress, cancel, backup):
         progress(0.0, "Waiting for the module")
         time.sleep(0.5)
         progress(0.5, "Writing the screen firmware (19 of 38)")
         time.sleep(0.5)
         return "Written and read back identical: 38 of 38 blocks."
-    root, tab, top = _run(monkeypatch, fake)
+    root, tab, top = _run(monkeypatch, fake, tmp_path)
     try:
         _pump(root, 0.45)
         t = _texts(top)
@@ -92,17 +94,21 @@ def test_the_window_shows_steps_and_keeps_the_result(monkeypatch):
         t = " ".join(_texts(top))
         assert "38 of 38 blocks" in t and "100%" in t and "Close" in t and not tab._busy
         assert tab.status[-1][0] == "Done"
+        from openzoom_app import settings
+        assert settings.load()["screen_fw_sha"] == "d" * 64 and settings.load()["screen_fw_tag"] == "v9"     # remembered for the update notice
     finally:
         root.destroy()
 
 
-def test_an_error_stays_in_the_window(monkeypatch):
+def test_an_error_stays_in_the_window(monkeypatch, tmp_path):
     def fake(t, image, progress, cancel, backup):
         raise F.FlashError("The module did not answer.")
-    root, tab, top = _run(monkeypatch, fake)
+    root, tab, top = _run(monkeypatch, fake, tmp_path)
     try:
         _pump(root, 1.0)
         t = " ".join(_texts(top))
+        from openzoom_app import settings
+        assert "screen_fw_sha" not in settings.load()                                     # a failed update records nothing
         assert "did not answer" in t and "Failed" in t and "Close" in t and tab.status[-1][0] == "Error" and not tab._busy
     finally:
         root.destroy()

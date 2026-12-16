@@ -58,6 +58,7 @@ DEFAULTS = {
     "sysinfo_interval_s": 3,
     "close_to_tray": True,      # closing the window hides it to the tray (Windows); Quit is in the tray menu
     "screen_brightness": 100,   # percent, 5..100: backlight of the keyboard screen (sent when the app starts or connects)
+    "screen_update_check": True,  # look on GitHub (at most once a day) whether a newer screen firmware exists; only a notice, nothing is installed
     "start_with_windows": False,  # mirrors the HKCU Run entry (the registry is the truth)
 }
 _RANGES = {"ui_scale": (75, 200), "font_size": (9, 24), "default_gif_speed": (0, 99), "weather_interval_min": (5, 720), "time_interval_min": (5, 720), "sysinfo_interval_s": (1, 600), "screen_brightness": (5, 100)}

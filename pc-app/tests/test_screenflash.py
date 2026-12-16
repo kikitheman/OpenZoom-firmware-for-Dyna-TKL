@@ -216,3 +216,16 @@ def test_the_image_the_firmware_builds_passes_the_checks():
     if not os.path.exists(path):
         pytest.skip("screen.bin is built by firmware/screen/app/build.sh")
     F.check_image(open(path, "rb").read())
+
+
+def test_the_notice_about_a_newer_screen_firmware(monkeypatch):
+    """Compared by checksum: the same firmware under a new release name is not 'newer'."""
+    sha_a, sha_b = "a" * 64, "b" * 64
+    assert F.update_state("", "", ("v2", sha_a, "x"))[0] == "unknown"
+    assert F.update_state(sha_a, "v1", ("v2", sha_a, "x")) == ("current", "Screen firmware: up to date (v1).")
+    state, text = F.update_state(sha_a, "v1", ("v3", sha_b, "x"))
+    assert state == "newer" and "v3" in text and "Update screen firmware" in text
+    monkeypatch.setattr(U, "_get", lambda url, timeout=30: (sha_b + "  f.bin\n").encode())
+    assert F.release_info(_release()) == ("v9", sha_b, "openzoom_screen_v5_test.bin")
+    with pytest.raises(U.UpdateError):
+        F.release_info({"assets": []})

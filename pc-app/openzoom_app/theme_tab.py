@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from . import brightness_card, designkit, designs, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme     # noqa: F401  (designs fills the list of presets)
+from . import screenflash as F, updater as U, brightness_card, designkit, designs, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme     # noqa: F401  (designs fills the list of presets)
 
 BUILTIN = "Built-in pixel font"
 SYS_UBUNTU, SYS_OWN, SYS_PIXEL = "Ubuntu (default)", "Each look's own font", "Old pixel letters"
@@ -351,6 +351,55 @@ class ThemeTab(ttk.Frame):
         ttk.Button(row, text="Load settings file...", command=self.load_file).pack(side="left", padx=8)
         self.msg = tk.StringVar(value="Needs the USB cable and the OpenZoom screen firmware (v5).")
         ttk.Label(c, textvariable=self.msg, foreground="gray", wraplength=520, justify="left").pack(anchor="w", pady=(8, 0))
+        row = ttk.Frame(c)
+        row.pack(fill="x", pady=(8, 0))
+        self.fw_msg = tk.StringVar(value="")
+        ttk.Label(row, textvariable=self.fw_msg, wraplength=420, justify="left").pack(side="left")
+        ttk.Button(row, text="Check now", command=lambda: self.check_fw(True)).pack(side="right")
+        self.fw_check_v = tk.BooleanVar(value=settings.get("screen_update_check"))
+        ttk.Checkbutton(c, text="Look on GitHub once a day for a newer screen firmware (only a notice; nothing is installed)",
+                        variable=self.fw_check_v, command=lambda: settings.update(screen_update_check=bool(self.fw_check_v.get()))).pack(anchor="w", pady=(4, 0))
+        self._fw_info = None
+        self.show_fw_state()
+        self.after(5000, self.check_fw)
+
+    # ------------------------------------------------------------ screen firmware notice
+    def show_fw_state(self):
+        d = settings.load()
+        sha, tag = d.get("screen_fw_sha", ""), d.get("screen_fw_tag", "")
+        if self._fw_info:
+            self.fw_msg.set(F.update_state(sha, tag, self._fw_info)[1])
+        elif sha:
+            self.fw_msg.set("Screen firmware: %s was installed by this app." % (tag or "a release"))
+        else:
+            self.fw_msg.set("Screen firmware: the app has not installed or checked it yet.")
+
+    def check_fw(self, force=False):
+        """Ask GitHub (in the background) what the newest screen firmware is; once a day unless forced or switched off."""
+        import time
+        if not force:
+            if not settings.get("screen_update_check") or time.time() - float(settings.load().get("screen_check_at", 0) or 0) < 86400:
+                return
+        box = {}
+
+        def work():
+            try:
+                box["r"] = F.release_info(U.latest_release())
+            except Exception as e:
+                box["e"] = e
+
+        def poll():
+            if "r" in box:
+                self._fw_info = box["r"]
+                settings.update(screen_check_at=time.time())
+                self.show_fw_state()
+            elif "e" in box:
+                if force:
+                    self.fw_msg.set("Could not check: %s" % box["e"])
+            else:
+                self.after(300, poll)
+        threading.Thread(target=work, daemon=True, name="openzoom-screen-fwcheck").start()
+        self.after(300, poll)
 
     # ------------------------------------------------------------ options
     def _font_label(self, path):
