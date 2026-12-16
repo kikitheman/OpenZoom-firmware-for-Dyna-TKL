@@ -45,6 +45,28 @@ PageScroll {
                 } }
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
+                    Text { text: "Now playing page"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    ThemeRow { key: "np_cover"; label: "Album cover" }
+                    ThemeRow { key: "np_artist"; label: "Artist" }
+                    ThemeRow { key: "np_elapsed"; label: "Elapsed time" }
+                    ThemeRow { key: "np_left"; label: "Time left (-2:31)" }
+                    ThemeRow { key: "np_bar"; label: "Progress line" }
+                    ThemeRow { key: "np_rows"; label: "Song name on several rows (off: one row, scrolling)" }
+                    Row { spacing: 12; height: 38
+                        Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Time size"; color: Theme.fg; font.pixelSize: 14 }
+                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 160; model: ["Small", "Medium", "Large"]
+                            current: ["", "", "Small", "Medium", "Large"][themeModel.get("np_time_size")] || "Medium"
+                            onPicked: (v) => themeModel.set("np_time_size", model.indexOf(v) + 2) } }
+                    ThemeRow { kind: "colour"; key: "np_c1"; label: "Artist colour" }
+                    ThemeRow { kind: "colour"; key: "np_c2"; label: "Song name colour" }
+                    ThemeRow { kind: "colour"; key: "np_c3"; label: "Elapsed time colour" }
+                    ThemeRow { kind: "colour"; key: "np_c5"; label: "Time left colour" }
+                    ThemeRow { kind: "colour"; key: "np_c4"; label: "Time bar colour" }
+                    ThemeRow { kind: "colour"; key: "np_c6"; label: "Bar, empty part" }
+                    ThemeRow { kind: "colour"; key: "np_bg"; label: "Background" }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
                     Text { text: "Notifications page"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Row { spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Show"; color: Theme.fg; font.pixelSize: 14 }

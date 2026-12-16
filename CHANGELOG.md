@@ -8,6 +8,11 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
+## Unreleased
+
+- **[built]** GPU-drawn Qt Quick interface (`pc-app/openzoom_qt`, `requirements-qt.txt`) ported from the tkinter app: all pages, keyboard
+  editors, program profiles, firmware update flows, tray and background services. Tested with fakes only; see docs/gpu-ui.md.
+
 ## v1.0.0-rc.9 (release candidate, 2026-12-16)
 
 New in this release: lighting per layer (keyboard firmware, needs a keyboard flash), a new screen firmware (needs a screen write), the new app look, smooth motion, a much faster app start, a safer screen write, and a preview of a GPU-drawn interface (not part of the release files). Layer lighting, the new screen features and the animations are **[built]**, not yet tested on the owner's hardware, except that the keyboard firmware was flashed and typed correctly.

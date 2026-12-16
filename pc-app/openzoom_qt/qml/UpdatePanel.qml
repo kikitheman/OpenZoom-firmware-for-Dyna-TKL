@@ -1,0 +1,65 @@
+import QtQuick
+
+Column { id: p
+    spacing: 14
+    readonly property bool kbAsk: updater.kbStage === "found" || updater.kbStage === "ready"
+    readonly property bool scAsk: updater.scStage === "found" || updater.scStage === "ready"
+    Card { width: parent.width
+        Column { spacing: 10; width: parent.width
+            Text { text: "Keyboard firmware"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                text: "Looks for the newest release on GitHub, downloads it, checks its checksum and then asks before flashing it with the flasher that comes in the release. Nothing is changed on the keyboard until you confirm the last step." }
+            Text { visible: !updater.windows; width: parent.width; wrapMode: Text.WordWrap; color: Theme.bad; font.pixelSize: 13
+                text: "Updating from the app works on Windows only. Use the steps in docs/flashing.md." }
+            Text { visible: updater.kbStage !== "idle" || updater.kbText !== ""; width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 13
+                color: updater.kbStage === "failed" ? Theme.bad : updater.kbStage === "done" ? Theme.good : Theme.fg; text: updater.kbText }
+            Text { visible: updater.kbStage === "ready"; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                text: "File: " + updater.kbFile + "\nSHA-256: " + updater.kbDigest }
+            Flow { width: parent.width; spacing: 10
+                MorphButton { text: "Check for a new version"; width: 260; enabled: !updater.busy && updater.windows && updater.kbStage !== "flashing"
+                    onClicked: updater.kbCheck() }
+                MorphButton { visible: updater.kbStage === "found"; text: "Download and check"; width: 230; enabled: !updater.busy
+                    onClicked: updater.kbDownload() }
+                HoldButton { visible: updater.kbStage === "ready"; text: "Flash firmware " + updater.kbTag; enabled: !updater.busy
+                    onConfirmed: updater.kbFlash() }
+                MorphButton { visible: p.kbAsk; text: "Cancel"; width: 140; enabled: !updater.busy; onClicked: updater.kbCancel() } }
+        } }
+    Card { width: parent.width
+        Column { spacing: 10; width: parent.width
+            Text { text: "Screen firmware"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                text: "Writes the OpenZoom firmware of the screen module through the keyboard. Needs the USB cable and a keyboard firmware that supports it (update the keyboard first if it says so). Use at your own risk, see the disclaimer." }
+            Text { visible: updater.scStage !== "idle" || updater.scText !== ""; width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 13
+                color: updater.scStage === "failed" ? Theme.bad : updater.scStage === "done" ? Theme.good : Theme.fg; text: updater.scText }
+            Column { visible: updater.scStage === "ready"; spacing: 6; width: parent.width
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                    text: "File: " + updater.scFile + "\nSHA-256: " + updater.scDigest }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: 13
+                    text: "What you do:\n 1. Keep the keyboard on its USB cable and close other programs that use the screen.\n 2. Remove the top half of the keyboard so the screen is disconnected.\n 3. Hold the button below. When this page asks, put the top half back on within 2 minutes and wait until it says Done." }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                    text: "If the screen module has firmware that is not OpenZoom (the original one), the app first saves a copy of it in your user folder, OpenZoom\\backups. Keep that file: it is the only way back to the original look. If something goes wrong halfway the screen stays dark, but nothing is broken for good: do the same steps again." } }
+            Column { visible: updater.scStage === "writing" || updater.scStage === "done" || (updater.scStage === "failed" && updater.scStep >= 0); spacing: 4; width: parent.width
+                Text { visible: updater.scStage === "writing"; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                    text: "Keep the keyboard on its USB cable and do not close the app. " + updater.closeWarning }
+                Repeater { model: updater.scSteps
+                    Row { spacing: 8
+                        Text { width: 18; font.pixelSize: 13; color: Theme.accent; text: index < updater.scStep ? "✓" : index === updater.scStep ? "▶" : "○" }
+                        Text { width: p.width - 80; wrapMode: Text.WordWrap; font.pixelSize: 13; color: index <= updater.scStep ? Theme.fg : Theme.dim; text: (index + 1) + ". " + modelData } } }
+                Item { width: parent.width; height: 22
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; height: 8; radius: 4; color: Theme.btn
+                        Rectangle { width: parent.width * (updater.scStep > 0 ? updater.scFrac : 0); height: parent.height; radius: 4; color: Theme.accent } }
+                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: 12; color: Theme.dim
+                        text: updater.scStage === "writing" ? (updater.scStep > 0 ? Math.round(updater.scFrac * 100) + "%" : "") + "  " + updater.scElapsed : "" } } }
+            Flow { width: parent.width; spacing: 10
+                MorphButton { text: "Check for a new version"; width: 260; enabled: !updater.busy && updater.scStage !== "writing"
+                    onClicked: updater.scCheck() }
+                MorphButton { visible: updater.scStage === "found"; text: "Download and check"; width: 230; enabled: !updater.busy
+                    onClicked: updater.scDownload() }
+                HoldButton { visible: updater.scStage === "ready"; text: "Write screen firmware " + updater.scTag; enabled: !updater.busy
+                    onConfirmed: updater.scWrite() }
+                MorphButton { visible: p.scAsk; text: "Cancel"; width: 140; enabled: !updater.busy; onClicked: updater.scCancelAsk() }
+                MorphButton { visible: updater.scStage === "writing"; text: "Cancel the write"; width: 200; enabled: updater.scCanCancel
+                    onClicked: updater.scCancelWrite() }
+                MorphButton { visible: updater.scBackupSaved; text: "Open backup folder"; width: 220; onClicked: updater.openBackupFolder() } }
+        } }
+}

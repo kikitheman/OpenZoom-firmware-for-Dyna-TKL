@@ -99,15 +99,8 @@ class ScreenUpdate:
             pass
 
     # ------------------------------------------------------------ the write
-    STEPS = ("Disconnect the screen: remove the top half of the keyboard, then put it back on",
-             "Read the firmware on the screen module",
-             "Write the changed parts and check them",
-             "Start the screen")
-
-    @staticmethod
-    def step_of(frac):
-        """Which of STEPS the progress (0..1 of screenflash.flash) belongs to."""
-        return 0 if frac <= 0 else 1 if frac < 0.245 else 2 if frac < 0.98 else 3
+    STEPS = F.STEPS
+    step_of = staticmethod(F.step_of)
 
     def _run(self, tag, path, digest=""):
         tab = self.tab

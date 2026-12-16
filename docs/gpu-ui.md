@@ -32,14 +32,21 @@ nothing per frame, and controls are described declaratively.
   `HoldButton`, `Skeleton` (shimmer, wipe-in), `SearchField` (unrolls), `GradSlider`, `Card`. They are the controls from the motion previews.
 - Pages (all checked with fake keyboard/screen links in tests and offscreen renders, none on the real hardware yet):
   - **Settings**: complete (every app setting, validated by the same code as the tkinter app; typeface list; reset).
-  - **Screen**: weather lookup, icon choice, send, clock sync. Not ported: the system monitor's live reading and automatic sending.
-  - **Theme**: look, colours, background and animation, clock, show, spots, screen font, live preview (image provider), send and
-    back to default. Not ported: own font files, live feed, notifications, now playing, spectrum page, layout editor, save/load file.
+  - **Screen**: weather lookup, icon choice, send, clock sync, automatic weather refresh, live system monitor (sent to the keyboard).
+  - **Theme**: look, colours, background and animation, clock, show, spots, screen font, live preview (image provider), send and back
+    to default; pages on the screen, live PC data feed, notifications and now playing options, spectrum colours, timers, banners,
+    accent-colour lighting, screen brightness. Not ported: own font files, the click-to-move layout editor, save/load theme file.
   - **GIF upload**: file dialog, animated preview, fit mode, compression, USB upload to the OpenZoom screen firmware, Bluetooth
     fallback to the stock firmware, cancel.
-  - **Keyboard**: connects and shows firmware version and layer count only. **Not ported: the keymap, lighting, per-layer lighting,
-    macros, advanced keys, SOCD, per-key colours, app profiles, screen firmware update dialog, tray and notifications.**
-- `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend (4 tests).
+  - **Keyboard** (tabs): connection, keymap, lighting, lighting per layer, macros, advanced keys, SOCD, per-key colours, program
+    profiles, keyboard settings (backup, restore, flash mode), firmware update (keyboard from GitHub, screen module with the same
+    confirmations and safeguards as the classic dialog).
+  - **Shell**: tray icon, close to tray, single instance, remembered window size, restart, background services (auto connect, clock).
+  - Not ported: light theme, UI scale, accessibility pass, a quit confirmation dialog while the screen firmware is written (closing is
+    refused during a write instead), Windows notification toasts.
+- Everything above was tested with fake keyboard/screen links and offscreen renders only. **Nothing from the Qt interface has been run
+  against the real keyboard or screen yet.**
+- `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend and the services, theme extras and update bridge (22 tests with `tests/test_qt_update.py`).
 
 ## Packaged build (checked 2026-12-16)
 

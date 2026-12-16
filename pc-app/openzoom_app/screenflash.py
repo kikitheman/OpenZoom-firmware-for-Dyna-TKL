@@ -31,6 +31,17 @@ ERRORS = ("none", "The screen module did not greet the keyboard within 2 minutes
           "The keyboard could not talk to the module.", "The module refused to erase or write.")
 
 
+STEPS = ("Disconnect the screen: remove the top half of the keyboard, then put it back on",
+         "Read the firmware on the screen module",
+         "Write the changed parts and check them",
+         "Start the screen")
+
+
+def step_of(frac):
+    """Which of STEPS the progress (0..1 of flash()) belongs to (shared by the classic dialog and the Qt interface)."""
+    return 0 if frac <= 0 else 1 if frac < 0.245 else 2 if frac < 0.98 else 3
+
+
 class FlashError(Exception):
     pass
 

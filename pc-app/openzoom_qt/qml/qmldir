@@ -26,3 +26,4 @@ SocdPanel 1.0 SocdPanel.qml
 PerKeyPanel 1.0 PerKeyPanel.qml
 KeyboardSettingsPanel 1.0 KeyboardSettingsPanel.qml
 ProfilesPanel 1.0 ProfilesPanel.qml
+UpdatePanel 1.0 UpdatePanel.qml

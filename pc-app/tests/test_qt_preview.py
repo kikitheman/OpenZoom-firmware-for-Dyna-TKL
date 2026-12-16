@@ -54,6 +54,8 @@ def window(app, tmp_path, monkeypatch):
     backend.kbdb = KeyboardBridge()
     backend.attach_keyboard(backend.kbdb)
     engine.rootContext().setContextProperty("kbd", backend.kbdb)
+    from openzoom_qt.updatebridge import register
+    register(engine, backend, backend.kbdb)
     from openzoom_qt.services import Services
     backend.services = Services(backend, backend.kbdb, foreground=lambda: "code.exe", monitor=_FakeMonitor(), start=False)
     engine.rootContext().setContextProperty("services", backend.services)

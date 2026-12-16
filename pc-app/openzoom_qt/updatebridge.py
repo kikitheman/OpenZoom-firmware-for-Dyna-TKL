@@ -1,0 +1,413 @@
+"""Firmware updates for the GPU interface: the keyboard firmware (GitHub release, checksum, then dfu-util) and the screen firmware
+(release, checksum, then the write through the keyboard). Same steps and safeguards as the classic app (settings_tab.update_firmware,
+screenflash_dialog.py): nothing is downloaded before a first yes, nothing is flashed or written before a second explicit yes
+(the panel asks with a held button), the screen session is always ended (screenflash.flash does it in a finally) and the keyboard
+handle is always closed (hid_guard). Each step is a stage that the panel shows; the work runs on its own thread and answers by signal.
+No tkinter here."""
+import os
+import sys
+import tempfile
+import threading
+import time
+
+from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
+
+from openzoom_app import hid_guard, oza, screenflash as F, settings, updater as U
+
+SCREEN_STEPS = list(F.STEPS)
+
+
+def register(engine, backend, kbd):
+    """Creates the bridge and exposes it to QML as 'updater'. -> the bridge (keep it alive; call shutdown() when the app quits)."""
+    b = UpdateBridge(kbd)
+    engine.rootContext().setContextProperty("updater", b)
+    backend.updateb = b
+    return b
+
+
+class UpdateBridge(QObject):
+    changed = Signal()
+    _back = Signal(object)                 # run a callable on the UI thread
+
+    def __init__(self, kbd=None, parent=None):
+        super().__init__(parent)
+        self.kbd = kbd
+        self._back.connect(lambda fn: fn())
+        self.platform = sys.platform       # tests change it
+        self.backup_dir = F.backup_dir
+        self._busy = False
+        # keyboard card
+        self._kb = dict(stage="idle", text="", tag="", note="", digest="", file="")
+        self._kb_rel = None
+        self._kb_files = None              # (dfu, bin, digest)
+        # screen card
+        self._sc = dict(stage="idle", text="", tag="", note="", digest="", file="", frac=0.0, step=-1, ok=True, saved=False)
+        self._sc_rel = None
+        self._sc_path = None
+        self._sc_cancel = threading.Event()
+        self._sc_t0 = 0.0
+        self._sc_thread = None
+        self._tick = QTimer(self)
+        self._tick.setInterval(500)
+        self._tick.timeout.connect(self.changed.emit)
+
+    # ------------------------------------------------------------ plumbing
+    def _bg(self, fn, done, name="oz-qt-update"):
+        """fn on a thread; done(result, error) on the UI thread."""
+        def work():
+            try:
+                r, e = fn(), None
+            except Exception as ex:                      # shown to the user
+                r, e = None, ex
+            self._back.emit(lambda: done(r, e))
+        t = threading.Thread(target=work, daemon=True, name=name)
+        t.start()
+        return t
+
+    def _set(self, card, **kv):
+        (self._kb if card == "kb" else self._sc).update(kv)
+        self.changed.emit()
+
+    def _set_busy(self, v):
+        self._busy = v
+        self.changed.emit()
+
+    @Property(bool, notify=changed)
+    def busy(self):
+        return self._busy
+
+    @Property(bool, notify=changed)
+    def windows(self):
+        return self.platform == "win32"
+
+    # ------------------------------------------------------------ keyboard firmware card
+    @Property(str, notify=changed)
+    def kbStage(self):
+        return self._kb["stage"]            # idle checking found downloading ready flashing done failed
+
+    @Property(str, notify=changed)
+    def kbText(self):
+        return self._kb["text"]
+
+    @Property(str, notify=changed)
+    def kbTag(self):
+        return self._kb["tag"]
+
+    @Property(str, notify=changed)
+    def kbDigest(self):
+        return self._kb["digest"]
+
+    @Property(str, notify=changed)
+    def kbFile(self):
+        return self._kb["file"]
+
+    @Slot()
+    def kbCheck(self):
+        """Step 1: look for the newest release. Changes nothing."""
+        if self._busy:
+            return
+        if self.platform != "win32":
+            self._set("kb", stage="failed", text="Updating from the app works on Windows only. Use the steps under How to flash (docs/flashing.md).")
+            return
+        self._kb_rel, self._kb_files = None, None
+        self._set_busy(True)
+        self._set("kb", stage="checking", text="Looking for the newest release...", tag="", digest="")
+
+        def done(rel, err):
+            self._set_busy(False)
+            if err:
+                self._set("kb", stage="failed", text=str(err))
+                return
+            try:
+                U.find_assets(rel)
+            except U.UpdateError as e:
+                self._set("kb", stage="failed", text=str(e))
+                return
+            self._kb_rel = rel
+            tag = rel.get("tag_name", "?")
+            kind = " (pre-release)" if rel.get("prerelease") else ""
+            self._set("kb", stage="found", tag=tag, text="Newest release: %s%s. Download it, check its checksum, and then ask before flashing? "
+                      "Nothing is changed on the keyboard yet." % (tag, kind))
+        self._bg(U.latest_release, done)
+
+    @Slot()
+    def kbDownload(self):
+        """Step 2 (after the user said yes to the release): download, verify the checksums, unpack. Still changes nothing on the keyboard."""
+        if self._busy or self._kb["stage"] != "found" or not self._kb_rel:
+            return
+        rel, tag = self._kb_rel, self._kb["tag"]
+        self._set_busy(True)
+        self._set("kb", stage="downloading", text="Downloading %s..." % tag)
+        tmp = tempfile.mkdtemp(prefix="openzoom_update_")
+
+        def prog(a, b):
+            self._back.emit(lambda: self._set("kb", text="Downloading %s... %d%%" % (tag, 100 * a // b)))
+
+        def done(r, err):
+            self._set_busy(False)
+            if err:
+                self._set("kb", stage="failed", text=str(err))
+                return
+            self._kb_files = r
+            dfu, binp, digest = r
+            self._set("kb", stage="ready", digest=digest, file=U.BIN_NAME,
+                      text="Downloaded and checked %s. Flash it now? The keyboard switches to flash mode and restarts when done. Keep the USB "
+                      "cable connected and do not unplug it until it is finished. A failed flash can leave the keyboard unusable until "
+                      "you flash it again from flash mode (DFU)." % tag)
+        self._bg(lambda: U.prepare(rel, tmp, prog), done)
+
+    @Slot()
+    def kbCancel(self):
+        """The user said no at a question: back to the start, nothing was changed."""
+        if self._busy:
+            return
+        self._kb_rel, self._kb_files = None, None
+        self._set("kb", stage="idle", text="Update cancelled; nothing was changed.", tag="", digest="")
+
+    @Slot()
+    def kbFlash(self):
+        """Step 3 (after the explicit confirmation): flash mode if needed, wait for it, flash."""
+        if self._busy or self._kb["stage"] != "ready" or not self._kb_files:
+            return
+        dfu, binp, _ = self._kb_files
+        tag = self._kb["tag"]
+        kbd = self.kbd
+        self._set_busy(True)
+        self._set("kb", stage="flashing", text="Checking for flash mode...")
+
+        def job():
+            present = U.dfu_present(dfu)
+            if not present:
+                via = getattr(kbd, "via", None) if kbd else None
+                if not via:
+                    raise U.UpdateError("Connect the keyboard with the USB cable first (or put it in flash mode yourself), then try again.")
+                self._back.emit(lambda: self._set("kb", text="Entering flash mode..."))
+                try:                                       # on the keyboard bridge's own worker: one device call at a time
+                    kbd._ex.submit(lambda: via.enter_dfu()).result(timeout=10)
+                except Exception as e:
+                    raise U.UpdateError("Entering flash mode failed: %s" % e)
+                self._back.emit(lambda: kbd._close() or kbd._set_state(False, "Flash mode requested"))
+            self._back.emit(lambda: self._set("kb", text="Waiting for flash mode, then flashing..."))
+            if not U.wait_dfu(dfu, 25):
+                raise U.UpdateError("The keyboard did not show up as 2E3C:DF11. Nothing was flashed. "
+                                    "Unplug and re-plug the cable, or enter flash mode by hand, then try again.")
+            return U.flash(dfu, binp)
+
+        def done(r, err):
+            self._set_busy(False)
+            if err:
+                self._set("kb", stage="failed", text=str(err))
+                return
+            ok, out = r
+            if ok:
+                self._set("kb", stage="done", text="Flashed %s. The keyboard restarts now; press Connect on the Keyboard page when it is back." % tag)
+            else:
+                self._set("kb", stage="failed", text="Flashing did not finish. Keep the keyboard in flash mode and try again "
+                          "(or follow How to flash).\n\n" + out[-800:])
+        self._bg(job, done, "oz-qt-kbflash")
+
+    # ------------------------------------------------------------ screen firmware card
+    @Property(str, notify=changed)
+    def scStage(self):
+        return self._sc["stage"]            # idle checking found downloading ready writing done failed
+
+    @Property(str, notify=changed)
+    def scText(self):
+        return self._sc["text"]
+
+    @Property(str, notify=changed)
+    def scTag(self):
+        return self._sc["tag"]
+
+    @Property(str, notify=changed)
+    def scDigest(self):
+        return self._sc["digest"]
+
+    @Property(str, notify=changed)
+    def scFile(self):
+        return self._sc["file"]
+
+    @Property(float, notify=changed)
+    def scFrac(self):
+        return float(self._sc["frac"])
+
+    @Property(int, notify=changed)
+    def scStep(self):
+        return int(self._sc["step"])
+
+    @Property(bool, notify=changed)
+    def scOk(self):
+        return bool(self._sc["ok"])
+
+    @Property(bool, notify=changed)
+    def scBackupSaved(self):
+        return bool(self._sc["saved"])
+
+    @Property(str, notify=changed)
+    def scElapsed(self):
+        if self._sc["stage"] != "writing":
+            return ""
+        e = int(time.monotonic() - self._sc_t0)
+        return "%d:%02d" % (e // 60, e % 60)
+
+    @Property("QStringList", constant=True)
+    def scSteps(self):
+        return SCREEN_STEPS
+
+    @Property(bool, notify=changed)
+    def scCanCancel(self):
+        """Cancelling is possible until the module is being written (the step after reading)."""
+        return self._sc["stage"] == "writing" and self._sc["step"] < 2 and not self._sc_cancel.is_set()
+
+    @Property(bool, notify=changed)
+    def writing(self):
+        return self._sc["stage"] == "writing"
+
+    @Property(str, constant=True)
+    def closeWarning(self):
+        return ("A screen write is running; stopping now leaves the screen unfinished until you write again.")
+
+    @Slot()
+    def scCheck(self):
+        if self._busy:
+            return
+        self._sc_rel, self._sc_path = None, None
+        self._set_busy(True)
+        self._set("sc", stage="checking", text="Looking for the newest release...", tag="", digest="", saved=False)
+
+        def fn():
+            rel = U.latest_release()
+            asset, _ = F.find_screen_assets(rel)
+            return rel, asset
+
+        def done(r, err):
+            self._set_busy(False)
+            if err:
+                self._set("sc", stage="failed", ok=False, text=str(err))
+                return
+            rel, asset = r
+            self._sc_rel = rel
+            tag = rel.get("tag_name", "?")
+            kind = " (pre-release)" if rel.get("prerelease") else ""
+            self._set("sc", stage="found", ok=True, tag=tag, file=asset["name"],
+                      text="Newest release: %s%s. File: %s. Download it and check its checksum? "
+                      "Nothing is changed on the keyboard or the screen yet." % (tag, kind, asset["name"]))
+        self._bg(fn, done)
+
+    @Slot()
+    def scDownload(self):
+        if self._busy or self._sc["stage"] != "found" or not self._sc_rel:
+            return
+        rel, tag = self._sc_rel, self._sc["tag"]
+        self._set_busy(True)
+        self._set("sc", stage="downloading", text="Downloading the screen firmware...")
+        work = tempfile.mkdtemp(prefix="openzoom_screen_")
+
+        def prog(a, b):
+            self._back.emit(lambda: self._set("sc", text="Downloading the screen firmware... %d%%" % (100 * a // b)))
+
+        def done(r, err):
+            self._set_busy(False)
+            if err:
+                self._set("sc", stage="failed", ok=False, text=str(err))
+                return
+            path, digest = r
+            self._sc_path = path
+            self._set("sc", stage="ready", digest=digest,
+                      text="Downloaded and checked %s. This replaces the firmware of the screen module. It takes about 3 minutes." % tag)
+        self._bg(lambda: F.prepare(rel, work, prog), done)
+
+    @Slot()
+    def scCancelAsk(self):
+        """The user said no before anything was written."""
+        if self._busy:
+            return
+        self._sc_rel, self._sc_path = None, None
+        self._set("sc", stage="idle", text="Screen update cancelled; nothing was changed.", tag="", digest="")
+
+    @Slot()
+    def scWrite(self):
+        """After the explicit confirmation (the disconnect/reconnect steps were shown): the write itself."""
+        if self._busy or self._sc["stage"] != "ready" or not self._sc_path:
+            return
+        tag, digest = self._sc["tag"], self._sc["digest"]
+        with open(self._sc_path, "rb") as f:
+            image = f.read()
+        self._sc_cancel = threading.Event()
+        cancel = self._sc_cancel
+        self._sc_t0 = time.monotonic()
+        self._set_busy(True)
+        self._set("sc", stage="writing", ok=True, step=0, frac=0.0, saved=False, text="Connecting to the keyboard...")
+        self._tick.start()
+        backup = self.backup_dir()
+
+        def progress(frac, message):
+            def apply():
+                self._set("sc", frac=frac, text=message, step=F.step_of(frac))
+            self._back.emit(apply)
+
+        def job():
+            with oza.exclusive_link():
+                from openzoom_app import hid
+                p = hid.find_raw_path()
+                if not p:
+                    raise F.FlashError("Keyboard not found (USB cable).")
+                t = hid_guard.open_transport(p)                  # also closed at exit if the program is killed
+                try:
+                    return F.flash(t, image, progress, cancel, backup)
+                finally:
+                    hid_guard.close_transport(t)
+
+        def done(r, err):
+            self._tick.stop()
+            self._set_busy(False)
+            if err:
+                self._set("sc", stage="failed", ok=False, text=str(err))
+                return
+            same = "already has" in r                                          # nothing was written: no restart, no theme to send again
+            text = r if same else ("%s\n\nThe screen restarts with the new firmware. Send your theme to the screen again if it shows its "
+                                   "built-in one." % r)
+            if digest:                                                         # the module now holds this file (written, or found identical)
+                settings.update(screen_fw_sha=digest, screen_fw_tag=tag)
+            saved = "saved in" in r and os.path.isdir(self.backup_dir())      # a copy of the old firmware was made
+            self._set("sc", stage="done", ok=True, frac=1.0, step=len(SCREEN_STEPS), text=text, saved=saved)
+        self._sc_thread = self._bg(job, done, "oz-qt-screen-update")
+
+    @Slot()
+    def scCancelWrite(self):
+        """Stop the running write. The flash code only honours it until the first write to the module."""
+        if self._sc["stage"] == "writing" and self._sc["step"] < 2:
+            self._sc_cancel.set()
+            self.changed.emit()
+
+    @Slot()
+    def scReset(self):
+        if self._busy:
+            return
+        self._sc_rel, self._sc_path = None, None
+        self._set("sc", stage="idle", text="", tag="", digest="", frac=0.0, step=-1, saved=False, ok=True)
+
+    @Slot()
+    def kbReset(self):
+        if self._busy:
+            return
+        self._kb_rel, self._kb_files = None, None
+        self._set("kb", stage="idle", text="", tag="", digest="")
+
+    @Slot()
+    def openBackupFolder(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        d = self.backup_dir()
+        if os.path.isdir(d):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(d))
+
+    def shutdown(self, wait=8.0):
+        """The app quits while a screen write runs: ask it to stop (it can only until the module is written) and give the worker a
+        moment, so that the keyboard's session is ended and the handle closed in its finally blocks."""
+        if self._sc["stage"] == "writing":
+            self._sc_cancel.set()
+            t = self._sc_thread
+            if t is not None:
+                t.join(wait)
+        self._tick.stop()

@@ -35,6 +35,9 @@ def main(argv=None):
     backend.attach_keyboard(kbdb)
     themeb.kbd = kbdb
     engine.rootContext().setContextProperty("kbd", kbdb)
+    from .updatebridge import register as register_updater
+    updater = register_updater(engine, backend, kbdb)
+    app.aboutToQuit.connect(updater.shutdown)
     from .services import Services
     services = Services(backend, kbdb)
     engine.rootContext().setContextProperty("services", services)

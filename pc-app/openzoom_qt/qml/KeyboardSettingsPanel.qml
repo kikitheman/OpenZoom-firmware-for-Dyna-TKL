@@ -49,7 +49,7 @@ Column { id: p
         Column { spacing: 10; width: parent.width
             Text { text: "Backup and flash mode"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
-                text: "A backup holds the keymap, knob, layout options, lighting and the settings above (not per-key colours or the screen). Restoring writes them to the keyboard. Updating the keyboard or screen firmware from the app is still in the classic app." }
+                text: "A backup holds the keymap, knob, layout options, lighting and the settings above (not per-key colours or the screen). Restoring writes them to the keyboard." }
             Flow { width: parent.width; spacing: 10
                 MorphButton { text: "Save settings to file..."; width: 230; enabled: kbd.connected; onClicked: saveDlg.open() }
                 MorphButton { text: "Restore settings from file..."; width: 260; enabled: kbd.connected; onClicked: openDlg.open() } }
