@@ -157,7 +157,8 @@ class GifBridge(QObject):
             rgb = f.convert("RGBA")
             out.append(QImage(rgb.tobytes(), rgb.width, rgb.height, 4 * rgb.width, QImage.Format.Format_RGBA8888).copy())
         self.frames = out
-        self._delays = [max(40, int(sum(s.durations) / max(1, len(s.durations))))]
+        # the preview shows only the frames kept after the FPS cap / sampling, so each shown frame must last the whole clip's time / frames shown
+        self._delays = [max(20, int(sum(max(d, 10) for d in s.durations) / max(1, len(s.indices))))]
         fps = "%.1f FPS" % s.fps if s.fps else "still"
         cap = " (capped to %.0f FPS: %d frames)" % (MAX_FPS, s.after_cap) if s.after_cap < s.count else ""
         self._info = ("Source %dx%d, %d frame(s), %s%s\nOpenZoom screen firmware: uploads all %d frame(s) over USB, compressed, at the source speed.\n"
