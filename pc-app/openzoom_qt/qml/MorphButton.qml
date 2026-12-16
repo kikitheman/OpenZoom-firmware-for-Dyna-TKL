@@ -34,16 +34,11 @@ Item {
         width: b.width * (1 - 0.06 * b.k)
         height: b.height + (10 - b.height) * b.k
         radius: Math.min(10 + (height / 2 - 10) * b.k, height / 2)
-        // flat, calm fill: the accent itself with only a faint lift at the top; hover brightens, press darkens, disabled is the accent washed into the background
+        // flat, calm fill: the accent itself with no gradient; hover brightens, press darkens, disabled is the accent washed into the background
         readonly property color base: b.k > 0.5 ? Theme.trough : b.mode === "result" ? (b.resultOk ? Theme.good : Theme.bad)
             : !b.enabled ? Qt.tint(Theme.panel, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28))
             : mouse.pressed ? Qt.darker(Theme.accent, 1.15) : mouse.containsMouse ? Qt.lighter(Theme.accent, 1.10) : Theme.accent
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.lighter(shape.base, b.enabled ? 1.05 : 1.0) }
-            GradientStop { position: 1; color: shape.base }
-        }
-        border.width: 1
-        border.color: b.k > 0.5 || !b.enabled ? "transparent" : Qt.rgba(1, 1, 1, 0.16)
+        color: shape.base
         Rectangle {
             visible: b.k > 0.05
             height: parent.height; radius: height / 2; color: Theme.accent

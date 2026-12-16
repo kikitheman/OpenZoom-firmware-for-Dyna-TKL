@@ -17,8 +17,7 @@ Item {
     onCurrentChanged: { var t = current * (rowH + gap); edgeTop = t; edgeBottom = t + rowH }
     Component.onCompleted: { var t = current * (rowH + gap); edgeTop = t; edgeBottom = t + rowH }
     Rectangle { x: 0; y: m.edgeTop; width: parent.width; height: m.edgeBottom - m.edgeTop; radius: 22
-        gradient: Gradient { GradientStop { position: 0; color: Qt.lighter(Theme.accent, 1.05) } GradientStop { position: 1; color: Theme.accent } }
-        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.16) }
+        color: Theme.accent }
     Repeater {
         model: m.pages
         Item {
