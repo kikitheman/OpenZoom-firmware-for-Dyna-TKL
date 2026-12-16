@@ -82,6 +82,8 @@ def main(argv=None):
         pages = [int(x) for x in os.environ.get("OZ_QT_PAGES", "1").split(",")]
 
         def take(i=[0]):
+            if os.environ.get("OZ_QT_TAB"):
+                kbdb.wantTab = os.environ["OZ_QT_TAB"]          # open a Keyboard tab by name for the picture
             win.setProperty("page", pages[i[0]])
             QTimer.singleShot(int(os.environ.get("OZ_QT_WAIT", "900")), lambda: save(i))
 

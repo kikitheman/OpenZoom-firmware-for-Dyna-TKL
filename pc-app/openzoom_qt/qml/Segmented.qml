@@ -18,6 +18,7 @@ Item {
         if (!it) return
         edgeL = it.x + 4; edgeR = it.x + 4 + it.width
     }
+    function tabRect(i) { var it = rep.itemAt(i); return it ? { x: it.x + 4, w: it.width } : { x: 0, w: 0 } }
     onCurrentChanged: place()
     Rectangle { anchors.fill: parent; radius: 12; color: Theme.btnFill; border.width: 1; border.color: Theme.btnEdge }
     Rectangle { x: s.edgeL; y: 4; width: s.edgeR - s.edgeL; height: s.height - 8; radius: 9; color: Theme.light ? Theme.btnHi : "#2a2e37"; border.width: 1; border.color: Theme.btnEdgeHi }
@@ -28,7 +29,7 @@ Item {
             id: rep
             model: s.model
             Item {
-                height: s.height; width: label.implicitWidth + 40
+                height: s.height; width: label.implicitWidth + 30
                 onWidthChanged: if (index === s.current) s.place()
                 Text {
                     id: label; anchors.centerIn: parent; text: modelData

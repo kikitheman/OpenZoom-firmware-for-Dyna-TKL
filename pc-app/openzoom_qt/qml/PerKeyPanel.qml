@@ -41,7 +41,7 @@ Column { id: p
     function paint() { if (sel.length) kbd.perkeyAssignHsv(sel, hue, sat, val) }
     Card { width: parent.width
         Column { spacing: 10; width: parent.width
-            Text { text: "Per-key colours"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
+            Text { text: "Per Key RGB"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
                 text: "Click a key or drag a box over several (Shift or Ctrl adds to the selection), then pick a colour: it is written to the keyboard at once. The keyboard must run the per-key effect (button below) and the brightness on the Effects page still scales everything. Needs the per-key firmware build." }
             Text { color: kbd.perkeyAvailable ? Theme.dim : Theme.bad; font.pixelSize: Theme.fs(13); text: kbd.perkeyText; width: parent.width; wrapMode: Text.WordWrap }

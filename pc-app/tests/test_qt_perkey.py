@@ -20,7 +20,7 @@ def _open_perkey(app, win, backend, monkeypatch):
     monkeypatch.setattr(PK, "PerKeyClient", FakePerKey)
     k, fv = _connected(app, backend)
     assert _wait(app, lambda: k.perkeyAvailable)
-    k.wantTab = "Per-key"
+    k.wantTab = "Per Key RGB"
     win.setProperty("page", 1)
     pump(app, .5)
     return k, fv
