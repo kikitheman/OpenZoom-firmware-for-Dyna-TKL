@@ -10,6 +10,11 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+- **Qt interface: System monitor and hardware sensors in one card (Settings)** **[built]**: the duplicate System monitor card on the Screen page is gone; the one in Settings now holds the switch, the interval, the live readout and the Full hardware sensors set-up and remove buttons.
+- **Qt interface: Live PC data shows the internet download speed, no ping** **[built]**: the Ping target field is gone and nothing is pinged. The network figure (and the new "Download speed" choice for the free places of the status page, which replaces "Ping"; a saved "Ping" shows the download speed) is the download speed of the adapter the internet goes through.
+- **Qt interface: Screen Theme layout** **[built]**: settings are on the left, the Preview stays on the right and follows the scroll; the "Show" card is called "Show items on main screen"; Send theme to screen is next to the Preset dropdown.
+- **Qt interface: Per Key RGB shows the underglow LEDs as in the classic app** **[built]**: F1-F3 under the arrow keys, C1-C5 bottom left with the case-edge-to-inside arrow.
+
 - **Keyboard firmware: the screen update is in every build by default** **[built]**: `ZD_SCREEN_ROM` and `ZD_SCREEN_ROM_RESTORE` now default to yes, so a plain `make meletrix/zoom_dyna:default ZD_RELEASE=yes` can update the screen from the PC app. Pass `=no` to leave it out. The keyboard still talks to the module only after the app arms it.
 
 - **Screen firmware: the on-screen quick settings menu is gone** **[built]**: Fn+Enter and the knob no longer open a menu of brightness, banners, stopwatch and pet page (it also got in the way of reading notifications). The PC app's Screen page sets all of those. Needs a screen firmware update to take effect.

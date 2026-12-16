@@ -37,6 +37,22 @@ PageScroll {
                 } }
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
+                    Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Row { spacing: 12; height: 38
+                        Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
+                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 220; model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
+                            onPicked: (v) => themeModel.applyPreset(v) }
+                        MorphButton { id: send; anchors.verticalCenter: parent.verticalCenter; text: "Send theme to screen"; width: 230; enabled: themeModel.canSend
+                            onClicked: { begin(); themeModel.send() } } }
+                    ThemeRow { key: "motion"; label: "Motion" }
+                    ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
+                    ThemeRow { key: "big_clock"; label: "Large clock" }
+                    Text { visible: themeModel.design !== ""; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                        text: themeModel.design + " is a picture design: it has its own colours and fonts, so the colour, background and font settings below do not change it (the screen font does)." }
+                    Repeater { model: themeModel.colours; ThemeRow { kind: "colour"; key: modelData[0]; label: modelData[1] } }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
                     Text { text: "Background and animation"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     ThemeRow { kind: "pick"; key: "back_kind"; label: "Background"; choices: themeModel.backgroundNames }
                     ThemeRow { kind: "pick"; key: "clock_anim"; label: "Clock animation"; choices: themeModel.animationNames }
@@ -60,7 +76,7 @@ PageScroll {
                 } }
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
-                    Text { text: "Show"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Text { text: "Show items on main screen"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     ThemeRow { key: "show_conn"; label: "Connection" }
                     ThemeRow { key: "show_battery_text"; label: "Battery %" }
                     ThemeRow { key: "show_battery_icon"; label: "Battery icon" }
@@ -117,58 +133,6 @@ PageScroll {
                         MorphButton { text: "Save theme to file..."; width: 220; onClicked: saveDlg.open() }
                         MorphButton { text: "Load theme from file..."; width: 230; onClicked: loadDlg.open() } }
                 } }
-        }
-
-        // ---------------------------------------------------------------- preview and send
-        ColumnLayout { Layout.fillWidth: true; Layout.row: 0; Layout.column: grid.wideLayout ? 1 : 0; Layout.alignment: Qt.AlignTop; spacing: 14
-            Card { Layout.fillWidth: true
-                Column { spacing: 10; width: parent.width
-                    Text { text: "Preview"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                    Row { spacing: 12; height: 38
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Page"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { id: pg; anchors.verticalCenter: parent.verticalCenter; width: 240; model: themeModel.pages; current: themeModel.pages[0]
-                            Connections { target: themeModel; function onPreviewChanged() { if (pg.model.indexOf(pg.current) < 0) pg.current = pg.model[0] } }
-                            onPicked: (v) => { pg.current = v; themeModel.setState("page", v) } } }
-                    Rectangle { width: Math.min(parent.width, 640); height: width * 344 / 640; radius: 10; color: "#000"; clip: true
-                        Image { anchors.fill: parent; cache: false; smooth: false
-                            source: "image://themepreview/frame?" + themeModel.revision }
-                        MouseArea { anchors.fill: parent
-                            onPressed: (m) => themeModel.layoutPress(m.x / width, m.y / height)
-                            onPositionChanged: (m) => { if (pressed) themeModel.layoutDrag(m.x / width, m.y / height) }
-                            onReleased: themeModel.layoutRelease() } }
-                    SettingToggle { text: "Play animations in the preview"; checked: themeModel.playing; onToggled: (v) => themeModel.setPlaying(v) }
-                    Text { text: themeModel.sizeText; color: Theme.dim; font.pixelSize: 12 }
-                    Row { spacing: 12; height: 38
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Battery"; color: Theme.fg; font.pixelSize: 14 }
-                        GradSlider { anchors.verticalCenter: parent.verticalCenter; width: 200; from: 0; to: 100; value: 87; onMoved: (v) => themeModel.setState("battery", v) }
-                    }
-                    Row { spacing: 12; height: 38
-                        Toggle { anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => themeModel.setState("charging", v) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Charging"; color: Theme.fg; font.pixelSize: 14 }
-                        Toggle { anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => themeModel.setState("caps", v) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Caps Lock on"; color: Theme.fg; font.pixelSize: 14 }
-                    }
-                    Row { spacing: 12; height: 38
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Connection"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { id: cn; anchors.verticalCenter: parent.verticalCenter; width: 160; model: themeModel.connNames; current: "USB"
-                            onPicked: (v) => { cn.current = v; themeModel.setState("conn", v) } } }
-                } }
-            Card { Layout.fillWidth: true
-                Column { spacing: 8; width: parent.width
-                    Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                    Row { spacing: 12; height: 38
-                        Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 220; model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
-                            onPicked: (v) => themeModel.applyPreset(v) }
-                        MorphButton { id: send; anchors.verticalCenter: parent.verticalCenter; text: "Send theme to screen"; width: 230; enabled: themeModel.canSend
-                            onClicked: { begin(); themeModel.send() } } }
-                    ThemeRow { key: "motion"; label: "Motion" }
-                    ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
-                    ThemeRow { key: "big_clock"; label: "Large clock" }
-                    Text { visible: themeModel.design !== ""; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
-                        text: themeModel.design + " is a picture design: it has its own colours and fonts, so the colour, background and font settings below do not change it (the screen font does)." }
-                    Repeater { model: themeModel.colours; ThemeRow { kind: "colour"; key: modelData[0]; label: modelData[1] } }
-                } }
             Card { Layout.fillWidth: true
                 Column { id: lay; spacing: 8; width: parent.width
                     property var vals: themeModel.layoutValues()
@@ -208,6 +172,42 @@ PageScroll {
                         MorphButton { id: back; text: "Back to default"; width: 190; enabled: !themeModel.busy; onClicked: themeModel.resetDefault() }
                     }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.message }
+                } }
+        }
+
+        // ---------------------------------------------------------------- preview and send
+        ColumnLayout { id: pvCol; property real ty: grid.wideLayout ? Math.max(0, Math.min(page.contentY, grid.height - height)) : 0; transform: Translate { y: pvCol.ty } Layout.fillWidth: true; Layout.row: 0; Layout.column: grid.wideLayout ? 1 : 0; Layout.alignment: Qt.AlignTop; spacing: 14
+            Card { Layout.fillWidth: true
+                Column { spacing: 10; width: parent.width
+                    Text { text: "Preview"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Row { spacing: 12; height: 38
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Page"; color: Theme.fg; font.pixelSize: 14 }
+                        Dropdown { id: pg; anchors.verticalCenter: parent.verticalCenter; width: 240; model: themeModel.pages; current: themeModel.pages[0]
+                            Connections { target: themeModel; function onPreviewChanged() { if (pg.model.indexOf(pg.current) < 0) pg.current = pg.model[0] } }
+                            onPicked: (v) => { pg.current = v; themeModel.setState("page", v) } } }
+                    Rectangle { width: Math.min(parent.width, 640); height: width * 344 / 640; radius: 10; color: "#000"; clip: true
+                        Image { anchors.fill: parent; cache: false; smooth: false
+                            source: "image://themepreview/frame?" + themeModel.revision }
+                        MouseArea { anchors.fill: parent
+                            onPressed: (m) => themeModel.layoutPress(m.x / width, m.y / height)
+                            onPositionChanged: (m) => { if (pressed) themeModel.layoutDrag(m.x / width, m.y / height) }
+                            onReleased: themeModel.layoutRelease() } }
+                    SettingToggle { text: "Play animations in the preview"; checked: themeModel.playing; onToggled: (v) => themeModel.setPlaying(v) }
+                    Text { text: themeModel.sizeText; color: Theme.dim; font.pixelSize: 12 }
+                    Row { spacing: 12; height: 38
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Battery"; color: Theme.fg; font.pixelSize: 14 }
+                        GradSlider { anchors.verticalCenter: parent.verticalCenter; width: 200; from: 0; to: 100; value: 87; onMoved: (v) => themeModel.setState("battery", v) }
+                    }
+                    Row { spacing: 12; height: 38
+                        Toggle { anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => themeModel.setState("charging", v) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Charging"; color: Theme.fg; font.pixelSize: 14 }
+                        Toggle { anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => themeModel.setState("caps", v) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Caps Lock on"; color: Theme.fg; font.pixelSize: 14 }
+                    }
+                    Row { spacing: 12; height: 38
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Connection"; color: Theme.fg; font.pixelSize: 14 }
+                        Dropdown { id: cn; anchors.verticalCenter: parent.verticalCenter; width: 160; model: themeModel.connNames; current: "USB"
+                            onPicked: (v) => { cn.current = v; themeModel.setState("conn", v) } } }
                 } }
         }
     }

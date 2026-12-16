@@ -21,7 +21,7 @@ class Services(QObject):
         self._last_wall, self._next_time_sync = time.time(), 0.0
         self._mon_busy = False
         self._mon_text = "Off." if not settings.get("sysinfo_enabled") else "Waiting for the first reading..."
-        self.monitor = monitor or sysinfo.Monitor()
+        self.monitor = monitor or sysinfo.Monitor(download_only=True)
         self.engine = AP.Engine(lambda: (kbd.via, kbd.keymap) if kbd.via is not None and kbd.keymap else (None, None),
                                 **({"foreground": foreground} if foreground else {}), host=self._host())
         self.cfg = self.engine.cfg
@@ -196,7 +196,7 @@ class Services(QObject):
                 W.send_report(sysinfo.report_from_sample(s))
             except Exception as e:
                 err = e
-            lines = sysinfo.describe(s)
+            lines = sysinfo.describe(s, download_only=True)
             lines.append(("Not sent: %s" % err) if err is not None else "Sent to the keyboard.")
             self._mon_text = "\n".join(lines)
         except Exception as e:

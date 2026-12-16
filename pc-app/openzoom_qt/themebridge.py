@@ -475,14 +475,12 @@ class ThemeBridge(QObject):
                 self._spectrum()
         elif key == "live_feed":
             self._feed()
-        elif key == "feed_host" and getattr(self, "feeder", None):
-            self.feeder.collector.host = self.o.get("feed_host") or "1.1.1.1"
 
     def _send_frames(self, frames):
         def run():
             try:
                 if getattr(self, "feeder", None) is None:
-                    self.feeder = screenfeed.Feeder(screenfeed.Collector(), screenfeed.usb_sender())
+                    self.feeder = screenfeed.Feeder(screenfeed.Collector(ping=False, main_adapter=True), screenfeed.usb_sender())
                 self.feeder.send(frames)
                 self._say("Sent.")
             except Exception as e:
@@ -534,10 +532,9 @@ class ThemeBridge(QObject):
         if self.o.get("live_feed"):
             if getattr(self, "feeder", None) is None:
                 from openzoom_app import sysinfo
-                col = screenfeed.Collector(monitor=sysinfo.Monitor(), host=self.o.get("feed_host") or "1.1.1.1")
+                col = screenfeed.Collector(monitor=sysinfo.Monitor(download_only=True), ping=False, main_adapter=True)
                 extras_card.attach(self, col)
                 self.feeder = screenfeed.Feeder(col, screenbright.sync().wrap(screenfeed.usb_sender()))
-            self.feeder.collector.host = self.o.get("feed_host") or "1.1.1.1"
             self.feeder.start()
             if not hasattr(self, "_ft"):
                 self._ft = QTimer(self)

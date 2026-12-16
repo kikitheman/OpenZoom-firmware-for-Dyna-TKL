@@ -140,11 +140,12 @@ class Collector:
     """Reads what the PC can provide. Every argument can be replaced in tests."""
 
     def __init__(self, monitor=None, ps=None, smi=None, ping=None, host="1.1.1.1", clock=time.monotonic, disk_path=None,
-                 gpu_counter=None):
+                 gpu_counter=None, main_adapter=False):
         import os
         self.gpu_counter = gpu_counter if gpu_counter is not None else (WindowsGpuLoad if os.name == "nt" else None)
         self.monitor, self.ps, self.smi, self.ping, self.clock = monitor, ps, smi, ping, clock
         self.host = host
+        self.main_adapter = main_adapter       # net_down / net_up come from the adapter the internet goes through (Qt interface)
         self.disk_path = disk_path
         self._net = self._disk = None
         self._gpu_counter = None
@@ -194,8 +195,12 @@ class Collector:
             except Exception:
                 pass
             try:
-                n = ps.net_io_counters()
-                cur = (n.bytes_recv, n.bytes_sent)
+                if self.main_adapter:
+                    from . import sysinfo
+                    cur = tuple(sysinfo.main_adapter_io(ps))
+                else:
+                    n = ps.net_io_counters()
+                    cur = (n.bytes_recv, n.bytes_sent)
                 r = self._rates(self._net, cur, now, cur)
                 self._net = (now, cur)
                 if r:
@@ -225,7 +230,7 @@ class Collector:
             v[S["vram_total"]] = g["mem_total"] / 1024 * 10
             v[S["gpu_mhz"]] = g["clock"]
             v[S["power"]] = g["power"]
-        if now - self._ping[0] >= PING_EVERY_S:
+        if self.ping is not False and now - self._ping[0] >= PING_EVERY_S:      # ping=False: never measured (the Qt interface)
             self._ping = (now, (self.ping or tcp_ping_ms)(self.host))
         if v[S["gpu_load"]] is None:          # no nvidia-smi: the Windows counters cover AMD, Intel and NVIDIA
             if self._gpu_counter is None:

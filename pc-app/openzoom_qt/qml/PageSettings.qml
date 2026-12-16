@@ -44,15 +44,6 @@ PageScroll {
 
         Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
             Column { spacing: 8; width: parent.width
-                Text { text: "Full hardware sensors"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(13); text: backend.sensorText }
-                Row { spacing: 8
-                    MorphButton { text: backend.sensorButton; width: 220; enabled: backend.sensorCanSetup; onClicked: backend.sensorsSetup() }
-                    MorphButton { text: "Remove"; width: 120; enabled: backend.sensorCanRemove; onClicked: backend.sensorsRemove() } }
-            } }
-
-        Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-            Column { spacing: 8; width: parent.width
                 Text { text: "Startup"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
                 SettingRow { key: "start_last_tab"; label: "Open on the last used page" }
                 SettingRow { key: "remember_window"; label: "Remember window size and position" }
@@ -85,10 +76,16 @@ PageScroll {
         Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
             Column { spacing: 8; width: parent.width
                 Text { text: "System monitor"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
-                SettingRow { key: "sysinfo_enabled"; label: "Send CPU/GPU temperature, fan and network speed to the screen"; height: 52 }
-                SettingRow { kind: "spin"; key: "sysinfo_interval_s"; label: "Update every"; from: 1; to: 600; unit: "s" }
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
-                    text: "Full sensor set-up (CPU temperature and fans on Windows) is still in the classic app." }
+                    text: "Sends CPU and GPU temperature, fan speed and the internet download speed (of the main network adapter) to the screen's system info page while the app is open and the keyboard is connected by USB." }
+                SettingRow { key: "sysinfo_enabled"; label: "Send CPU/GPU temperature, fan and download speed to the screen"; height: 52 }
+                SettingRow { kind: "spin"; key: "sysinfo_interval_s"; label: "Update every"; from: 1; to: 600; unit: "s" }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: Theme.fs(13); text: services.monitorText }
+                Text { text: "Full hardware sensors"; color: Theme.fg; font.pixelSize: Theme.fs(14); font.bold: true; topPadding: 6 }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(13); text: backend.sensorText }
+                Row { spacing: 8
+                    MorphButton { text: backend.sensorButton; width: 220; enabled: backend.sensorCanSetup; onClicked: backend.sensorsSetup() }
+                    MorphButton { text: "Remove"; width: 120; enabled: backend.sensorCanRemove; onClicked: backend.sensorsRemove() } }
             } }
 
         Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop

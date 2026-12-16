@@ -12,7 +12,7 @@ keyboard firmware flashed for the keyboard-side items.
 | Clocks (MHz), power draw | built | CPU clock via psutil; GPU clock and power via nvidia-smi |
 | Fan RPM | built (CPU/GPU fan) | pump RPM and coolant temperature need a sensor the PC exposes (LibreHardwareMonitor): slots reserved, not filled |
 | Notifications | built; reading the pane tested on the owner's PC (2026-12-15), page not yet seen on the screen | built-in page, designed by the PC (command 0x7B); a PowerShell helper reads the Windows notification pane (`UserNotificationListener`, which Windows allowed to this unpackaged program) every 2 s; texts only if the option asks for them. Fallback: unread badges in window titles. Only what is still in the pane counts: an app that shows no notification (its window is open, or notifications are off) is not seen |
-| Network up/down, ping | built | 0.1 MB/s units; ping = one TCP connection every 5 s |
+| Network up/down, download speed | built | 0.1 MB/s units; in the Qt app the figure is the internet download speed of the main adapter (the one the default route uses); the ping probe is gone from the Qt app |
 | Disk activity / usage | built | read, write speed and usage of C: |
 | Connection, battery, charging, Caps | screen | status page, v5 |
 | Num / Scroll / Win lock | built | lock widget (`T_LOCK`); status byte 18 carries Num/Caps/Scroll, byte 20 bit 0 the Win lock (keyboard firmware change, not flashed) |

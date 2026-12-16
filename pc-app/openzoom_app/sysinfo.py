@@ -141,6 +141,56 @@ def parse_psutil_fans(fans):
     return max(vals) if vals else None
 
 
+_MAIN = {"at": -1e9, "name": None}
+
+
+def main_adapter(ps=None, now=None):
+    """The name of the network adapter the internet traffic goes through (the one Windows sends a packet to the outside
+    world from: nothing is sent, a UDP socket is only connected), or None when it cannot be told. Looked up every 30 s."""
+    now = time.monotonic() if now is None else now
+    if now - _MAIN["at"] < 30.0:
+        return _MAIN["name"]
+    _MAIN["at"], _MAIN["name"] = now, None
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("192.0.2.1", 9))          # a documentation address: only the route is chosen, no packet goes out
+            ip = s.getsockname()[0]
+        finally:
+            s.close()
+        ps = ps or _psutil()
+        for name, addrs in ps.net_if_addrs().items():
+            if any(getattr(a, "address", None) == ip for a in addrs):
+                _MAIN["name"] = name
+                break
+    except Exception:
+        pass
+    return _MAIN["name"]
+
+
+def main_adapter_io(ps):
+    """-> (bytes received, bytes sent) of the main adapter, or of all adapters together when it cannot be told."""
+    name = main_adapter(ps)
+    if name:
+        try:
+            c = ps.net_io_counters(pernic=True).get(name)
+            if c:
+                return c.bytes_recv, c.bytes_sent
+        except Exception:
+            pass
+    c = ps.net_io_counters()
+    return c.bytes_recv, c.bytes_sent
+
+
+def net_down_per_s(prev, cur):
+    """prev/cur = (time_s, bytes_recv, bytes_sent). Download speed in bytes/s, or None without a previous sample or on a counter reset."""
+    if prev is None:
+        return None
+    dt, drx = cur[0] - prev[0], cur[1] - prev[1]
+    return None if dt <= 0 or drx < 0 else drx / dt
+
+
 def net_bytes_per_s(prev, cur):
     """prev/cur = (time_s, bytes_recv, bytes_sent). Returns the mean of download and upload speed in bytes/s (as the vendor
     software does), or None without a previous sample or on a counter reset."""
@@ -315,12 +365,21 @@ class Sources:
         c = ps.net_io_counters()
         return (time.monotonic(), c.bytes_recv, c.bytes_sent)
 
+    @staticmethod
+    def net_counters_main():
+        ps = _psutil()
+        if not ps:
+            return None
+        rx, tx = main_adapter_io(ps)
+        return (time.monotonic(), rx, tx)
+
 
 class Monitor:
     """Reads all four metrics. One sample() call = one round of source queries (blocking: run it on a worker thread)."""
 
-    def __init__(self, sources=None):
+    def __init__(self, sources=None, download_only=False):
         self.src = sources or Sources()
+        self.download_only = download_only      # the network metric is the download speed of the main adapter (Qt interface)
         self._net_prev = None
         self._skip_until = {}  # source name -> time before which a source that found nothing is not asked again
 
@@ -400,11 +459,11 @@ class Monitor:
 
         net = unavailable("Network speed needs the psutil package.")
         try:
-            cur = self.src.net_counters()
+            cur = (getattr(self.src, "net_counters_main", None) or self.src.net_counters)() if self.download_only else self.src.net_counters()
         except Exception:
             cur = None
         if cur is not None:
-            rate = net_bytes_per_s(self._net_prev, cur)
+            rate = (net_down_per_s if self.download_only else net_bytes_per_s)(self._net_prev, cur)
             self._net_prev = cur
             net = Metric(rate, "psutil", "") if rate is not None else unavailable("Measuring (needs two samples).")
         return {"cpu": cpu, "gpu": gpu, "fan": fan, "net": net}
@@ -424,11 +483,11 @@ def report_from_sample(s) -> bytes:
     return sysinfo_report(s["cpu"].value, s["gpu"].value, None, s["fan"].value, net_value(s["net"].value))
 
 
-def describe(s):
+def describe(s, download_only=False):
     """One line per metric for the UI, never showing a number for an unavailable metric."""
     def line(label, m, unit, fmt="%d"):
         return "%s: %s" % (label, (fmt % m.value + " " + unit + "  (" + m.source + ")") if m.value is not None else "unavailable - " + m.note)
     net = s["net"]
     return [line("CPU temperature", s["cpu"], "C"), line("GPU temperature", s["gpu"], "C"), line("Fan speed", s["fan"], "RPM"),
-            ("Network speed: %.2f MB/s (average of download and upload, %s)" % (net.value / 1e6, net.source)) if net.value is not None
-            else "Network speed: unavailable - " + net.note]
+            ((("Download speed: %.2f MB/s (%s)" if download_only else "Network speed: %.2f MB/s (average of download and upload, %s)") % (net.value / 1e6, net.source))
+             if net.value is not None else ("Download speed" if download_only else "Network speed") + ": unavailable - " + net.note)]

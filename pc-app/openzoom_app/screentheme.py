@@ -1502,13 +1502,14 @@ SPOTS = {"Weather temperature": ("wx_temp", DEGREE + "C", "", "-20"), "Weather, 
          "Humidity outside": ("wx_hum", "% HUM", "%", "100"), "Notifications": ("notif_count", " NEW", "", "99"),
          "CPU temperature": ("cpu_temp", DEGREE + "C CPU", DEGREE + "C", "100"), "GPU temperature": ("gpu_temp", DEGREE + "C GPU", DEGREE + "C", "100"),
          "CPU load": ("cpu_load", "% CPU", "%", "100"), "GPU load": ("gpu_load", "% GPU", "%", "100"), "Memory used": ("ram_pct", "% RAM", "%", "100"),
-         "Ping": ("ping", " MS", "", "888"), "Typing speed": ("wpm", " WPM", "", "188")}
+         "Download speed": ("net_down", " MB/S", "", "88.8"), "Typing speed": ("wpm", " WPM", "", "188")}
 SPOT_KEYS = ("spot_top", "spot_mid", "spot_low")
 
 
 def _spot(name, left, right, y, wide, fid, scale, fg, bg):
     """The widget for SPOTS[name] between the pixels left and right of a row: in the middle of the screen if it fits there,
     else in the middle of the gap; with the shorter text if the long one does not fit. None: no room."""
+    name = "Download speed" if name == "Ping" else name           # the ping spot became the download speed
     if name not in SPOTS:
         return None
     slot, long, short, widest = SPOTS[name]
@@ -1516,7 +1517,7 @@ def _spot(name, left, right, y, wide, fid, scale, fg, bg):
         w = wide(widest + unit)(scale)
         if unit and w <= right - left:
             x = 160 if left <= 160 - w // 2 and 160 + w // 2 <= right else (left + right) // 2
-            return Widget(T_VALUE, x, y, fid, scale, CENTRE, fg=fg, bg=bg, slot=SLOTS[slot], text=unit)
+            return Widget(T_VALUE, x, y, fid, scale, CENTRE, fg=fg, bg=bg, slot=SLOTS[slot], text=unit, dec=1 if slot == "net_down" else 0)
     return None
 
 

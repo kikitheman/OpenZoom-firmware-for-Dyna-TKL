@@ -41,20 +41,10 @@ PageScroll {
                 Text { id: timeInfo; text: "Not synced yet."; color: Theme.fg; font.pixelSize: Theme.fs(14); wrapMode: Text.WordWrap; width: parent.width }
             } }
         Card { width: parent.width
-            Column { spacing: 10; width: parent.width
-                Text { text: "System monitor"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(13)
-                    text: "Sends CPU and GPU temperature, fan speed and network speed to the screen's system info page while the app is open and the keyboard is connected by USB." }
-                SettingRow { key: "sysinfo_enabled"; label: "Send system information to the screen" }
-                SettingRow { kind: "spin"; key: "sysinfo_interval_s"; label: "Update every"; from: 1; to: 600; unit: "s" }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: Theme.fs(13); text: services.monitorText }
-            } }
-        Card { width: parent.width
             Column { spacing: 8; width: parent.width
                 Text { text: "Live PC data"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                ThemeRow { key: "page_system"; label: "Add a system monitor page (temperatures, loads, memory, fans, network, ping)"; height: 52 }
+                ThemeRow { key: "page_system"; label: "Add a system monitor page (temperatures, loads, memory, fans, disk)"; height: 52 }
                 ThemeRow { key: "live_feed"; label: "Send live values to the screen once a second (needs the USB cable)"; height: 52 }
-                ThemeRow { kind: "text"; key: "feed_host"; label: "Ping target" }
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.feedNote }
                 Text { text: "Data for those pages (needs the live feed)"; color: Theme.fg; font.pixelSize: 14 }
                 ThemeRow { key: "x_weather"; label: "Weather" }

@@ -82,6 +82,9 @@ def main(argv=None):
         pages = [int(x) for x in os.environ.get("OZ_QT_PAGES", "1").split(",")]
 
         def take(i=[0]):
+            if os.environ.get("OZ_QT_SIZE") and not i[0]:
+                w, h = [int(x) for x in os.environ["OZ_QT_SIZE"].split("x")]      # a window size for the picture, e.g. 1700x900
+                win.resize(w, h)
             if os.environ.get("OZ_QT_TAB"):
                 kbdb.wantTab = os.environ["OZ_QT_TAB"]          # open a Keyboard tab by name for the picture
             win.setProperty("page", pages[i[0]])
