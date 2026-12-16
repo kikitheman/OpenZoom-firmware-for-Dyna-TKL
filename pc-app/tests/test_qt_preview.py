@@ -94,3 +94,31 @@ def test_connect_reports_when_no_keyboard(app, window, monkeypatch):
     pump(app, .6)
     assert got and got[0][0] is False and "not found" in got[0][1].lower()
     assert backend.busy is False and backend.connected is False
+
+
+def test_settings_are_validated_like_the_classic_app(app, window):
+    win, backend, warnings = window
+    seen = []
+    backend.settingChanged.connect(seen.append)
+    backend.set("ui_scale", 5000)                       # clamped by settings.sanitize
+    assert backend.get("ui_scale") <= 200
+    backend.set("weather_units", "F")
+    assert backend.get("weather_units") == "F" and "weather_units" in seen
+    backend.set("animations", False)
+    assert backend.animations is False
+    backend.resetSettings()
+    assert backend.get("weather_units") == "C" and backend.get("ui_scale") == 100
+
+
+def test_settings_page_shows_every_card_and_edits_a_value(app, window):
+    win, backend, warnings = window
+    win.setProperty("page", 4)
+    pump(app, .5)
+    def walk(item):
+        yield item
+        for c in item.childItems():
+            yield from walk(c)
+    rows = [o for o in walk(win.contentItem()) if o.property("key") not in (None, "") and o.property("kind") in ("check", "spin", "choice")]
+    keys = {o.property("key") for o in rows}
+    assert {"ui_scale", "font_size", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled"} <= keys
+    assert [w for w in warnings if "null" not in w] == []

@@ -1,0 +1,37 @@
+import QtQuick
+import QtQuick.Controls
+
+// A dropdown list: a soft field with a chevron; the popup lists the choices.
+Item {
+    id: d
+    property var model: []
+    property string current: ""
+    property int popupHeight: 260
+    signal picked(string value)
+    implicitWidth: 200
+    implicitHeight: 36
+    Rectangle { anchors.fill: parent; radius: 9; color: area.containsMouse || pop.opened ? Theme.btnHi : Theme.soft
+        Behavior on color { ColorAnimation { duration: Theme.d(120) } } }
+    Text { x: 12; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; text: d.current; elide: Text.ElideRight
+        color: Theme.fg; font.family: Theme.family; font.pixelSize: 14 }
+    Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: Theme.dim; font.pixelSize: 14
+        rotation: pop.opened ? 180 : 0; Behavior on rotation { NumberAnimation { duration: Theme.d(160) } } }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pop.opened ? pop.close() : pop.open() }
+    Popup {
+        id: pop
+        y: d.height + 4; width: Math.max(d.width, 180); height: Math.min(d.popupHeight, list.contentHeight + 12); padding: 6
+        background: Rectangle { radius: 10; color: Theme.panel; border.color: Theme.border }
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.d(120) } }
+        contentItem: ListView {
+            id: list; clip: true; model: d.model; currentIndex: -1
+            ScrollBar.vertical: ScrollBar { }
+            delegate: Rectangle {
+                width: list.width; height: 32; radius: 7
+                color: ma.containsMouse ? Theme.soft : "transparent"
+                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: modelData === d.current ? Theme.accent : Theme.fg
+                    font.family: Theme.family; font.pixelSize: 14; font.bold: modelData === d.current }
+                MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: { d.picked(modelData); pop.close() } }
+            }
+        }
+    }
+}

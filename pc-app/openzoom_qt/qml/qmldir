@@ -8,3 +8,7 @@ Skeleton 1.0 Skeleton.qml
 SearchField 1.0 SearchField.qml
 GradSlider 1.0 GradSlider.qml
 SideMenu 1.0 SideMenu.qml
+Dropdown 1.0 Dropdown.qml
+SpinField 1.0 SpinField.qml
+SettingRow 1.0 SettingRow.qml
+PageScroll 1.0 PageScroll.qml

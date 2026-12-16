@@ -15,6 +15,8 @@ class Backend(QObject):
     connectionChanged = Signal()
     progressChanged = Signal()
     connectFinished = Signal(bool, str)
+    settingChanged = Signal(str)
+    restartNeeded = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -106,8 +108,54 @@ class Backend(QObject):
         self.busyChanged.emit()
         self.connectFinished.emit(ok, text)
 
+    # ---- generic app settings (the same file and validation as the tkinter app)
+    @Slot(str, result="QVariant")
+    def get(self, key):
+        return settings.get(key)
+
+    @Slot(str, "QVariant")
+    def set(self, key, value):
+        val = settings.sanitize(key, value)
+        if settings.load().get(key) == val:
+            return
+        settings.update(**{key: val})
+        if key == "start_with_windows":
+            try:
+                from openzoom_app import tray
+                tray.set_startup(bool(val))
+            except Exception:
+                pass
+        if key in ("ui_scale", "theme"):
+            self.restartNeeded.emit()
+        self.settingChanged.emit(key)
+        if key == "accent":
+            self.accentChanged.emit()
+        elif key == "animations":
+            self.animationsChanged.emit()
+        elif key == "ui_font":
+            self.fontChanged.emit()
+
     @Slot()
     def resetSettings(self):
         settings.reset_prefs()
+        for k in settings.DEFAULTS:
+            self.settingChanged.emit(k)
         self.accentChanged.emit()
         self.animationsChanged.emit()
+        self.fontChanged.emit()
+        self.restartNeeded.emit()
+
+    @Property("QStringList", constant=True)
+    def fontFamilies(self):
+        from PySide6.QtGui import QFontDatabase
+        return ["(system default)"] + list(QFontDatabase.families())
+
+    @Property(str, constant=True)
+    def version(self):
+        import openzoom_app
+        return openzoom_app.__version__
+
+    @Property(bool, constant=True)
+    def isWindows(self):
+        import sys
+        return sys.platform == "win32"
