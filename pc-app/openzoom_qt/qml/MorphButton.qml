@@ -34,10 +34,16 @@ Item {
         width: b.width * (1 - 0.06 * b.k)
         height: b.height + (10 - b.height) * b.k
         radius: Math.min(10 + (height / 2 - 10) * b.k, height / 2)
+        // flat, calm fill: the accent itself with only a faint lift at the top; hover brightens, press darkens, disabled is the accent washed into the background
+        readonly property color base: b.k > 0.5 ? Theme.trough : b.mode === "result" ? (b.resultOk ? Theme.good : Theme.bad)
+            : !b.enabled ? Qt.tint(Theme.panel, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28))
+            : mouse.pressed ? Qt.darker(Theme.accent, 1.15) : mouse.containsMouse ? Qt.lighter(Theme.accent, 1.10) : Theme.accent
         gradient: Gradient {
-            GradientStop { position: 0; color: b.k > 0.5 ? Theme.trough : b.mode === "result" ? (b.resultOk ? Theme.good : Theme.bad) : !b.enabled ? Qt.darker(Theme.accent, 2.2) : mouse.pressed ? Theme.accentLo : mouse.containsMouse ? Qt.lighter(Theme.accentHi, 1.1) : Theme.accentHi }
-            GradientStop { position: 1; color: b.k > 0.5 ? Theme.trough : b.mode === "result" ? (b.resultOk ? Theme.good : Theme.bad) : !b.enabled ? Qt.darker(Theme.accent, 2.4) : mouse.pressed ? Qt.darker(Theme.accentLo, 1.12) : Theme.accentLo }
+            GradientStop { position: 0; color: Qt.lighter(shape.base, b.enabled ? 1.05 : 1.0) }
+            GradientStop { position: 1; color: shape.base }
         }
+        border.width: 1
+        border.color: b.k > 0.5 || !b.enabled ? "transparent" : Qt.rgba(1, 1, 1, 0.16)
         Rectangle {
             visible: b.k > 0.05
             height: parent.height; radius: height / 2; color: Theme.accent
@@ -48,8 +54,8 @@ Item {
             anchors.centerIn: parent
             opacity: b.k < 0.4 ? 1 - b.k * 2.5 : 0
             text: b.mode === "result" ? b.resultText : b.text
-            color: b.enabled || b.mode === "result" ? Theme.accentFg : Theme.dim
-            font.family: Theme.family; font.pixelSize: Theme.fs(15); font.bold: true
+            color: b.mode === "result" ? Theme.accentFg : b.enabled ? Theme.accentFg : Qt.tint(Theme.dim, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.25))
+            font.family: Theme.family; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold; font.letterSpacing: 0.2
         }
     }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; enabled: b.enabled && b.mode === "idle"
