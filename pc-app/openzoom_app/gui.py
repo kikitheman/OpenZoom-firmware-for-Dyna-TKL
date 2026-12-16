@@ -6,7 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import protocol as P, settings, theme, tray
+from . import motion, protocol as P, settings, theme, tray
 from .imaging import Source, MODES, MAX_FPS, to_rgb565
 from .ble import Uploader, UploadError, Cancelled
 from . import oza
@@ -48,6 +48,8 @@ class LazyPage(ttk.Frame):
     def __init__(self, master, factory):
         super().__init__(master)
         self._factory, self.real = factory, None
+        self._hint = ttk.Label(self, text="Loading...", style="Sub.TLabel")
+        self._hint.place(relx=.5, rely=.4, anchor="center")
 
     @property
     def built(self):
@@ -57,6 +59,7 @@ class LazyPage(ttk.Frame):
         if self.real is None:
             self.real = self._factory(self)
             self.real.pack(fill="both", expand=True)
+            self._hint.destroy()
         return self.real
 
 
@@ -189,13 +192,12 @@ class App(_Base):
 
         c3 = ttk.Frame(right, style="Card.TFrame", padding=pad)
         c3.pack(fill="x", side="bottom")  # always visible, even in a small window
-        self.up_btn = ttk.Button(c3, text="Upload to keyboard", style="Accent.TButton",
-                                 command=self.upload, state="disabled")
-        self.up_btn.pack(fill="x", ipady=8)
+        from .actionbutton import MorphButton
+        self.up_btn = MorphButton(c3, "Upload to keyboard", command=self.upload, state="disabled")     # becomes the progress bar while it works
+        self.up_btn.pack(fill="x")
         self.cancel_btn = ttk.Button(c3, text="Cancel", command=self.cancel, state="disabled")
         self.cancel_btn.pack(fill="x", pady=(8, 0))
-        self.bar = ttk.Progressbar(c3, maximum=1.0)
-        self.bar.pack(fill="x", pady=(12, 0))
+        self.bar = self.up_btn.bar
 
         # ---- log (collapsible, hidden by default)
         self.log_btn = ttk.Button(right, text="Show log", command=self.toggle_log)
@@ -234,8 +236,8 @@ class App(_Base):
             except tk.TclError:
                 pass
         self._build_nav(nb)
-        nb.bind("<<NotebookTabChanged>>", lambda e: (self._build_current(), settings.update(last_tab=nb.index("current")),
-                                                     self._nav_sync(), self._anim_resume()))
+        nb.bind("<<NotebookTabChanged>>", lambda e: (settings.update(last_tab=nb.index("current")), self._nav_sync(),
+                                                     self._build_current(), self._anim_resume()))
         self.bind("<Map>", lambda e: e.widget is self and self._anim_resume())
         self.bind("<Unmap>", lambda e: e.widget is self and self._later("trim", self._on_minimized, 1500))
         self._build_current()
@@ -270,40 +272,11 @@ class App(_Base):
         tk.Label(names, text="OpenZoom", bg=c["side"], fg=c["fg"], font=theme.font(16, True)).pack(anchor="w")
         tk.Label(names, text="Zoom TKL Dyna", bg=c["side"], fg=c["dim"], font=theme.font(11)).pack(anchor="w")
         ttk.Label(self.side, text="MENU", style="Section.TLabel").pack(anchor="w", padx=10, pady=(0, 6))
-        self.nav_var = tk.IntVar(value=0)
-        self._nav_rows = []
-        w, h = int(200 * z), int(44 * z)
-        pics = theme._pics[0]
-        self._nav_img = {"on": pics.pill(w, h, "on"), "hover": pics.pill(w, h, "hover")}
-        for i, (name, _) in enumerate(self.PAGES):
-            cv = tk.Canvas(self.side, width=w, height=h, bg=c["side"], highlightthickness=0, bd=0, cursor="hand2")
-            cv.pack(pady=3)
-            bg = cv.create_image(0, 0, anchor="nw", image=self._nav_img["on"], state="hidden")
-            icon = cv.create_text(int(26 * z), h // 2, text=self.ICONS[i % len(self.ICONS)], fill=c["dim"], font=theme.font(15))
-            text = cv.create_text(int(48 * z), h // 2, text=name, fill=c["dim"], font=theme.font(14, True), anchor="w")
-            cv.bind("<Button-1>", lambda e, i=i: nb.select(i))
-            cv.bind("<Enter>", lambda e, i=i: self._nav_paint(i, hover=True))
-            cv.bind("<Leave>", lambda e, i=i: self._nav_paint(i))
-            self._nav_rows.append((cv, bg, icon, text))
+        from .navmenu import NavMenu
+        self.nav = NavMenu(self.side, self.PAGES, self.ICONS, lambda i: nb.select(i))
+        self.nav.pack(pady=3)
         ttk.Frame(self.side, style="Side.TFrame").pack(fill="y", expand=True)
         ttk.Label(self.side, text="Open source - GPL-3.0", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=10)
-        self._nav_paint_all()
-
-    def _nav_paint(self, i, hover=False):
-        c = theme.colors()
-        cv, bg, icon, text = self._nav_rows[i]
-        on = self.nav_var.get() == i
-        if on or hover:
-            cv.itemconfigure(bg, image=self._nav_img["on" if on else "hover"], state="normal")
-        else:
-            cv.itemconfigure(bg, state="hidden")
-        fg = c["accent_fg"] if on else c["fg"] if hover else c["dim"]
-        cv.itemconfigure(icon, fill=fg)
-        cv.itemconfigure(text, fill=fg)
-
-    def _nav_paint_all(self):
-        for i in range(len(self._nav_rows)):
-            self._nav_paint(i)
 
     def _build_current(self):
         """Pages that are built on first use (LazyPage): building the page just opened keeps the start-up short."""
@@ -312,16 +285,21 @@ class App(_Base):
         except (tk.TclError, KeyError):
             return
         if isinstance(page, LazyPage) and not page.built:
-            page.build()
-            theme.skin_cards(page)
+            def build():
+                if not page.built and page.winfo_exists():
+                    page.build()
+                    theme.skin_cards(page)
+            if self._ready and motion.enabled():
+                self.after(320, build)                    # let the menu pill finish gliding; building the page blocks for a moment
+            else:
+                build()
 
     def _nav_sync(self):
         try:
             i = self._nb.index("current")
         except tk.TclError:
             return
-        self.nav_var.set(i)
-        self._nav_paint_all()
+        self.nav.select(i, animate=self._ready)
         name, sub = self.PAGES[min(i, len(self.PAGES) - 1)]
         self.page_title.config(text=name)
         self.page_sub.config(text=sub)
@@ -562,6 +540,7 @@ class App(_Base):
         self.usb_cancel = threading.Event()
         self.bar.configure(value=0)
         self.up_btn.config(state="disabled")
+        self.up_btn.begin()
         self.cancel_btn.config(state="normal")
         self.set_status("Connecting", "Starting...")
         threading.Thread(target=self._run, args=(self.mode.get(), self.speed.get(), self.slot.get(),
@@ -631,7 +610,8 @@ class App(_Base):
             self.after(0, lambda m=str(e): messagebox.showerror("Unexpected error", f"{m}\n\nIs Bluetooth turned on?"))
         self.log(msg)
         state = "Done" if msg == "Upload finished" else ("Idle" if msg.startswith("Cancel") else "Error")
-        self.after(0, lambda: (self.set_status(state, msg), self.up_btn.config(state="normal"),
+        shown = {"Done": ("Uploaded", True), "Idle": ("Cancelled", False)}.get(state, ("Upload failed", False))
+        self.after(0, lambda: (self.set_status(state, msg), self.up_btn.finish(*shown), self.up_btn.config(state="normal"),
                                self.cancel_btn.config(state="disabled")))
 
     def cancel(self):

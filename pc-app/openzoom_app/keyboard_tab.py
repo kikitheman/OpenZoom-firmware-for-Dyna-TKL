@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import via as V
-from . import settings, theme
+from . import segtabs, settings, theme
 from .kbd_layout import OPTION_NAMES
 from .colorwheel import hex_color
 from .autoconnect import Watcher, next_action
@@ -59,6 +59,7 @@ class KeyboardTab(ttk.Frame):
 
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
+        segtabs.attach(self.nb)
         self._build_keymap()
         self._build_rgb()
         self.listeners = []  # fn(connected: bool): other pages that share this connection (Settings > Keyboard)
@@ -297,7 +298,8 @@ class KeyboardTab(ttk.Frame):
                                  font=theme.font(15, True))
         self.sel_lbl.pack(side="left")
         self.applied = tk.Label(info, text="", fg="white", bg="#5b6470", font=theme.font(12, True), padx=8)
-        r = ttk.Button(info, text="Reset keymap to firmware defaults", command=self.reset_keymap)
+        from .holdbutton import HoldButton
+        r = HoldButton(info, "Reset keymap to firmware defaults", self.reset_keymap, bg=theme.colors()["bg"])
         r.pack(side="right")
         self._writers.append(r)
         self.note_lbl = ttk.Label(left, text="Key map from firmware keyboard.json; key sizes and knob/screen position approximate. Not yet hardware-tested.",
@@ -307,15 +309,15 @@ class KeyboardTab(ttk.Frame):
         right = ttk.Frame(f, style="Card.TFrame", padding=10)
         right.grid(row=0, column=1, sticky="ns", padx=(12, 0))
         f.columnconfigure(1, minsize=230)
-        ttk.Label(right, text="Key codes", font=theme.font(17, True)).pack(anchor="w")
+        self.search = tk.StringVar()
+        from .searchrow import SearchRow
+        SearchRow(right, "Key codes", self.search).pack(fill="x")          # the search field unrolls from the icon
         self.cats = V.categories()
         self.cat = tk.StringVar(value="Basic")
         cb = ttk.Combobox(right, textvariable=self.cat, values=["All"] + list(self.cats), state="readonly", width=24)
         cb.pack(fill="x", pady=4)
         cb.bind("<<ComboboxSelected>>", lambda e: self._filter())
-        self.search = tk.StringVar()
         self.search.trace_add("write", lambda *a: self._filter())
-        ttk.Entry(right, textvariable=self.search).pack(fill="x", pady=(0, 4))
         lf = ttk.Frame(right)
         lf.pack(fill="both", expand=True)
         self.lb = tk.Listbox(lf, width=22, exportselection=False, activestyle="none", relief="flat",
@@ -451,8 +453,7 @@ class KeyboardTab(ttk.Frame):
         self.applied.pack(side="left", padx=10)
 
     def reset_keymap(self):
-        if not messagebox.askyesno("Reset keymap", "Restore ALL layers to the keymap built into the firmware?"):
-            return
+        """Called by the hold-to-confirm button: holding it is the confirmation."""
 
         def go():
             self.via.reset_keymap()
@@ -471,6 +472,7 @@ class KeyboardTab(ttk.Frame):
         self.nb.add(outer, text="Lighting")
         self.light_nb = ttk.Notebook(outer)
         self.light_nb.pack(fill="both", expand=True)
+        segtabs.attach(self.light_nb)
         f = ttk.Frame(self.light_nb, padding=16)
         self.light_nb.add(f, text="Effects")
         f.columnconfigure(0, weight=3, minsize=300)

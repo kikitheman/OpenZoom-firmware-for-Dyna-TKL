@@ -289,7 +289,7 @@ def test_theme_upload_keeps_the_link_to_itself(monkeypatch):
     seen = []
 
     class Tab:
-        _busy, feeder, send_btn = False, None, SimpleNamespace(config=lambda **k: None)
+        _busy, feeder, send_btn = False, None, SimpleNamespace(config=lambda **k: None, begin=lambda: None, progress=lambda f: None, finish=lambda *a: None)
         set_status = after = lambda *a: None
 
         def _open(self):

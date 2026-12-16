@@ -58,6 +58,7 @@ DEFAULTS = {
     "time_via_bluetooth": True,  # when the cable is not connected, set the screen clock over the screen's Bluetooth link
     "sysinfo_enabled": True,    # System monitor: send CPU/GPU temperature, fan and network speed to the screen
     "sysinfo_interval_s": 3,
+    "animations": True,         # smooth motion: menu pill, tab glide, button-to-progress, hold-to-confirm, loading shimmer
     "close_to_tray": True,      # closing the window hides it to the tray (Windows); Quit is in the tray menu
     "screen_brightness": 100,   # percent, 5..100: backlight of the keyboard screen (sent when the app starts or connects)
     "screen_update_check": True,  # look on GitHub (at most once a day) whether a newer screen firmware exists; only a notice, nothing is installed

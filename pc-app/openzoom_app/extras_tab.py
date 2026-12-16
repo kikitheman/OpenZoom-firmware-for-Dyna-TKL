@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 
 from . import extras as X
 from . import settings
-from . import theme
+from . import segtabs, theme
 from . import via as V
 
 SECTIONS = [
@@ -35,6 +35,7 @@ class ExtrasPanel(ttk.Frame):
         self.help.pack(anchor="w", pady=(0, 6))
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True)
+        segtabs.attach(nb)
         self._entries = []
         self._loading = False
         self._job = None

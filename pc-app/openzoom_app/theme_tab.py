@@ -342,7 +342,10 @@ class ThemeTab(ttk.Frame):
         c = self._card(parent, "Keyboard screen")
         row = ttk.Frame(c)
         row.pack(fill="x")
-        self.send_btn = ttk.Button(row, text="Send theme to screen", style="Accent.TButton", command=self.send)
+        from .actionbutton import MorphButton
+        self._p = 0.0
+        self.send_btn = MorphButton(row, "Send theme to screen", command=self.send)       # becomes the progress bar while it sends
+        self.send_btn.config(width=int(300 * theme._scale / 100.0))
         self.send_btn.pack(side="left")
         ttk.Button(row, text="Back to default", command=self.reset_default).pack(side="left", padx=8)
         ttk.Button(row, text="Update screen firmware...", command=self.update_screen_firmware).pack(side="left")
@@ -635,6 +638,8 @@ class ThemeTab(ttk.Frame):
         if self.feeder:
             self.feeder.paused.set()                    # the live values wait while the upload owns the link
         self.send_btn.config(state="disabled")
+        self.send_btn.begin()
+        self._p = 0.0
         self.set_status("Uploading", start_text)
         box = {}
 
@@ -653,11 +658,13 @@ class ThemeTab(ttk.Frame):
 
         def poll():
             if not box.get("done"):
+                self.send_btn.progress(self._p)
                 self.after(100, poll)
                 return
             self._busy = False
             if self.feeder:
                 self.feeder.paused.clear()
+            self.send_btn.finish("Sent" if "e" not in box else "Failed", "e" not in box)
             self.send_btn.config(state="normal" if self._img else "disabled")
             if "e" in box:
                 self.msg.set(str(box["e"]))
@@ -671,7 +678,7 @@ class ThemeTab(ttk.Frame):
         if not self._img:
             return
         img = self._img
-        self._work(lambda link: oza.upload(link, img, target=1, log=lambda m: None),
+        self._work(lambda link: oza.upload(link, img, progress=lambda f: setattr(self, "_p", f), target=1, log=lambda m: None),
                    "Sending the theme (%d KB)" % max(1, len(img) // 1024), "Theme sent. The status page shows it now.")
 
     def update_screen_firmware(self):

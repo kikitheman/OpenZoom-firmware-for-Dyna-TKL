@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import screentime, settings, sysinfo, theme, weather as W
+from .skeleton import Skeleton
 
 DEBOUNCE_MS = 800
 STALE_S = 5 * 60  # "Send" looks up again when the cached result is older than this
@@ -51,6 +52,7 @@ class WeatherTab(ttk.Frame):
         self.city.trace_add("write", lambda *a: self._typed())
         ttk.Label(card, textvariable=self.summary, justify="left", font=theme.font(15, True), wraplength=700).pack(anchor="w", pady=(8, 4))
         self.sum_lbl = card.winfo_children()[-1]
+        self.sk_sum = Skeleton(card, lines=(.55, .8))                 # shown while the weather is looked up
         row = ttk.Frame(card)
         row.pack(fill="x", pady=4)
         ttk.Label(row, text="Icon").pack(side="left")
@@ -87,7 +89,10 @@ class WeatherTab(ttk.Frame):
         self.mon_cb = ttk.Checkbutton(mc, variable=self.mon_on, command=self._mon_toggled)
         self.mon_cb.pack(anchor="w")
         self._mon_label()
-        ttk.Label(mc, textvariable=self.mon_info, justify="left").pack(anchor="w", pady=(6, 0))
+        self.mon_lbl = ttk.Label(mc, textvariable=self.mon_info, justify="left")
+        self.mon_lbl.pack(anchor="w", pady=(6, 0))
+        self.sk_mon = Skeleton(mc, lines=(.5, .7, .6))
+        self.after(50, lambda: self.sk_mon.begin(self.mon_lbl) if self.mon_on.get() and self.mon_info.get().startswith("Waiting") else None)
 
         self.out = tk.Text(self, height=5, wrap="word")
         self.out.pack(fill="both", expand=True, pady=(12, 0))
@@ -179,10 +184,12 @@ class WeatherTab(ttk.Frame):
         if not city:
             return
         self.summary.set("Looking up %s..." % city)
+        self.sk_sum.begin(self.sum_lbl)
 
         def done(res, err):
             if gen != self._gen:
                 return  # the user typed on: an older answer is dropped
+            self.sk_sum.end()
             if err is not None:
                 msg = str(err) if isinstance(err, W.WeatherError) else "Unexpected error: %r" % (err,)
                 self.summary.set(msg)
@@ -307,6 +314,7 @@ class WeatherTab(ttk.Frame):
     def _mon_toggled(self):
         settings.update(sysinfo_enabled=bool(self.mon_on.get()))
         if not self.mon_on.get():
+            self.sk_mon.end()
             self.mon_info.set("Off.")
 
     def _mon_tick(self):
@@ -327,6 +335,7 @@ class WeatherTab(ttk.Frame):
 
                 def done(res, err):
                     self._mon_busy = False
+                    self.sk_mon.end()
                     if not self.mon_on.get():
                         return  # switched off while a reading was in flight
                     if err is not None:

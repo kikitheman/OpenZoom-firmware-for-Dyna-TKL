@@ -101,6 +101,7 @@ class SettingsTab(ttk.Frame):
         if sys.platform == "win32":
             check(s, 4, "Keep running in the tray when the window is closed", "close_to_tray")
             check(s, 5, "Start with Windows (hidden in the tray)", "start_with_windows")
+        check(s, 6, "Smooth animations (menu, tabs, buttons)", "animations")
 
         d = card(1, 0, "Defaults")
         spin(d, 1, "Default GIF speed", "default_gif_speed", 0, P.SPEED_LEVELS, "of %d  (0 = last used)" % P.SPEED_LEVELS)
@@ -137,7 +138,8 @@ class SettingsTab(ttk.Frame):
                                     "No data leaves this PC except the weather lookup you start.\n"
                                     "Weather data by Open-Meteo.com (CC BY 4.0)." % LICENSE)
         self.about.grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 8))
-        ttk.Button(ab, text="Reset to defaults", command=self.reset).grid(row=3, column=0, columnspan=3, sticky="w")
+        from .holdbutton import HoldButton
+        HoldButton(ab, "Reset to defaults", self.reset).grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.kbd_section = KeyboardSection(self.body, app)
         self.kbd_section.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(0, 12))
         from .socd_tab import SocdSection
@@ -320,9 +322,7 @@ class SettingsTab(ttk.Frame):
         self.app.pref_changed(key, val)
 
     def reset(self):
-        if not messagebox.askyesno("Reset settings", "Reset all app settings to their defaults?\n"
-                                   "(Keyboard settings are not affected.)"):
-            return
+        """Called by the hold-to-confirm button (keyboard settings are not affected)."""
         settings.reset_prefs()
         self.load()
         import threading
