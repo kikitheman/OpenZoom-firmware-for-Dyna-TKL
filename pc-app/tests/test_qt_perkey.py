@@ -182,3 +182,23 @@ def test_firmware_update_button_opens_its_tab(tmp_path, monkeypatch):
     assert 'text: "Update firmware..."' in q and 'text: "How to flash..."' in q and 'kbd.wantTab = "Firmware update"' in q
     k = open("D:/OpenZoom-public/pc-app/openzoom_qt/qml/PageKeyboard.qml", encoding="utf-8").read()
     assert re.search(r"onWantTabChanged", k)
+
+
+def test_dragging_on_the_page_never_scrolls_it(app, window, monkeypatch):
+    """A drag on the keyboard drawing selects keys; it must not scroll the page. The wheel does scroll it."""
+    win, backend, warnings = window
+    k, fv = _open_perkey(app, win, backend, monkeypatch)
+    ma = _board(win)
+    fl = ma
+    while fl is not None and fl.property("contentY") is None:
+        fl = fl.parentItem()
+    assert fl is not None and fl.property("contentHeight") > fl.property("height")        # the page is taller than the window
+    y0 = fl.property("contentY")
+    for sx, sy in ((30, 30), (-8, 20), (ma.width() + 12, 40)):        # on the drawing, and on the card margins beside it
+        QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, sx, sy))
+        for step in range(1, 12):
+            QTest.mouseMove(win, _scene(ma, sx + step * 3, sy + step * 25))
+            pump(app, .02)
+        QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, sx + 36, sy + 300))
+        pump(app, .3)
+        assert fl.property("contentY") == y0, (sx, sy)

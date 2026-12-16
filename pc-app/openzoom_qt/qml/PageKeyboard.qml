@@ -3,7 +3,6 @@ import QtQuick
 PageScroll {
     id: p
     property int tab: 0
-    showBar: tab !== 5                                  // the Per Key RGB tab has no scrollbar (the wheel still scrolls)
     Component.onCompleted: { var i = tabs.indexOf(kbd.wantTab); if (i >= 0) tab = i; kbd.wantTab = "" }          // another page asked for a tab
     Connections { target: kbd; function onWantTabChanged() { var i = p.tabs.indexOf(kbd.wantTab); if (i >= 0) p.tab = i } }
     property var tabs: ["Keymap", "Lighting", "Layers", "Macros", "Advanced keys", "Per Key RGB", "SOCD", "Program profiles", "Keyboard settings", "Firmware update"]
@@ -17,7 +16,7 @@ PageScroll {
                     onClicked: { begin(); progress = 0.5; kbd.connect() }
                     Connections { target: kbd; function onConnectionChanged() { if (conn.mode === "busy") { conn.progress = 1; conn.finish(kbd.connected ? "Connected" : "Not found", kbd.connected) } } } }
             } }
-        Flickable { id: tabFlick; width: parent.width; height: 44; contentWidth: seg.width; clip: true; interactive: contentWidth > width
+        Flickable { id: tabFlick; width: parent.width; height: 44; contentWidth: seg.width; clip: true; interactive: false
             boundsBehavior: Flickable.StopAtBounds
             Behavior on contentX { enabled: !tabFlick.moving; NumberAnimation { duration: Theme.d(200); easing.type: Easing.OutCubic } }
             // keep the chosen tab in view; the mouse wheel scrolls the strip sideways
