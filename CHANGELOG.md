@@ -2,13 +2,15 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-Current release: **v1.0.0-rc.5** (release candidate). Earlier: v1.0.0-rc.3, v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
+Current release: **v1.0.0-rc.9** (release candidate). Earlier: v1.0.0-rc.8, v1.0.0-rc.7, v1.0.0-rc.6, v1.0.0-rc.5, v1.0.0-rc.3, v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
-## Unreleased
+## v1.0.0-rc.9 (release candidate, 2026-12-16)
+
+New in this release: lighting per layer (keyboard firmware, needs a keyboard flash), a new screen firmware (needs a screen write), the new app look, smooth motion, a much faster app start, a safer screen write, and a preview of a GPU-drawn interface (not part of the release files). Layer lighting, the new screen features and the animations are **[built]**, not yet tested on the owner's hardware, except that the keyboard firmware was flashed and typed correctly.
 
 ### Changed (app speed)
 - **Start-up and page switching [measured on the owner's PC, not on other machines]:** the window is ready in about 0.8 s (was about 4.6 s). The Theme and Settings pages are built the first time they are opened (a "Loading..." note shows for a moment; the first visit takes about 1.3 s and 2.3 s, later visits about 0.4 s). The keyboard is read on a background thread, one request at a time: the app no longer freezes for several seconds when the keyboard connects (the longest freeze in 8 s after start was 25 ms; it was about 6 s). Text fields and slider troughs are flat fills instead of stretched pictures (each stretched picture cost 5 to 15 ms to draw, and the Theme page has dozens). The HID transport now serialises requests so that two threads can never mix up their answers.
