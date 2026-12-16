@@ -43,6 +43,7 @@ def window(app, tmp_path, monkeypatch):
     backend = Backend()
     engine.rootContext().setContextProperty("backend", backend)
     from openzoom_qt.themebridge import ThemeBridge, PreviewProvider
+    monkeypatch.setattr(ThemeBridge, "_autostart", lambda self: None)       # the tests never start the live feed or the spectrum
     backend.themeb = ThemeBridge()
     engine.rootContext().setContextProperty("themeModel", backend.themeb)
     engine.addImageProvider("themepreview", PreviewProvider(backend.themeb))
