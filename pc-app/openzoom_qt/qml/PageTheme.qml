@@ -16,9 +16,9 @@ PageScroll {
     }
     GridLayout { id: grid
         width: parent.width
-        property bool wideLayout: width >= 1000
+        property bool wideLayout: width >= 900
         columns: wideLayout ? 2 : 1
-        columnSpacing: 14; rowSpacing: 14
+        columnSpacing: 14; rowSpacing: 14; uniformCellWidths: true       // two equal columns that follow the window width
 
         // ---------------------------------------------------------------- options
         ColumnLayout { Layout.fillWidth: true; Layout.row: grid.wideLayout ? 0 : 1; Layout.column: 0; Layout.alignment: Qt.AlignTop; spacing: 14
@@ -196,7 +196,8 @@ PageScroll {
                         Dropdown { id: pg; anchors.verticalCenter: parent.verticalCenter; width: 240; model: themeModel.pages; current: themeModel.pages[0]
                             Connections { target: themeModel; function onPreviewChanged() { if (pg.model.indexOf(pg.current) < 0) pg.current = pg.model[0] } }
                             onPicked: (v) => { pg.current = v; themeModel.setState("page", v) } } }
-                    Rectangle { width: Math.min(parent.width, 640); height: width * 344 / 640; radius: 10; color: "#000"; clip: true
+                    Rectangle { width: parent.width; height: width * 344 / 640;      // the picture grows and shrinks with the column
+                         radius: 10; color: "#000"; clip: true
                         Image { anchors.fill: parent; cache: false; smooth: false
                             source: "image://themepreview/frame?" + themeModel.revision }
                         MouseArea { anchors.fill: parent

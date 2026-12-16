@@ -10,6 +10,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+- **Qt interface: Screen Theme follows the window size** **[built]**: two equal columns that grow and shrink with the window (one column below 900 px, preview first), and the preview picture fills its card instead of stopping at 640 px.
+
 - **Screen Theme: colours of the system monitor page** **[built]**: a new card with the background, row names, numbers, normal / getting high / too high colours and the empty part of the bars (options `sys_*`). The defaults are the old look; they apply to the system page of a PC theme sent to the screen (the firmware's own built-in page keeps its fixed colours).
 
 - **Qt interface: System monitor and hardware sensors in one card (Settings)** **[built]**: the duplicate System monitor card on the Screen page is gone; the one in Settings now holds the switch, the interval, the live readout and the Full hardware sensors set-up and remove buttons.
