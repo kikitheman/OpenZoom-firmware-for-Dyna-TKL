@@ -45,3 +45,7 @@ Set the effect to Audio pulse or Audio bars. The checkbox stops itself if the ke
 - The effect ids come from reading the QMK source (custom effects come after the built-ins). The PC app's list is checked against the firmware source by `pc-app/tests/test_audio.py`, not against a running keyboard.
 - Only one level value is sent, so the bars are not a real spectrum: every column moves with the same level, with a fixed per-column height profile and hue.
 - Firmware size: 74,972 bytes with these effects, against 74,120 bytes without them (measured with `make meletrix/zoom_dyna:default`; 256 KB of flash).
+
+## Lighting per layer
+Keyboard > Lighting > Layers: layers 1 to 3 can have their own effect and colour (tick the layer, pick effect, hue, saturation, brightness, then Save). The keyboard switches to it when that layer is the highest one in use (for layer 1 that is while Fn is held) and back to your normal lighting when you leave it. The keyboard does this itself (`zd_layerlight.c`), so it also works over Bluetooth and 2.4 GHz. Nothing is written to flash when switching.
+Status: **compiles; the app side is tested with a fake keyboard; not yet tried on a real keyboard.** Needs the firmware that has it.
