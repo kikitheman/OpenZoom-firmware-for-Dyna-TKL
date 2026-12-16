@@ -1,0 +1,87 @@
+"""Window shell for the GPU interface: single instance, tray icon, close to tray, remembered window size, restart."""
+import os
+import subprocess
+import sys
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from openzoom_app import settings, tray
+
+
+def restart_command():
+    """argv that starts a fresh copy of this app (exe, python -m, or script)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    main = sys.modules.get("__main__")
+    spec = getattr(main, "__spec__", None)
+    if spec and spec.name:
+        return [sys.executable, "-m", spec.name.split(".")[0]]
+    return [sys.executable] + sys.argv
+
+
+class Shell(QObject):
+    showRequested = Signal()
+    quitRequested = Signal()
+
+    def __init__(self, app, services, argv=()):
+        super().__init__()
+        self.app, self.services, self.argv, self.win = app, services, argv, None
+        self.tray = None
+        self.showRequested.connect(self.show_window)
+        self.quitRequested.connect(self.quit_app)
+
+    def attach(self, win):
+        """Called once the window exists: tray icon, close to tray, remembered size."""
+        self.win, argv = win, self.argv
+        if os.name == "nt":
+            t = tray.Tray("OpenZoomTKL Toolbox", self.showRequested.emit, self.quitRequested.emit)      # called on the tray thread
+            if t.start():
+                self.tray = t
+                if "--minimized" in argv:
+                    win.hide()
+        self._restore_geometry()
+
+    def _restore_geometry(self):
+        g = settings.load().get("qt_geometry")
+        if settings.get("remember_window") and isinstance(g, list) and len(g) == 4:
+            x, y, w, h = [int(v) for v in g]
+            scr = self.win.screen().availableGeometry() if self.win.screen() else None
+            if scr and w >= self.win.minimumWidth() and h >= self.win.minimumHeight() and scr.contains(x + 40, y + 20):
+                self.win.setGeometry(x, y, min(w, scr.width()), min(h, scr.height()))
+
+    def _save_geometry(self):
+        if settings.get("remember_window") and self.win.visibility() == self.win.Visibility.Windowed:
+            settings.update(qt_geometry=[self.win.x(), self.win.y(), self.win.width(), self.win.height()])
+
+    @Slot(result=bool)
+    def closeToTray(self):
+        """The window's X button: hide to the tray when there is one (QML then refuses the close), otherwise quit."""
+        return self.tray is not None and bool(settings.get("close_to_tray"))
+
+    @Slot()
+    def hideToTray(self):
+        self._save_geometry()
+        self.win.hide()
+
+    @Slot()
+    def show_window(self):
+        self.win.show()
+        self.win.requestActivate()
+        self.win.raise_()
+
+    @Slot()
+    def quit_app(self):
+        self._save_geometry()
+        self.services.stop()
+        if self.tray is not None:
+            self.tray.stop()
+        self.app.quit()
+
+    @Slot()
+    def restart(self):
+        tray.release_single_instance()
+        self.quit_app()
+        try:
+            subprocess.Popen(restart_command(), env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"), close_fds=True)
+        except OSError:
+            pass

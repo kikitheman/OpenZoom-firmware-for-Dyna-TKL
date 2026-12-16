@@ -33,6 +33,7 @@ PageScroll {
                 }
                 Text { visible: page.restart; width: parent.width; wrapMode: Text.WordWrap; color: Theme.accent; font.pixelSize: 13
                     text: "UI scale and theme apply after restarting the app. Accent, typeface and animations apply at once." }
+                MorphButton { visible: page.restart; text: "Restart now to apply"; width: 240; onClicked: shell.restart() }
             } }
 
         Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop

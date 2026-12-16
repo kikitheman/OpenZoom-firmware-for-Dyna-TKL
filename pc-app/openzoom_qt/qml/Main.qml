@@ -9,10 +9,11 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 600
     visible: true
-    title: "OpenZoom TKL Dyna (GPU interface preview)"
+    title: "OpenZoomTKL Toolbox"
     color: Theme.bg
     font.family: Theme.family
 
+    onClosing: (close) => { if (shell.closeToTray()) { close.accepted = false; shell.hideToTray() } else shell.quit_app() }
     property int page: 0
     readonly property var pages: [
         { name: "GIF Upload", icon: "▣", sub: "Upload a picture or GIF to the keyboard's display" },

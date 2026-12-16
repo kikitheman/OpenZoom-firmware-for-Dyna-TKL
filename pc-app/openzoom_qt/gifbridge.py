@@ -35,6 +35,7 @@ class GifProvider(QQuickImageProvider):
 
 class GifBridge(QObject):
     loadedChanged = Signal()
+    choicesChanged = Signal()
     busyChanged = Signal()
     progressChanged = Signal(float)
     status = Signal(str)
@@ -63,7 +64,7 @@ class GifBridge(QObject):
     def compressions(self):
         return COMPRESSION
 
-    @Property(str)
+    @Property(str, notify=choicesChanged)
     def mode(self):
         return self._mode
 
@@ -71,27 +72,30 @@ class GifBridge(QObject):
     def mode(self, v):
         if v in MODES and v != self._mode:
             self._mode = v
+            self.choicesChanged.emit()
             self._rebuild()
 
-    @Property(str)
+    @Property(str, notify=choicesChanged)
     def compression(self):
         return self._compression
 
     @compression.setter
     def compression(self, v):
         self._compression = v
+        self.choicesChanged.emit()
 
     @Property(int, constant=True)
     def speedLevels(self):
         return P.SPEED_LEVELS
 
-    @Property(int)
+    @Property(int, notify=choicesChanged)
     def speed(self):
         return self._speed
 
     @speed.setter
     def speed(self, v):
         self._speed = max(1, min(P.SPEED_LEVELS, int(v)))
+        self.choicesChanged.emit()
 
     # ---- state
     @Property(bool, notify=loadedChanged)

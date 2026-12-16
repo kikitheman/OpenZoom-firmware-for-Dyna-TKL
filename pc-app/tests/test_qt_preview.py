@@ -57,6 +57,9 @@ def window(app, tmp_path, monkeypatch):
     from openzoom_qt.services import Services
     backend.services = Services(backend, backend.kbdb, foreground=lambda: "code.exe", monitor=_FakeMonitor(), start=False)
     engine.rootContext().setContextProperty("services", backend.services)
+    from openzoom_qt.shell import Shell
+    backend.shell = Shell(app, backend.services)
+    engine.rootContext().setContextProperty("shell", backend.shell)
     engine.addImportPath(QML)
     engine.load(QUrl.fromLocalFile(os.path.join(QML, "Main.qml")))
     assert engine.rootObjects(), warnings

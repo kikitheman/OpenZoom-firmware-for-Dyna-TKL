@@ -15,6 +15,10 @@ def main(argv=None):
     from PySide6.QtQuickControls2 import QQuickStyle
     QQuickStyle.setStyle("Basic")
     app = QGuiApplication(argv)
+    if not os.environ.get("OZ_QT_SHOT"):
+        from openzoom_app import tray as _tray
+        if not _tray.acquire_single_instance():      # another copy runs: it was asked to show its window
+            return 0
     from .backend import Backend
     here = os.path.dirname(os.path.abspath(__file__))
     engine = QQmlApplicationEngine()
@@ -33,6 +37,9 @@ def main(argv=None):
     from .services import Services
     services = Services(backend, kbdb)
     engine.rootContext().setContextProperty("services", services)
+    from .shell import Shell
+    shell = Shell(app, services, argv)
+    engine.rootContext().setContextProperty("shell", shell)
     from .gifbridge import GifBridge, GifProvider
     gifb = GifBridge()
     engine.rootContext().setContextProperty("gifModel", gifb)
@@ -41,6 +48,8 @@ def main(argv=None):
     if not engine.rootObjects():
         return 1
     win = engine.rootObjects()[0]
+    shell.attach(win)
+    app.setQuitOnLastWindowClosed(shell.tray is None)
     first = {}
 
     def frame():
@@ -67,6 +76,8 @@ def main(argv=None):
         QTimer.singleShot(1200, take)
     app.aboutToQuit.connect(services.stop)
     code = app.exec()
+    from openzoom_app import tray as _tray2
+    _tray2.release_single_instance()
     del win
     engine.deleteLater()
     app.processEvents()
