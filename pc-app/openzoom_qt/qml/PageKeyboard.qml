@@ -2,9 +2,10 @@ import QtQuick
 
 PageScroll {
     id: p
-    property int tab: Math.max(0, tabs.indexOf(kbd.wantTab))
+    property int tab: 0
     showBar: tab !== 5                                  // the Per Key RGB tab has no scrollbar (the wheel still scrolls)
-    Component.onCompleted: kbd.wantTab = ""
+    Component.onCompleted: { var i = tabs.indexOf(kbd.wantTab); if (i >= 0) tab = i; kbd.wantTab = "" }          // another page asked for a tab
+    Connections { target: kbd; function onWantTabChanged() { var i = p.tabs.indexOf(kbd.wantTab); if (i >= 0) p.tab = i } }
     property var tabs: ["Keymap", "Lighting", "Layers", "Macros", "Advanced keys", "Per Key RGB", "SOCD", "Program profiles", "Keyboard settings", "Firmware update"]
     Column { spacing: 16; width: parent.width
         Card { width: parent.width

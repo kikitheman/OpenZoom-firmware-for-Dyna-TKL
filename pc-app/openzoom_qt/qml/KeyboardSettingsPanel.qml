@@ -52,7 +52,10 @@ Column { id: p
                 text: "A backup holds the keymap, knob, layout options, lighting and the settings above (not per-key colours or the screen). Restoring writes them to the keyboard." }
             Flow { width: parent.width; spacing: 10
                 MorphButton { text: "Save settings to file..."; width: 230; enabled: kbd.connected; onClicked: saveDlg.open() }
-                MorphButton { text: "Restore settings from file..."; width: 260; enabled: kbd.connected; onClicked: openDlg.open() } }
+                MorphButton { text: "Restore settings from file..."; width: 260; enabled: kbd.connected; onClicked: openDlg.open() }
+                MorphButton { text: "Update firmware..."; width: 230; enabled: updater.windows && !updater.busy && updater.kbStage !== "flashing"
+                    onClicked: { updater.kbCheck(); kbd.wantTab = "Firmware update" } }          // looks for the newest release, then asks before flashing
+                MorphButton { text: "How to flash..."; width: 200; onClicked: Qt.openUrlExternally("https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/flashing.md") } }
             Row { id: restore; property string path: ""; visible: path !== ""; spacing: 12
                 Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.fg; font.pixelSize: Theme.fs(13); text: "Replace the keymap, lighting and settings on the keyboard with this file?" }
                 HoldButton { text: "Restore"; onConfirmed: { kbd.backupRestore(restore.path); restore.path = "" } } }

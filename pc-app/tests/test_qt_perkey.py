@@ -173,3 +173,12 @@ def test_perkey_tab_renders(app, window, monkeypatch, tmp_path):
     img.save(str(tmp_path / "perkey.png"))
     assert (tmp_path / "perkey.png").stat().st_size > 1000
     assert [w for w in warnings if "null" not in w] == []
+
+
+def test_firmware_update_button_opens_its_tab(tmp_path, monkeypatch):
+    """The Keyboard settings card has Update firmware and How to flash again, and wantTab notifies so the tab can switch."""
+    import re
+    q = open("D:/OpenZoom-public/pc-app/openzoom_qt/qml/KeyboardSettingsPanel.qml", encoding="utf-8").read()
+    assert 'text: "Update firmware..."' in q and 'text: "How to flash..."' in q and 'kbd.wantTab = "Firmware update"' in q
+    k = open("D:/OpenZoom-public/pc-app/openzoom_qt/qml/PageKeyboard.qml", encoding="utf-8").read()
+    assert re.search(r"onWantTabChanged", k)

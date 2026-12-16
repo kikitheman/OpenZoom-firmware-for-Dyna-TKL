@@ -221,7 +221,9 @@ class KeyboardBridge(QObject):
     # ---- system audio level for the Audio pulse / Audio bars effects (optional; needs the sounddevice package)
     _want = ""
 
-    @Property(str)
+    wantTabChanged = Signal()
+
+    @Property(str, notify=wantTabChanged)
     def wantTab(self):
         """A page asks the Keyboard page to open this tab (see PageKeyboard)."""
         return self._want
@@ -229,6 +231,7 @@ class KeyboardBridge(QObject):
     @wantTab.setter
     def wantTab(self, v):
         self._want = v
+        self.wantTabChanged.emit()
     _audio = None
     _audio_meter = None
     _audio_note = ""
