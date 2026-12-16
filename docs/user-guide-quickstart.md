@@ -53,9 +53,7 @@ More effects and per-key colours are in the PC app (Keyboard tab, Lighting): [li
 - Fn+F3 / Fn+F4: screen dimmer / brighter (OpenZoom screen firmware only).
 - Fn+F5 stopwatch start / pause, Fn+F6 25-minute Pomodoro timer, Fn+Home reset the timer **[not tested on hardware]**.
 
-**Screen menu** **[not tested on hardware]**: press Fn+Enter on a page (not on the picture page). Move with Ctrl + knob or Fn+PgUp / Fn+PgDn, change the
-highlighted item with Fn+Enter, leave with Fn+Esc. Items: Brightness (100, 75, 50, 25, 10 %), Layer banner on / off, Battery banner on / off,
-Stopwatch, Pet page on / off, Close. The menu closes by itself after 12 seconds. The choices are forgotten when the screen loses power.
+**Screen menu:** removed. Brightness, banners, the stopwatch and the pet page are set in the PC app (Screen page).
 
 **Notifications:** on the notifications page, Fn+Enter opens the newest one. Ctrl + knob (or Fn+PgUp / Fn+PgDn) goes through them one by one,
 Fn+Esc goes back (it also goes back by itself after a minute). This needs "App and sender" or "App, sender and message" in the app.

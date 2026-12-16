@@ -12,7 +12,7 @@ static uint8_t        ram[8192], over[448];
 #define PC_PAGE_RAM ((uintptr_t)over)
 static const uint8_t *th_pc_img[2];
 static uint32_t       pc_page_id[2], ms_now = 4294960000u, rep_value; // the clock wraps during the test
-static uint8_t        menu_on, power_on = 1, page_change, up_cmd, rep_status;
+static uint8_t        power_on = 1, page_change, up_cmd, rep_status;
 static struct { uint8_t active; } up;
 static int  builtin_shown(uint8_t k) { return k == 2; }
 static int  th_valid(const uint8_t *d, uint32_t n) { return n >= 64u && d[0] == 'O' && d[1] == 'Z'; }

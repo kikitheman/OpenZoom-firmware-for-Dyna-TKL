@@ -679,80 +679,12 @@ TH_CODE static void timer_task(void) {
     }
 }
 
-// ---------------------------------------------------------------- quick settings menu (knob / Fn+Enter)
-// Fn+Enter (nav 3) opens it, the knob / Fn+Up / Fn+Down move, Fn+Enter changes the item, Fn+Esc (nav 4) closes it.
-// Settings live in RAM only (they are lost at power-off). The brightness item changes the backlight directly: the keyboard's
-// own level (Fn+F3 / F4) is not told, so it may send its level again after the next screen wake.
-#define MENU_ITEMS 6u
-static uint8_t  menu_on, menu_sel, menu_dirty;
-static uint32_t menu_until;
-
-TH_CODE static void menu_draw(void) {
-    static const char *const names[MENU_ITEMS] = {"Brightness", "Layer banner", "Battery banner", "Stopwatch", "Pet page", "Close"};
-    TH_FILL(0, 0, TH_W, TH_H, 0x0000);
-    for (uint32_t i = 0; i < MENU_ITEMS; i++) {
-        uint32_t y = 6u + i * 27u;
-        uint16_t bg = i == menu_sel ? 0x2124 : 0x0000, fg = i == menu_sel ? 0x07FF : 0xFFFF;
-        TH_FILL(0, y - 2u, TH_W, 26, bg);
-        char val[8] = {0};
-        char *q = val;
-        if (i == 0) {
-            q = th_num(q, bl_level, 1);
-            *q++ = '%';
-        } else if (i == 1 || i == 2) {
-            th_cat(q, (toast_flags >> (i - 1u)) & 1u ? "ON" : "OFF", val + 7);
-        } else if (i == 3) {
-            th_cat(q, tm.mode == 1 ? "RUN" : "OFF", val + 7);
-        } else if (i == 4) {
-            th_cat(q, (th_bmask >> 5) & 1u ? "ON" : "OFF", val + 7);
-        }
-        th_print(10, y + 1u, TH_SYS_BODY, 1, 0, names[i], fg, bg);
-        th_print(TH_W - 62u, y + 1u, TH_SYS_BODY, 1, 0, val, fg, bg);
-    }
-}
-
-TH_CODE static void menu_nav(uint8_t dir) {
-    if (!menu_on && dir == 3 && !up.active && power_on && page != 1 && page != PAGE_UPLOAD) {
-        menu_on = 1;
-    } else if (menu_on) {
-        if (dir == 1 || dir == 2) {
-            menu_sel = (uint8_t)((menu_sel + (dir == 2 ? 1u : MENU_ITEMS - 1u)) % MENU_ITEMS);
-        } else if (dir == 4) {
-            menu_on     = 0;
-            page_change = 1;
-            return;
-        } else if (dir == 3) {
-            if (menu_sel == 0) { // 100, 75, 50, 25, 10, then 100 again
-                uint8_t v = bl_level > 75 ? 75 : bl_level > 50 ? 50 : bl_level > 25 ? 25 : bl_level > 10 ? 10 : 100;
-                bl_set(v);
-            } else if (menu_sel == 1 || menu_sel == 2) {
-                toast_flags ^= (uint8_t)(1u << (menu_sel - 1u));
-            } else if (menu_sel == 3) {
-                static const uint8_t op[4] = {0, 1, 0, 0}; // the stopwatch: start, or reset when it runs
-                uint8_t              p[4]  = {0, tm.mode == 1 ? op[0] : op[1], 0, 0};
-                timer_op(p, 4);
-            } else if (menu_sel == 4) {
-                th_bmask ^= 0x20u;
-                th_builtin_rebuild();
-            } else {
-                menu_on     = 0;
-                page_change = 1;
-                return;
-            }
-        }
-    } else {
-        return;
-    }
-    menu_dirty = 1;
-    menu_until = ms_now + 12000u;
-}
-
 // Album art: command 0x76 `00 x(2) y(2) w h` + w*h RGB565 pixels (big endian): drawn straight to the display, but only while the
 // now-playing page is the one showing (the page redraw wipes it, so the PC sends the picture again every few seconds).
 TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
     uint32_t x = (uint32_t)p[1] << 8 | p[2], y = (uint32_t)p[3] << 8 | p[4], w = p[5], h = p[6];
     uint32_t tp = page ? page - 1u : 0u;
-    if (n < 8 || !w || !h || n != 7u + 2u * w * h || x + w > TH_W || y + h > TH_H || !page || up.active || menu_on || toast_on ||
+    if (n < 8 || !w || !h || n != 7u + 2u * w * h || x + w > TH_W || y + h > TH_H || !page || up.active || toast_on ||
         !power_on || tp < th_pages || tp - th_pages >= th_nb || th_bk[tp - th_pages] != 3) {
         return;
     }
@@ -1037,8 +969,6 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         clk.weekday    = p[9];
         dirty_time = 1;
     } else if (cmd == 0x39 && n >= 2 && nt_nav(p[1])) { // reading the notifications
-    } else if (cmd == 0x39 && n >= 2 && (menu_on || p[1] == 3) && p[1] >= 1 && p[1] <= 4) {
-        menu_nav(p[1]);
     } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2) && !up.active) {
         uint8_t pages = (uint8_t)(th_page_total() + 1u); // status, picture, and the theme's other pages
         page          = p[1] == 1 ? (uint8_t)((page + 1u) % pages) : (uint8_t)((page + pages - 1u) % pages);
@@ -1717,16 +1647,6 @@ TH_CODE static void pages_task(void) {
     }
     timer_task();
     if (nt_task()) {
-        return;
-    }
-    if (menu_on) {
-        if (ms_now >= menu_until) {
-            menu_on     = 0;
-            page_change = 1;
-        } else if (menu_dirty) {
-            menu_dirty = 0;
-            menu_draw();
-        }
         return;
     }
     if (toast_on) {

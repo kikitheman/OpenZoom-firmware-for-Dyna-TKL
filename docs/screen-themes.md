@@ -157,10 +157,7 @@ which exist (default all) and which banners show by themselves (bit 0 layer chan
 | `0x7B` | `00 image` / `00` | the same for the notifications page (from `main1`) |
 | `0x75` | `00 n b0 .. b(n-1)` | audio spectrum levels, n = 1 to 24 bytes of 0-255; no answer. [screen-spectrum.md](screen-spectrum.md) |
 
-Quick settings menu: Fn+Enter (nav 3) opens it on the screen, knob / Fn+Up / Fn+Down move, Fn+Enter changes the item
-(brightness 100/75/50/25/10, layer and battery banners, stopwatch, pet page), Fn+Esc closes it; it closes itself after
-12 s. The settings live in RAM only. The brightness item does not tell the keyboard, which may send its own level after
-the next screen wake.
+Quick settings menu: removed from the screen firmware (the PC app sets all of it); Fn+Enter (nav 3) only opens notifications.
 
 Strings 4 and 5 are the artist and the title on their own, slot 31 the time left (negative seconds).
 Slots 0-23 and 31-34 show `--` ten seconds after the PC stops sending; the rest stay. Keyboard status frame `0x35`:

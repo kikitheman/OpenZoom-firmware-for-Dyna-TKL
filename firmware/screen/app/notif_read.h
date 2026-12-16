@@ -22,7 +22,7 @@ TH_CODE static void nt_drop(void) {
 }
 
 TH_CODE static int nt_nav(uint8_t dir) { // -> 1: the key was for us
-    if (!nt_count || menu_on || up.active || !power_on || !builtin_shown(2) || dir < 1u || dir > 4u) {
+    if (!nt_count || up.active || !power_on || !builtin_shown(2) || dir < 1u || dir > 4u) {
         return 0;
     }
     if (!nt_at) {

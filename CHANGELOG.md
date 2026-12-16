@@ -10,6 +10,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+- **Screen firmware: the on-screen quick settings menu is gone** **[built]**: Fn+Enter and the knob no longer open a menu of brightness, banners, stopwatch and pet page (it also got in the way of reading notifications). The PC app's Screen page sets all of those. Needs a screen firmware update to take effect.
+
 - **[built]** GPU-drawn Qt Quick interface (`pc-app/openzoom_qt`, `requirements-qt.txt`) ported from the tkinter app: all pages, keyboard
   editors, program profiles, firmware update flows, tray and background services. Tested with fakes only; see docs/gpu-ui.md.
 - **[built]** Firmware: the Snow effect now uses the hue and saturation of the colour setting (it was fixed pale ice-blue, so the colour could not be

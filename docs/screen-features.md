@@ -18,7 +18,7 @@ keyboard firmware flashed for the keyboard-side items.
 | Num / Scroll / Win lock | built | lock widget (`T_LOCK`); status byte 18 carries Num/Caps/Scroll, byte 20 bit 0 the Win lock (keyboard firmware change, not flashed) |
 | Layer name, OS mode | built | layer widget with flag 1: text `BASE|GAME|FN` is the list of names; WIN/MAC |
 | WPM, keystroke counter | built | status byte 19 (QMK `WPM_ENABLE`), value slot 35; key presses counted since power-up, sent as slot 37 (max 32767, resets at power-up; not a daily count). Key visualiser: not built. Not flashed |
-| On-board quick settings menu (knob) | built | screen-side menu opened with Fn+Enter (brightness, banners, stopwatch, pet page); RAM only; not seen on the screen |
+| On-board quick settings menu (knob) | removed | the settings are in the PC app (Screen page); Fn+Enter now only opens notifications |
 | Polling rate 1000 / 4000 / 8000 Hz | in the firmware, not measured | `zd_tune.c` sets bInterval for 1/2/4/8 kHz and falls back to 1 kHz unless the link enumerated at High Speed (checked in the code, 2026-12-15); the effect on a real rate has not been measured with a tester. Old note: | `docs/hardware.md` lists a high-speed USB PHY; not verified; needs QMK USB work |
 | 12/24 h, fonts, date, weekday | screen (clock, date) / built (fonts) | themes |
 | Week number, world clock | built | week widget; second clock widget with a time zone offset |
