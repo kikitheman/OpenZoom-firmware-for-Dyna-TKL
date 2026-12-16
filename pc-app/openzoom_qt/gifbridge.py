@@ -12,6 +12,7 @@ from openzoom_app import hid_guard
 from openzoom_app import oza, protocol as P, settings
 from openzoom_app.ble import Cancelled, UploadError, Uploader
 from openzoom_app.imaging import MAX_FPS, MODES, Source, to_rgb565
+PREVIEW_MAX = 400                      # longest preview (frames); a longer clip is thinned evenly
 
 COMPRESSION = ["Auto (fit the screen)", "Lossless only"]
 
@@ -128,6 +129,11 @@ class GifBridge(QObject):
     def frameDelay(self):
         return int(self._delays[0]) if self._delays else 100
 
+    @Slot(int, result=int)
+    def delayAt(self, i):
+        """Display time of preview frame i in ms."""
+        return int(self._delays[i % len(self._delays)]) if self._delays else 100
+
     @Property(bool, notify=busyChanged)
     def busy(self):
         return self._busy
@@ -152,18 +158,25 @@ class GifBridge(QObject):
         s = self.src
         if not s:
             return
+        # the preview shows EVERY frame left after the FPS cap (what the OpenZoom screen firmware plays), each for its own duration;
+        # a very long clip is thinned evenly (merging the dropped frames' time) so the preview stays light
+        frames, delays = s.all_frames_for(self._mode), s.all_delays_ms()
+        if len(frames) > PREVIEW_MAX:
+            step = len(frames) / PREVIEW_MAX
+            pick = [int(i * step) for i in range(PREVIEW_MAX)] + [len(frames)]
+            delays = [sum(delays[pick[i]:pick[i + 1]]) for i in range(PREVIEW_MAX)]
+            frames = [frames[pick[i]] for i in range(PREVIEW_MAX)]
         out = []
-        for f in s.frames_for(self._mode):
+        for f in frames:
             rgb = f.convert("RGBA")
             out.append(QImage(rgb.tobytes(), rgb.width, rgb.height, 4 * rgb.width, QImage.Format.Format_RGBA8888).copy())
         self.frames = out
-        # the preview shows only the frames kept after the FPS cap / sampling, so each shown frame must last the whole clip's time / frames shown
-        self._delays = [max(20, int(sum(max(d, 10) for d in s.durations) / max(1, len(s.indices))))]
+        self._delays = [max(20, int(d)) for d in delays] or [100]
         fps = "%.1f FPS" % s.fps if s.fps else "still"
         cap = " (capped to %.0f FPS: %d frames)" % (MAX_FPS, s.after_cap) if s.after_cap < s.count else ""
         self._info = ("Source %dx%d, %d frame(s), %s%s\nOpenZoom screen firmware: uploads all %d frame(s) over USB, compressed, at the source speed.\n"
-                      "Stock screen firmware: uploads %d frame(s) over Bluetooth (it stores at most %d); the speed sets the rate." % (
-                          s.size[0], s.size[1], s.count, fps, cap, s.after_cap, len(out), P.MAX_FRAMES))
+                      "Stock screen firmware: uploads %d frame(s) over Bluetooth (it stores at most %d); the speed sets the rate.\nThe preview shows all %d frame(s) at the clip's own speed." % (
+                          s.size[0], s.size[1], s.count, fps, cap, s.after_cap, min(s.after_cap, P.MAX_FRAMES), P.MAX_FRAMES, len(out)))
         self.loadedChanged.emit()
 
     # ---- upload

@@ -4,7 +4,7 @@ import QtQuick.Dialogs
 PageScroll {
     id: page
     property real frame: 0
-    Timer { interval: gifModel.frameDelay; repeat: true; running: gifModel.frameCount > 1 && page.visible
+    Timer { interval: gifModel.delayAt(Math.floor(page.frame)); repeat: true; running: gifModel.frameCount > 1 && page.visible
         onTriggered: page.frame = (page.frame + 1) % gifModel.frameCount }
     Connections { target: gifModel
         function onProgressChanged(f) { up.progress = f }
