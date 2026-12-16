@@ -39,6 +39,7 @@ def hexrgb(c):
 
 class KeyboardBridge(QObject):
     connectionChanged = Signal()
+    audioChanged = Signal()
     toolChanged = Signal()
     dataChanged = Signal()
     busyChanged = Signal()
@@ -67,16 +68,18 @@ class KeyboardBridge(QObject):
         self.open_fn = None                # tests inject (transport, via)
 
     # ---- plumbing
-    def _run(self, work, done=None, what="Keyboard"):
-        """work() on the worker thread; done(result) on the UI thread. Errors become a message."""
+    def _run(self, work, done=None, what="Keyboard", quiet=False):
+        """work() on the worker thread; done(result) on the UI thread. Errors become a message (not for quiet background jobs)."""
         def go():
             try:
                 r = work()
             except (V.TransportError, V.ViaError) as e:
-                self._back.emit(lambda err=e: self.message.emit("%s failed: %s" % (what, err), False))
+                if not quiet:
+                    self._back.emit(lambda err=e: self.message.emit("%s failed: %s" % (what, err), False))
                 return
             except Exception as e:
-                self._back.emit(lambda err=e: self.message.emit("%s failed: %r" % (what, err), False))
+                if not quiet:
+                    self._back.emit(lambda err=e: self.message.emit("%s failed: %r" % (what, err), False))
                 return
             if done:
                 self._back.emit(lambda: done(r))
@@ -147,6 +150,19 @@ class KeyboardBridge(QObject):
                 raise
 
         def done(r):
+            try:
+                done_inner(r)
+            except Exception as e:                  # never leave the handle open or the state half set
+                if r and r.get("tr") is not None and self.transport is not r["tr"]:
+                    try:
+                        r["tr"].close()
+                    except Exception:
+                        pass
+                self._busy = False
+                self.busyChanged.emit()
+                self._set_state(False, "Connect failed: %r" % (e,))
+
+        def done_inner(r):
             self._busy = False
             self.busyChanged.emit()
             if r is None:
@@ -191,6 +207,7 @@ class KeyboardBridge(QObject):
         self.connectionChanged.emit()
 
     def _close(self):
+        self._audio_stop()
         tr, self.transport, self.via = self.transport, None, None
         if tr is not None:
             try:
@@ -200,6 +217,89 @@ class KeyboardBridge(QObject):
         if self._connected:
             self._connected = False
             self.connectionChanged.emit()
+
+    # ---- system audio level for the Audio pulse / Audio bars effects (optional; needs the sounddevice package)
+    _want = ""
+
+    @Property(str)
+    def wantTab(self):
+        """A page asks the Keyboard page to open this tab (see PageKeyboard)."""
+        return self._want
+
+    @wantTab.setter
+    def wantTab(self, v):
+        self._want = v
+    _audio = None
+    _audio_meter = None
+    _audio_note = ""
+
+    @Property(str, constant=True)
+    def audioMissing(self):
+        from openzoom_app import audio
+        try:
+            return audio.LoopbackMeter.missing_reason() or ""
+        except Exception as e:
+            return str(e)
+
+    @Property(bool, notify=audioChanged)
+    def audioOn(self):
+        return self._audio is not None
+
+    @Property(str, notify=audioChanged)
+    def audioNote(self):
+        return self._audio_note
+
+    def _audio_stop(self, note=""):
+        s, self._audio = self._audio, None
+        m, self._audio_meter = self._audio_meter, None
+        for x in (s, m):
+            try:
+                if x is not None:
+                    x.stop()
+            except Exception:
+                pass
+        self._audio_note = note
+        self.audioChanged.emit()
+
+    @Slot(bool)
+    def setAudio(self, on):
+        if not on:
+            self._audio_stop()
+            return
+        from openzoom_app import audio
+        if not self.via or getattr(self.via, "t", None) is None:
+            self._audio_stop("Connect the keyboard first.")
+            return
+        try:
+            meter = audio.LoopbackMeter()
+            meter.start()
+        except Exception as e:
+            self._audio_stop("Could not open the system audio device: %s" % e)
+            return
+        self._audio_meter = meter
+        self._audio = audio.AudioSender(audio.AudioClient(self.via.t), meter)
+        self._audio.start()
+        self._audio_note = ""
+        self.audioChanged.emit()
+        if not hasattr(self, "_audio_t"):
+            self._audio_t = QTimer(self)
+            self._audio_t.timeout.connect(self._audio_watch)
+        self._audio_t.start(1000)
+
+    def _audio_watch(self):
+        s = self._audio
+        if s is None:
+            self._audio_t.stop()
+        elif not s.running:       # the sender stopped itself: keyboard gone or firmware without audio levels
+            self._audio_stop("Audio level stopped: %s" % (s.error or "stopped"))
+            self._audio_t.stop()
+
+    def shutdown(self):
+        """The app quits: stop timers, end audio, close the handle, let the worker finish its current job."""
+        for t in list(self._timers.values()):
+            t.stop()
+        self._close()
+        self._ex.shutdown(wait=False, cancel_futures=True)
 
     @Slot()
     def disconnect(self):
@@ -238,6 +338,8 @@ class KeyboardBridge(QObject):
         via = self.via
 
         def work():
+            if via is None:                        # unplugged within the debounce time
+                return
             if "effect" in keys:
                 via.rgb_set("effect", g["effect"])
             if "brightness" in keys:
@@ -333,7 +435,8 @@ class KeyboardBridge(QObject):
             r, c = k.cells[0]
             code = self.code(layer, r, c) if self.keymap or self.enc else 0
             out.append({"i": i, "x": k.x, "y": k.y, "w": k.w, "h": k.h, "kind": k.kind, "code": code,
-                        "label": V.keycode_name(code) if self.keymap or self.enc else "", "extra": len(k.cells) - 1})
+                        "label": V.keycode_name(code) if self.keymap or self.enc else "", "extra": len(k.cells) - 1,
+                        "caption": ("knob left" if k.cells[0][1] == 0 else "knob right") if k.kind == "enc" else ""})
         return out
 
     @Property("QVariantList", constant=True)
@@ -353,6 +456,9 @@ class KeyboardBridge(QObject):
         extra = "  (+%d more switch positions)" % (len(cells) - 1) if len(cells) > 1 else ""
         return "Layer %d, key (%d,%d): %s  0x%04X%s" % (layer, r, c, V.keycode_name(code), code, extra)
 
+    keyWritten = Signal(int)               # key index whose code the keyboard confirmed
+    keyWriteFailed = Signal(int, str)
+
     @Slot(int, int, int)
     def assign(self, layer, i, code):
         via = self.via
@@ -362,23 +468,31 @@ class KeyboardBridge(QObject):
 
         def work():
             res = []
-            for (r, c) in cells:
-                if r == "enc":
-                    via.set_encoder(layer, 0, bool(c), code)
-                    res.append((r, c, via.get_encoder(layer, 0, bool(c))))
-                else:
-                    via.set_keycode(layer, r, c, code)
-                    res.append((r, c, via.get_keycode(layer, r, c)))
+            try:
+                for (r, c) in cells:
+                    if r == "enc":
+                        via.set_encoder(layer, 0, bool(c), code)
+                        res.append((r, c, via.get_encoder(layer, 0, bool(c))))
+                    else:
+                        via.set_keycode(layer, r, c, code)
+                        res.append((r, c, via.get_keycode(layer, r, c)))
+            except Exception as e:
+                return ("fail", str(e) or repr(e))
             return res
 
         def done(res):
+            if isinstance(res, tuple) and res and res[0] == "fail":
+                self.keyWriteFailed.emit(i, res[1])
+                self.message.emit("Not applied: %s" % res[1], False)
+                return
             for r, c, v in res:
                 if r == "enc":
                     self.enc[(layer, c)] = v
                 else:
                     self.keymap[layer][r][c] = v
             self.dataChanged.emit()
-            self.message.emit("Key written.", True)
+            self.keyWritten.emit(i)
+            self.message.emit("Applied to keyboard: %s." % V.keycode_name(code), True)
         self._run(work, done, "Writing the key")
 
     @Slot(str, result=int)
@@ -665,6 +779,21 @@ class KeyboardBridge(QObject):
         self._run(work, done, "Reading SOCD")
 
     @Slot(bool, str, "QVariantList")
+    def socdAuto(self, enabled, mode, pairs):
+        """An edit in the SOCD panel: saved by itself after a moment when "Save changes automatically" is on (invalid pairs are skipped)."""
+        by = {n for _, n in self.SOCD_KEYS}
+        try:
+            for a, b in pairs:
+                ka, kb = [x in ("", "(none)") for x in (a, b)]
+                if ka != kb or (a == b and not ka):
+                    return
+        except (TypeError, ValueError):
+            return
+        args = (bool(enabled), str(mode), [list(p) for p in pairs])
+        self._socd_pending = args
+        self._auto("socd", lambda: self.socdApply(*self._socd_pending), 1200)
+
+    @Slot(bool, str, "QVariantList")
     def socdApply(self, enabled, mode, pairs):
         """pairs: [[name a, name b], ...] with '(none)' for empty."""
         self._socd_init()
@@ -708,6 +837,22 @@ class KeyboardBridge(QObject):
     def perkeyText(self):
         self._pk_init()
         return self.pk_text
+
+    pk_autosave = True
+
+    @Property(bool, notify=perkeyChanged)
+    def perkeyAutosave(self):
+        return self.pk_autosave
+
+    @Slot(bool)
+    def perkeySetAutosave(self, v):
+        v = bool(v)
+        if v != self.pk_autosave:
+            self.pk_autosave = v
+            t = self._timers.get("pksave")
+            if t is not None and not v:
+                t.stop()
+            self.perkeyChanged.emit()
 
     @Slot()
     def perkeyAttach(self):
@@ -812,7 +957,13 @@ class KeyboardBridge(QObject):
             if note:
                 self.pk_text = note
                 self.perkeyChanged.emit()
-            self._auto("pksave", lambda: self.perkeySave(True), 1500)
+            if self.pk_autosave and self.via:
+                t = self._timers.get("pksave")
+                if t is None:
+                    t = self._timers["pksave"] = QTimer(self)
+                    t.setSingleShot(True)
+                    t.timeout.connect(lambda: self.perkeySave(True))
+                t.start(1500)
 
         def failed():
             self.pk_dirty |= d

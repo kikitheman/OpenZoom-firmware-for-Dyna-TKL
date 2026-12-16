@@ -16,13 +16,13 @@ Item {
         model: 2
         Item {
             x: index === 0 ? 0 : f.width - 32; width: 32; height: f.height
-            Text { anchors.centerIn: parent; text: index === 0 ? "−" : "+"; color: ma.containsMouse ? Theme.accent : Theme.dim; font.pixelSize: 18 }
+            Text { anchors.centerIn: parent; text: index === 0 ? "−" : "+"; color: ma.containsMouse ? Theme.accent : Theme.dim; font.pixelSize: Theme.fs(18) }
             MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: f.commit(f.value + (index === 0 ? -f.step : f.step)) }
         }
     }
     TextInput { id: input; x: 32; width: parent.width - 64; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: TextInput.AlignHCenter
-        text: String(f.value); color: Theme.fg; font.family: Theme.family; font.pixelSize: 14; selectionColor: Theme.accent; clip: true
+        text: String(f.value); color: Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(14); selectionColor: Theme.accent; clip: true
         validator: IntValidator { bottom: f.from; top: f.to }
         onEditingFinished: f.commit(parseInt(text === "" ? f.value : text))
         Connections { target: f; function onValueChanged() { input.text = String(f.value) } } }

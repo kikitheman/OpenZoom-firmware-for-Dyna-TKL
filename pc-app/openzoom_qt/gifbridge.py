@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
 
+from openzoom_app import hid_guard
 from openzoom_app import oza, protocol as P, settings
 from openzoom_app.ble import Cancelled, UploadError, Uploader
 from openzoom_app.imaging import MAX_FPS, MODES, Source, to_rgb565
@@ -39,6 +40,7 @@ class GifBridge(QObject):
     busyChanged = Signal()
     progressChanged = Signal(float)
     status = Signal(str)
+    logChanged = Signal()
     finished = Signal(bool, str)
 
     def __init__(self, parent=None):
@@ -49,10 +51,12 @@ class GifBridge(QObject):
         self._name = ""
         self._mode = MODES[0]
         self._compression = COMPRESSION[0]
-        self._speed = int(settings.get("default_gif_speed") or 0) or P.SPEED_LEVELS // 2
+        self._speed = int(settings.get("default_gif_speed") or 0) or int(settings.load().get("speed_level", 0) or 0) or P.SPEED_LEVELS // 2
         self._busy = False
         self._cancel = threading.Event()
         self._uploader = None
+        self._log_lines = []
+        self.status.connect(self._log)
         self._delays = [100]
 
     # ---- choices
@@ -95,7 +99,13 @@ class GifBridge(QObject):
     @speed.setter
     def speed(self, v):
         self._speed = max(1, min(P.SPEED_LEVELS, int(v)))
+        settings.update(speed_level=self._speed)
         self.choicesChanged.emit()
+
+    @Property(str, notify=choicesChanged)
+    def speedText(self):
+        d = P.speed_to_delay(self._speed)
+        return "Speed %d of %d  -  device delay byte %d%s" % (self._speed, P.SPEED_LEVELS, d, " (slower than the phone app)" if d > P.STOCK_DELAY_MAX else "")
 
     # ---- state
     @Property(bool, notify=loadedChanged)
@@ -179,7 +189,7 @@ class GifBridge(QObject):
             if not path:
                 return False
             try:
-                t = hidt.Transport(path)
+                t = hid_guard.open_transport(path)
             except via.TransportError as e:
                 self.status.emit("USB: %s" % e)
                 return False
@@ -187,24 +197,34 @@ class GifBridge(QObject):
                 link = oza.UsbLink(t)
                 return job(link) if oza.is_openzoom_screen(link) else False
             finally:
-                t.close()
+                hid_guard.close_transport(t)
 
     def _usb_upload(self, mode, fit):
         if not self._with_screen(lambda link: True):
             return False
         self.status.emit("OpenZoom screen firmware found (USB). Compressing frames")
         frames, delays = self.src.all_frames_for(mode), self.src.all_delays_ms()
-        img, how = oza.build_fit(frames, delays, log=lambda m: None) if fit else (oza.build(frames, delays), "lossless")
+        img, how = oza.build_fit(frames, delays, log=self._log) if fit else (oza.build(frames, delays), "lossless")
         self.status.emit("Writing %d frame(s), %d KB compressed, %s" % (len(self.src.keep), len(img) // 1024, how))
 
         def job(link):
-            oza.upload(link, img, lambda f: self.progressChanged.emit(f), self._cancel, lambda m: None)
+            oza.upload(link, img, lambda f: self.progressChanged.emit(f), self._cancel, self._log)
             return True
         if not self._with_screen(job):
             raise oza.OzaError("The keyboard or the screen is no longer connected.")
         return True
 
+    def _log(self, m):
+        self._log_lines = (self._log_lines + [str(m)])[-300:]
+        self.logChanged.emit()
+
+    @Property(str, notify=logChanged)
+    def logText(self):
+        return "\n".join(self._log_lines)
+
     def _run(self, mode, speed, fit):
+        self._log_lines = []
+        self.logChanged.emit()
         ok, msg = True, "Uploaded"
         try:
             try:
@@ -216,7 +236,7 @@ class GifBridge(QObject):
             if not done:
                 self.status.emit("Uploading over Bluetooth")
                 blob = P.build_image_blob([to_rgb565(f) for f in self.src.frames_for(mode)], P.speed_to_delay(speed), 2)
-                self._uploader = Uploader(lambda m: None, lambda f: self.progressChanged.emit(f))
+                self._uploader = Uploader(self._log, lambda f: self.progressChanged.emit(f))
                 asyncio.run(self._uploader.upload(blob))
         except Cancelled:
             ok, msg = False, "Cancelled"

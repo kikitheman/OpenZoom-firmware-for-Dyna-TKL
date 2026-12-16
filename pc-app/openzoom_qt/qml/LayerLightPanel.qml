@@ -5,9 +5,9 @@ Column {
     spacing: 14
     property int rev: 0
     Connections { target: kbd; function onDataChanged() { p.rev++ } }
-    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13
+    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(13)
         text: "Give a layer its own lighting. The keyboard switches to it when you use that layer and back to your normal lighting when you leave it. Press Save to keep it after unplugging. Needs keyboard firmware with this feature." }
-    Text { visible: !kbd.layerLightAvailable; color: Theme.bad; font.pixelSize: 13; text: "This keyboard firmware has no lighting per layer. Update the firmware first." }
+    Text { visible: !kbd.layerLightAvailable; color: Theme.bad; font.pixelSize: Theme.fs(13); text: "This keyboard firmware has no lighting per layer. Update the firmware first." }
     Repeater { model: [1, 2, 3]
         Card { width: p.width
             Column { spacing: 8; width: parent.width
@@ -15,7 +15,7 @@ Column {
                 property var d: { p.rev; return kbd.layerLight(n) }
                 SettingToggle { text: ["", "Layer 1 (while Fn is held)", "Layer 2", "Layer 3"][parent.n]; checked: parent.d.on; onToggled: (v) => kbd.setLayerLight(parent.n, "on", v) }
                 Row { spacing: 12; height: 38
-                    Text { anchors.verticalCenter: parent.verticalCenter; width: 120; text: "Effect"; color: Theme.fg; font.pixelSize: 14 }
+                    Text { anchors.verticalCenter: parent.verticalCenter; width: 120; text: "Effect"; color: Theme.fg; font.pixelSize: Theme.fs(14) }
                     Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 240; popupHeight: 340
                         model: kbd.effects.map(function (e) { return e[1] })
                         current: { var e = kbd.effects.filter(function (x) { return x[0] === parent.parent.d.effect }); return e.length ? e[0][1] : "Solid colour" }

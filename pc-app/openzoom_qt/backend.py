@@ -19,6 +19,7 @@ class Backend(QObject):
     weatherResult = Signal(bool, str, int)       # ok, text, automatic icon number
     sensorsChanged = Signal()
     lightChanged = Signal()
+    noticed = Signal(str, bool)
     sendResult = Signal(bool, str)
     timeResult = Signal(bool, str)
     restartNeeded = Signal()
@@ -112,6 +113,24 @@ class Backend(QObject):
     @Property(bool, notify=animationsChanged)
     def animations(self):
         return bool(settings.get("animations"))
+
+    @Slot(result=int)
+    def startPage(self):
+        """The page to open on: the last used one when "Open on the last used page" is on."""
+        if not settings.get("start_last_tab"):
+            return 0
+        try:
+            return max(0, min(4, int(settings.load().get("qt_last_page", 0))))
+        except (TypeError, ValueError):
+            return 0
+
+    @Slot(int)
+    def rememberPage(self, i):
+        settings.update(qt_last_page=int(i))
+
+    @Property(float, notify=fontChanged)
+    def fontScale(self):
+        return max(9, min(24, int(settings.get("font_size") or 13))) / 13.0
 
     @Slot(bool)
     def setAnimations(self, on):
@@ -221,27 +240,40 @@ class Backend(QObject):
             try:
                 d = W.lookup(city)
                 self._weather = d
+                self._weather_at = __import__("time").monotonic()
+                self._weather_city = city
                 u = settings.get("weather_units")
-                text = "%s, %s: %s (min %s / max %s), %s\nScreen icon %d (%s)" % (
-                    d["name"], d["country"], settings.fmt_temp(d["temp"], u), settings.fmt_temp(d["tmin"], u),
-                    settings.fmt_temp(d["tmax"], u), d["text"], d["icon"], W.ICON_NAMES[d["icon"]])
-                self.weatherResult.emit(True, text, int(d["icon"]))
+                self.weatherResult.emit(True, self._summary(d), int(d["icon"]))
             except W.WeatherError as e:
                 self.weatherResult.emit(False, str(e), 0)
             except Exception as e:
                 self.weatherResult.emit(False, "Unexpected error: %r" % (e,), 0)
         threading.Thread(target=work, daemon=True, name="oz-qt-weather").start()
 
+    @staticmethod
+    def _summary(d):
+        from openzoom_app import weather as W
+        u = settings.get("weather_units")
+        return "%s, %s: %s (min %s / max %s), %s\nScreen icon %d (%s)\nThe keyboard screen always gets Celsius. Only the city name goes to the lookup service." % (
+            d["name"], d["country"], settings.fmt_temp(d["temp"], u), settings.fmt_temp(d["tmin"], u),
+            settings.fmt_temp(d["tmax"], u), d["text"], d["icon"], W.ICON_NAMES[d["icon"]])
+
     @Slot(int)
     def sendWeather(self, icon):
         d = getattr(self, "_weather", None)
         def work():
+            import time
             from openzoom_app import weather as W
             if not d:
                 self.sendResult.emit(False, "Look up a city first.")
                 return
+            nonlocal_d = d
             try:
-                W.send_report(W.weather_report(icon or d["icon"], d["temp"], d["tmax"], d["tmin"]))
+                city = (settings.load().get("weather_city") or "").strip()
+                if time.monotonic() - getattr(self, "_weather_at", 0) > 300 or city != getattr(self, "_weather_city", city):
+                    nonlocal_d = W.lookup(city)                    # the shown values are old: look again, then send
+                    self._weather, self._weather_at, self._weather_city = nonlocal_d, time.monotonic(), city
+                W.send_report(W.weather_report(icon or nonlocal_d["icon"], nonlocal_d["temp"], nonlocal_d["tmax"], nonlocal_d["tmin"]))
                 self.sendResult.emit(True, "Weather sent to the keyboard.")
             except Exception as e:
                 self.sendResult.emit(False, "Not sent: %s" % e)
@@ -250,6 +282,9 @@ class Backend(QObject):
     @Slot()
     def syncTime(self):
         import datetime
+        if getattr(self, "_time_busy", False):
+            return
+        self._time_busy = True
         def work():
             from openzoom_app import screentime, weather as W
             now = datetime.datetime.now()
@@ -269,6 +304,8 @@ class Backend(QObject):
                 self.timeResult.emit(True, "Last sync: %s%s" % (now.strftime("%Y-%m-%d %H:%M:%S"), how))
             except Exception as e:
                 self.timeResult.emit(False, "Sync failed (%s): %s" % (now.strftime("%H:%M:%S"), e))
+            finally:
+                self._time_busy = False
         threading.Thread(target=work, daemon=True, name="oz-qt-time").start()
 
     # ---- generic app settings (the same file and validation as the tkinter app)
@@ -283,11 +320,19 @@ class Backend(QObject):
             return
         settings.update(**{key: val})
         if key == "start_with_windows":
+            ok = False
             try:
                 from openzoom_app import tray
-                tray.set_startup(bool(val))
+                ok = bool(tray.set_startup(bool(val)) is not False)
             except Exception:
-                pass
+                ok = False
+            if not ok:
+                settings.update(start_with_windows=not bool(val))
+                self.noticed.emit("Windows did not allow changing the startup entry.", False)
+                self.settingChanged.emit(key)
+                return
+        if key == "weather_units" and getattr(self, "_weather", None):
+            self.weatherResult.emit(True, self._summary(self._weather), int(self._weather["icon"]))
         if key == "ui_scale":
             self.restartNeeded.emit()
         if key == "theme":
@@ -297,7 +342,7 @@ class Backend(QObject):
             self.accentChanged.emit()
         elif key == "animations":
             self.animationsChanged.emit()
-        elif key == "ui_font":
+        elif key in ("ui_font", "font_size"):
             self.fontChanged.emit()
 
     @Slot()
@@ -308,6 +353,7 @@ class Backend(QObject):
         self.accentChanged.emit()
         self.animationsChanged.emit()
         self.fontChanged.emit()
+        self.lightChanged.emit()
         self.restartNeeded.emit()
 
     @Property("QStringList", constant=True)

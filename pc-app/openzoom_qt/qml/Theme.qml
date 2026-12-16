@@ -24,5 +24,7 @@ QtObject {
     readonly property color accentFg: (accent.r * 0.299 + accent.g * 0.587 + accent.b * 0.114) > 0.55 ? "#10131a" : "#ffffff"
     readonly property string family: backend ? backend.uiFont : "Segoe UI"
     readonly property real motion: backend ? (backend.animations ? 1 : 0) : 1
+    readonly property real fscale: backend ? backend.fontScale : 1
+    function fs(px) { return Math.round(px * fscale) }
     function d(ms) { return Math.round(ms * motion) }
 }

@@ -11,13 +11,13 @@ Item {
     property real k: open ? 1 : 0
     Behavior on k { NumberAnimation { duration: Theme.d(300); easing.type: Easing.InOutCubic } }
     Text { x: -60 * f.k; anchors.verticalCenter: parent.verticalCenter; text: f.title; opacity: 1 - Math.min(1, f.k * 1.6)
-        color: Theme.fg; font.family: Theme.family; font.pixelSize: 17; font.bold: true }
+        color: Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(17); font.bold: true }
     Rectangle {
         anchors.right: parent.right; height: parent.height; radius: height / 2
         width: height + (f.width - height) * f.k
         color: f.k > 0.02 ? Theme.soft : "transparent"; clip: true
         TextInput { id: input; anchors.verticalCenter: parent.verticalCenter; x: 40; width: parent.width - 52
-            color: Theme.fg; font.family: Theme.family; font.pixelSize: 14; selectionColor: Theme.accent; clip: true
+            color: Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(14); selectionColor: Theme.accent; clip: true
             onActiveFocusChanged: if (!activeFocus && text === "") f.open = false
             Keys.onEscapePressed: { text = ""; f.open = false }
             Text { visible: input.text === "" && f.k > 0.7; text: "Search keys..."; color: Theme.dim; font: input.font } }

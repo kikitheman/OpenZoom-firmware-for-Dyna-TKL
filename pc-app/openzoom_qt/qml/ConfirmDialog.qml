@@ -44,7 +44,7 @@ Item {
         Keys.onSpacePressed: dlg._pick(risky)
         Keys.onLeftPressed: if (other) other.forceActiveFocus()
         Keys.onRightPressed: if (other) other.forceActiveFocus()
-        Text { id: lbl; anchors.centerIn: parent; text: b.label; font.pixelSize: 14; font.bold: true; color: b.risky ? "#ffffff" : Theme.accentFg }
+        Text { id: lbl; anchors.centerIn: parent; text: b.label; font.pixelSize: Theme.fs(14); font.bold: true; color: b.risky ? "#ffffff" : Theme.accentFg }
         MouseArea { id: ma; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dlg._pick(b.risky) }
     }
 
@@ -59,8 +59,8 @@ Item {
         Column {
             id: col
             x: 22; y: 22; width: parent.width - 44; spacing: 14
-            Text { width: parent.width; text: dlg.title; color: Theme.fg; font.pixelSize: 18; font.bold: true; wrapMode: Text.WordWrap }
-            Text { width: parent.width; text: dlg.message; color: Theme.dim; font.pixelSize: 13; wrapMode: Text.WordWrap }
+            Text { width: parent.width; text: dlg.title; color: Theme.fg; font.pixelSize: Theme.fs(18); font.bold: true; wrapMode: Text.WordWrap }
+            Text { width: parent.width; text: dlg.message; color: Theme.dim; font.pixelSize: Theme.fs(13); wrapMode: Text.WordWrap }
             Row {
                 spacing: 10
                 layoutDirection: Qt.RightToLeft

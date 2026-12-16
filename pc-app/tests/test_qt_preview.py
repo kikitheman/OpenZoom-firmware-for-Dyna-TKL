@@ -147,7 +147,7 @@ def test_settings_page_shows_every_card_and_edits_a_value(app, window):
             yield from walk(c)
     rows = [o for o in walk(win.contentItem()) if o.property("key") not in (None, "") and o.property("kind") in ("check", "spin", "choice")]
     keys = {o.property("key") for o in rows}
-    assert {"ui_scale", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled"} <= keys
+    assert {"ui_scale", "font_size", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled"} <= keys
     assert [w for w in warnings if "null" not in w] == []
 
 
@@ -491,3 +491,153 @@ def test_theme_fonts_files_layout_and_light(app, window, monkeypatch, tmp_path):
         win.setProperty("page", page)
         pump(app, .2)
     assert [w for w in warnings if "null" not in w] == []
+
+
+def test_audio_play_animations_and_firmware_notice(app, window, monkeypatch):
+    win, backend, warnings = window
+    from openzoom_app import audio, screenflash as F, updater as U, settings
+    tb, kb = backend.themeb, backend.kbdb
+    # animations in the preview advance the clock and re-render
+    r0 = tb.revision
+    tb.setPlaying(True)
+    assert _wait(app, lambda: tb.revision > r0, 40) and tb._ms >= 500
+    tb.setPlaying(False)
+    assert not tb._play_t.isActive()
+    # firmware notice, with the GitHub lookup faked
+    monkeypatch.setattr(U, "latest_release", lambda: {"tag_name": "v9"})
+    monkeypatch.setattr(F, "release_info", lambda rel: ("v9", "ab" * 32, "screen.bin"))
+    tb.checkFirmware(True)
+    assert _wait(app, lambda: "v9" in tb.fwMessage, 40)
+    # audio level: refused without a connection, started and stopped with a fake meter and sender
+    kb.setAudio(True)
+    assert not kb.audioOn and "Connect" in kb.audioNote
+    class Meter:
+        def start(self): pass
+        def stop(self): self.stopped = True
+    class Sender:
+        running = True; error = None
+        def __init__(self, client, meter): pass
+        def start(self): pass
+        def stop(self): pass
+    monkeypatch.setattr(audio, "LoopbackMeter", Meter)
+    monkeypatch.setattr(audio, "AudioSender", Sender)
+    monkeypatch.setattr(audio, "AudioClient", lambda t: object())
+    k, fv = _connected(app, backend)
+    fv.t = object()
+    kb.setAudio(True)
+    assert kb.audioOn
+    kb.setAudio(False)
+    assert not kb.audioOn
+    kb.wantTab = "Firmware update"
+    assert kb.wantTab == "Firmware update"
+    win.setProperty("page", 1)
+    pump(app, .3)
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_gif_log_and_knob_captions(app, window):
+    win, backend, warnings = window
+    g = backend.gifb
+    g._log("one"); g.status.emit("two")
+    assert g.logText.splitlines()[-2:] == ["one", "two"]
+    k, fv = _connected(app, backend)
+    caps = [x["caption"] for x in backend.kbdb.keys(0)]
+    assert all(c in ("", "knob left", "knob right") for c in caps)
+    for page in (0, 1):
+        win.setProperty("page", page)
+        pump(app, .3)
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_audit_gaps_unplug_socd_gif_weather_prefs(app, window, monkeypatch):
+    win, backend, warnings = window
+    from openzoom_app import settings, hid, weather as W, screenbright
+    sv, kb, g = backend.services, backend.kbdb, backend.gifb
+    k, fv = _connected(app, backend)
+    # saved brightness is pushed when the keyboard connects
+    started = []
+    class S:
+        level = 50
+        def start(self): started.append(1)
+    monkeypatch.setattr(screenbright, "sync", lambda: S())
+    sv._connection()
+    assert started
+    # unplug detection: the device is gone after the grace time
+    monkeypatch.setattr(hid, "find_raw_path", lambda: None)
+    sv._conn_time = 0
+    sv._probe_tick()
+    assert _wait(app, lambda: not kb.connected, 60)
+    # SOCD edits are saved by themselves when auto-save is on
+    k, fv = _connected(app, backend)
+    settings.update(auto_save=True)
+    seen = []
+    monkeypatch.setattr(kb, "socdApply", lambda *a: seen.append(a))
+    kb.socdAuto(True, kb.socdModes[0], [["A", "D"], ["W", "S"], ["(none)", "(none)"], ["(none)", "(none)"]])
+    kb.socdAuto(True, kb.socdModes[0], [["A", "(none)"], ["(none)", "(none)"], ["(none)", "(none)"], ["(none)", "(none)"]])   # invalid: skipped
+    assert _wait(app, lambda: seen, 40) and len(seen) == 1
+    # the GIF speed is remembered
+    g.speed = 3
+    assert settings.load().get("speed_level") == 3 and "3 of" in g.speedText
+    # weather send re-looks-up when the shown values are old
+    looked = []
+    d = dict(name="X", country="YY", temp=1.0, tmax=2.0, tmin=0.0, wmo=0, is_day=1, icon=1, text="Clear")
+    monkeypatch.setattr(W, "lookup", lambda city, fetch=None: looked.append(city) or d)
+    monkeypatch.setattr(W, "send_report", lambda rep, open_transport=None: None)
+    settings.update(weather_city="Xville")
+    backend._weather, backend._weather_at, backend._weather_city = d, 0, "Xville"
+    got = []
+    backend.sendResult.connect(lambda ok, t: got.append(ok))
+    backend.sendWeather(0)
+    assert _wait(app, lambda: got, 40) and looked == ["Xville"]
+    # weather interval applies at once
+    sv.setWeatherAuto(True)
+    backend.set("weather_interval_min", 7)
+    assert sv._weather_timer.interval() == 7 * 60 * 1000
+    sv.setWeatherAuto(False)
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_background_jobs_keep_away_from_writes_and_back_off(app, window, monkeypatch):
+    win, backend, warnings = window
+    from openzoom_app import oza, hid, settings, weather as W
+    sv, kb = backend.services, backend.kbdb
+    found = []
+    monkeypatch.setattr(hid, "find_raw_path", lambda: found.append(1) or None)
+    settings.update(auto_connect=True, sysinfo_enabled=True, time_autosync=True)
+    oza.UPLOAD_ACTIVE.set()                               # a screen write / upload is running
+    pump(app, .4)                                         # let jobs left over from earlier tests finish
+    found.clear()
+    try:
+        sv._probe_tick(); sv._profile_tick(); sv._mon_tick()
+        sv._next_time_sync = 1.0
+        called = []
+        monkeypatch.setattr(backend, "syncTime", lambda: called.append(1))
+        sv._clock_tick()
+        monkeypatch.setattr(W, "lookup", lambda c, fetch=None: found.append("lookup"))
+        settings.update(weather_city="Z")
+        sv._weather_tick()
+        pump(app, .3)
+        assert not found and not called and sv._mon_busy is False
+    finally:
+        oza.UPLOAD_ACTIVE.clear()
+    # failed connects back off: 1, 3, 7 ... ticks are skipped
+    sv._probe_fails = 0
+    for i, n in enumerate((1, 3, 7)):
+        sv._connect_done(False, "no")
+        assert sv._probe_skip == n
+    sv._connect_done(True, "ok")
+    assert sv._probe_skip == 0
+    # the firmware flashing counts as a write
+    class U:
+        writing = True
+    sv.updater = U()
+    assert sv._hw_busy()
+    sv.updater = None
+
+
+def test_settings_are_written_atomically(tmp_path, monkeypatch):
+    from openzoom_app import settings
+    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "s.json"))
+    settings.update(a=1)
+    settings.update(b=2)
+    assert settings.load() == {"a": 1, "b": 2} and not (tmp_path / "s.json.tmp").exists()

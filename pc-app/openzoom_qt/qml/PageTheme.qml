@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Window
 
 PageScroll {
     FileDialog { id: fontDlg; property string which: "clock"; nameFilters: ["Fonts (*.ttf *.otf)", "All files (*)"]
@@ -98,6 +99,7 @@ PageScroll {
                         MorphButton { anchors.verticalCenter: parent.verticalCenter; text: "Show banner"; width: 170; onClicked: themeModel.banner(bn.text) } }
                     MorphButton { text: "Set keyboard lighting to the theme's accent colour"; width: 400; onClicked: themeModel.syncLighting() }
                     Text { text: "Screen brightness"; color: Theme.fg; font.pixelSize: 14 }
+                    Connections { target: themeModel; function onExtrasChanged() { br.value = themeModel.brightness } }
                     LabeledSlider { id: br; label: "Level"; from: themeModel.brightnessMin; to: 100; value: themeModel.brightness; onMoved: (v) => brt.restart() ; Timer { id: brt; interval: 250; onTriggered: themeModel.setBrightness(br.value) } }
                     Row { spacing: 8
                         Repeater { model: [25, 50, 75, 100]; MorphButton { text: modelData + " %"; width: 80; onClicked: { themeModel.setBrightness(modelData); br.value = modelData } } }
@@ -219,6 +221,7 @@ PageScroll {
                             onPressed: (m) => themeModel.layoutPress(m.x / width, m.y / height)
                             onPositionChanged: (m) => { if (pressed) themeModel.layoutDrag(m.x / width, m.y / height) }
                             onReleased: themeModel.layoutRelease() } }
+                    SettingToggle { text: "Play animations in the preview"; checked: themeModel.playing; onToggled: (v) => themeModel.setPlaying(v) }
                     Text { text: themeModel.sizeText; color: Theme.dim; font.pixelSize: 12 }
                     Row { spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; text: "Battery"; color: Theme.fg; font.pixelSize: 14 }
@@ -264,6 +267,12 @@ PageScroll {
             Card { Layout.fillWidth: true
                 Column { spacing: 10; width: parent.width
                     Text { text: "Keyboard screen"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.fwMessage }
+                    Row { spacing: 8
+                        MorphButton { text: "Check now"; width: 150; onClicked: themeModel.checkFirmware(true) }
+                        MorphButton { text: "Update screen firmware..."; width: 260; onClicked: { kbd.wantTab = "Firmware update"; Window.window.page = 1 } } }
+                    SettingToggle { text: "Look on GitHub once a day for a newer screen firmware (only a notice)"; height: 52
+                        checked: backend.get("screen_update_check"); onToggled: (v) => backend.set("screen_update_check", v) }
                     Row { spacing: 12
                         MorphButton { id: send; text: "Send theme to screen"; width: 280; enabled: themeModel.canSend
                             onClicked: { begin(); themeModel.send() } }

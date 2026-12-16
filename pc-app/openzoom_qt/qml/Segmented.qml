@@ -33,7 +33,7 @@ Item {
                 Text {
                     id: label; anchors.centerIn: parent; text: modelData
                     color: index === s.current ? Theme.accent : Theme.dim
-                    font.family: Theme.family; font.pixelSize: 14; font.bold: true
+                    font.family: Theme.family; font.pixelSize: Theme.fs(14); font.bold: true
                     Behavior on color { ColorAnimation { duration: Theme.d(160) } }
                 }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor

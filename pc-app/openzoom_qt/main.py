@@ -44,6 +44,7 @@ def main(argv=None):
     app.aboutToQuit.connect(updater.shutdown)
     from .services import Services
     services = Services(backend, kbdb)
+    services.updater = updater
     engine.rootContext().setContextProperty("services", services)
     from .shell import Shell
     shell = Shell(app, services, argv)
@@ -81,10 +82,12 @@ def main(argv=None):
             if i[0] < len(pages):
                 take(i)
             else:
+                shell.quitting = True
                 app.quit()
         QTimer.singleShot(1200, take)
     app.aboutToQuit.connect(services.stop)
     app.aboutToQuit.connect(themeb.shutdown)
+    app.aboutToQuit.connect(kbdb.shutdown)
     code = app.exec()
     from openzoom_app import tray as _tray2
     _tray2.release_single_instance()

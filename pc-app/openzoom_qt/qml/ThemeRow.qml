@@ -15,7 +15,7 @@ Item {
     width: parent ? parent.width : 300
     Connections { target: themeModel; function onOptionsChanged() { r.value = themeModel.get(r.key) } }
     Text { id: lab; anchors.verticalCenter: parent.verticalCenter; width: kind === "check" ? parent.width - 64 : Math.max(110, parent.width * 0.38)
-        text: label; color: Theme.fg; font.family: Theme.family; font.pixelSize: 14; wrapMode: Text.WordWrap }
+        text: label; color: Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(14); wrapMode: Text.WordWrap }
     Loader { anchors.verticalCenter: parent.verticalCenter; x: kind === "check" ? parent.width - 50 : lab.width + 8
         sourceComponent: ({check: chk, spin: spn, pick: pck, text: txt, colour: col})[kind] }
     Component { id: chk; Toggle { checked: r.value === true; onToggled: (v) => themeModel.set(r.key, v) } }

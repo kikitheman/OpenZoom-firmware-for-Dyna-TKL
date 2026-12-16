@@ -6,6 +6,7 @@ from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
 
+from openzoom_app import hid_guard
 from openzoom_app import layout_card_data as layout_card, designkit, extras_card, oza, screenbright, screenextras as X, screenfeed, screentheme as T, settings
 
 CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
@@ -44,6 +45,8 @@ class ThemeBridge(QObject):
     finished = Signal(bool, str)
     extrasChanged = Signal()
     layoutChanged = Signal()
+    playChanged = Signal()
+    fwChanged = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -349,7 +352,7 @@ class ThemeBridge(QObject):
             if self.state["page"] not in names:
                 self.state["page"] = names[0]
             st = T.State(charge=2 if self.state["charging"] else 0, battery=int(self.state["battery"]), conn=CONN.get(self.state["conn"], 5),
-                         leds=2 if self.state["caps"] else 0, values={T.SLOTS[k]: v for k, v in SAMPLE.items()}, ms=0)
+                         leds=2 if self.state["caps"] else 0, values={T.SLOTS[k]: v for k, v in SAMPLE.items()}, ms=self._ms)
             px = T.render(img, st, names.index(self.state["page"]), mask)
             pic = T.to_image(px).convert("RGBA").resize((640, 344))
             self._layout_refresh(names)
@@ -389,14 +392,14 @@ class ThemeBridge(QObject):
                     path = hidt.find_raw_path()
                     if not path:
                         raise oza.OzaError("Keyboard not found (USB cable).")
-                    t = hidt.Transport(path)
+                    t = hid_guard.open_transport(path)
                     try:
                         link = oza.UsbLink(t)
                         if not oza.is_openzoom_screen(link):
                             raise oza.OzaError("The screen does not run the OpenZoom screen firmware.")
                         job(link)
                     finally:
-                        t.close()
+                        hid_guard.close_transport(t)
             except Exception as e:
                 ok, text = False, str(e)
             self._finish(ok, text)
@@ -697,3 +700,64 @@ class ThemeBridge(QObject):
     @Slot()
     def layoutRelease(self):
         self._drag0 = None
+
+
+    # ---- play the animations in the preview
+    _ms = 0
+    _playing = False
+
+    @Property(bool, notify=playChanged)
+    def playing(self):
+        return self._playing
+
+    @Slot(bool)
+    def setPlaying(self, on):
+        self._playing = bool(on)
+        if not hasattr(self, "_play_t"):
+            self._play_t = QTimer(self)
+            self._play_t.timeout.connect(self._play_tick)
+        if on:
+            self._play_t.start(500)
+        else:
+            self._play_t.stop()
+        self.playChanged.emit()
+
+    def _play_tick(self):
+        self._ms += 500
+        self.refresh()
+
+    # ---- notice about a newer screen firmware (only a notice; nothing is installed here)
+    _fw_info = None
+    _fw_err = ""
+
+    @Property(str, notify=fwChanged)
+    def fwMessage(self):
+        from openzoom_app import screenflash as F
+        if self._fw_err:
+            return self._fw_err
+        d = settings.load()
+        sha, tag = d.get("screen_fw_sha", ""), d.get("screen_fw_tag", "")
+        if self._fw_info:
+            return F.update_state(sha, tag, self._fw_info)[1]
+        if sha:
+            return "Screen firmware: %s was installed by this app." % (tag or "a release")
+        return "Screen firmware: the app has not installed or checked it yet."
+
+    @Slot(bool)
+    def checkFirmware(self, force):
+        """Ask GitHub (in the background) for the newest screen firmware; once a day unless forced or switched off."""
+        import time
+        if not force and (not settings.get("screen_update_check") or time.time() - float(settings.load().get("screen_check_at", 0) or 0) < 86400):
+            return
+
+        def work():
+            from openzoom_app import screenflash as F, updater as U
+            try:
+                self._fw_info = F.release_info(U.latest_release())
+                self._fw_err = ""
+                settings.update(screen_check_at=time.time())
+            except Exception as e:
+                if force:
+                    self._fw_err = "Could not check: %s" % e
+            self.fwChanged.emit()
+        threading.Thread(target=work, daemon=True, name="oz-qt-fwcheck").start()

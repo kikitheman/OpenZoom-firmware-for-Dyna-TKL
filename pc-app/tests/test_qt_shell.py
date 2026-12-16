@@ -192,3 +192,16 @@ def test_no_qml_warnings(app, env):
     win.close()
     pump(app, 0.3)
     assert [w for w in warnings if "null" not in w] == []
+
+
+def test_confirmed_quit_lets_the_window_close():
+    """app.quit() closes the window; the close handler must not veto it as a close-to-tray."""
+    from openzoom_qt.shell import Shell
+    class App:
+        def quit(self): self.quit_called = True
+    class Sv:
+        def stop(self): pass
+    sh = Shell(App(), Sv())
+    assert sh.quitting is False
+    sh.confirmedQuit()
+    assert sh.quitting is True and sh.app.quit_called

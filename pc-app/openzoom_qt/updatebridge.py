@@ -261,11 +261,11 @@ class UpdateBridge(QObject):
 
     @Property(bool, notify=changed)
     def writing(self):
-        return self._sc["stage"] == "writing"
+        return self._sc["stage"] == "writing" or self._kb["stage"] == "flashing"
 
     @Property(str, constant=True)
     def closeWarning(self):
-        return ("A screen write is running; stopping now leaves the screen unfinished until you write again.")
+        return ("A firmware write is running (screen module or keyboard); stopping now can leave it unfinished until you write again.")
 
     @Slot()
     def scCheck(self):
@@ -405,6 +405,9 @@ class UpdateBridge(QObject):
     def shutdown(self, wait=8.0):
         """The app quits while a screen write runs: ask it to stop (it can only until the module is written) and give the worker a
         moment, so that the keyboard's session is ended and the handle closed in its finally blocks."""
+        if getattr(self, "_down", False):
+            return
+        self._down = True
         if self._sc["stage"] == "writing":
             self._sc_cancel.set()
             t = self._sc_thread

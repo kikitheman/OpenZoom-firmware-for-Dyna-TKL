@@ -19,8 +19,8 @@ Item {
     Rectangle { anchors.fill: parent; radius: 9; color: area.containsMouse || pop.opened ? Theme.btnHi : Theme.soft
         Behavior on color { ColorAnimation { duration: Theme.d(120) } } }
     Text { x: 12; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; text: d.current; elide: Text.ElideRight
-        color: Theme.fg; font.family: Theme.family; font.pixelSize: 14 }
-    Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: Theme.dim; font.pixelSize: 14
+        color: Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(14) }
+    Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "▾"; color: Theme.dim; font.pixelSize: Theme.fs(14)
         rotation: pop.opened ? 180 : 0; Behavior on rotation { NumberAnimation { duration: Theme.d(160) } } }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pop.opened ? pop.close() : pop.open() }
     Popup {
@@ -35,7 +35,7 @@ Item {
                 width: list.width; height: 32; radius: 7
                 color: ma.containsMouse ? Theme.soft : "transparent"
                 Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: modelData === d.current ? Theme.accent : Theme.fg
-                    font.family: Theme.family; font.pixelSize: 14; font.bold: modelData === d.current }
+                    font.family: Theme.family; font.pixelSize: Theme.fs(14); font.bold: modelData === d.current }
                 MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: { d.picked(modelData); pop.close() } }
             }
         }

@@ -7,11 +7,11 @@ Column {
     Connections { target: kbd; function onDataChanged() { p.rev++ } }
     Card { width: parent.width
         Column { spacing: 8; width: parent.width
-            Text { text: "Effects"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+            Text { text: "Effects"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
+            Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
                 text: "Live changes; press Save to keep them after unplugging. Effect numbering is derived from the firmware's enabled effects." }
             Row { spacing: 12; height: 38
-                Text { anchors.verticalCenter: parent.verticalCenter; width: 120; text: "Effect"; color: Theme.fg; font.pixelSize: 14 }
+                Text { anchors.verticalCenter: parent.verticalCenter; width: 120; text: "Effect"; color: Theme.fg; font.pixelSize: Theme.fs(14) }
                 Dropdown { id: eff; anchors.verticalCenter: parent.verticalCenter; width: 240; popupHeight: 340
                     model: kbd.effects.map(function (e) { return e[1] })
                     current: { p.rev; var e = kbd.effects.filter(function (x) { return x[0] === kbd.rgbValue("effect") }); return e.length ? e[0][1] : "Effect " + kbd.rgbValue("effect") }
@@ -20,7 +20,7 @@ Column {
             LabeledSlider { label: "Speed"; value: { p.rev; return kbd.rgbValue("speed") } onMoved: (v) => kbd.setRgb("speed", v) }
             LabeledSlider { label: "Saturation"; value: { p.rev; return kbd.rgbValue("sat") } onMoved: (v) => kbd.setRgb("sat", v) }
             Row { spacing: 12; height: 36
-                Text { anchors.verticalCenter: parent.verticalCenter; width: 120; text: "Hue"; color: Theme.fg; font.pixelSize: 14 }
+                Text { anchors.verticalCenter: parent.verticalCenter; width: 120; text: "Hue"; color: Theme.fg; font.pixelSize: Theme.fs(14) }
                 Rectangle { id: hueBar; anchors.verticalCenter: parent.verticalCenter; width: 300; height: 16; radius: 8
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0.00; color: "#ff0000" } GradientStop { position: 0.17; color: "#ffff00" }
@@ -32,6 +32,9 @@ Column {
                         onPositionChanged: (m) => { if (pressed) kbd.setRgb("hue", Math.round(255 * Math.max(0, Math.min(1, m.x / width)))) } } }
                 Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 36; height: 28; radius: 7; border.color: Theme.border
                     color: { p.rev; return kbd.hexColour(kbd.rgbValue("hue")) } } }
+            SettingToggle { text: "Send system audio level (Audio pulse, Audio bars)"; enabled: kbd.connected && kbd.audioMissing === ""; checked: kbd.audioOn; onToggled: (v) => kbd.setAudio(v) }
+            Text { visible: kbd.audioMissing !== "" || kbd.audioNote !== ""; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
+                text: kbd.audioMissing !== "" ? "Off: " + kbd.audioMissing : kbd.audioNote }
             Row { spacing: 12
                 MorphButton { text: "Save lighting to keyboard"; width: 280; enabled: kbd.connected; onClicked: kbd.saveLighting() }
             }

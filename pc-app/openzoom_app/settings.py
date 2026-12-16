@@ -1,5 +1,6 @@
 """Small per-user settings file (outside the repo)."""
 import json
+import threading
 import os
 
 
@@ -20,21 +21,29 @@ def load() -> dict:
         return {}
 
 
+_LOCK = threading.RLock()
+
+
 def save(d: dict):
+    """Written to a temporary file and moved into place, so a reader never sees a half-written file."""
     try:
         os.makedirs(os.path.dirname(path()), exist_ok=True)
-        with open(path(), "w", encoding="utf-8") as f:
-            json.dump(d, f)
+        tmp = path() + ".tmp"
+        with _LOCK:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(d, f)
+            os.replace(tmp, path())
     except OSError:
         pass
 
 
 def update(**kv):
     """Read-modify-write so independent writers do not clobber each other's keys."""
-    d = load()
-    d.update(kv)
-    save(d)
-    return d
+    with _LOCK:
+        d = load()
+        d.update(kv)
+        save(d)
+        return d
 
 
 # ---------------------------------------------------------------- app preferences (Settings tab)

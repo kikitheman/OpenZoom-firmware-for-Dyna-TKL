@@ -15,7 +15,7 @@ Item {
     Accessible.onPressAction: confirmed()
     Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 12; color: "transparent"; border.width: 2; border.color: Theme.fg; visible: h.activeFocus }
     property real frac: 0
-    Text { id: hintMeasure; visible: false; text: h.hint; font.family: Theme.family; font.pixelSize: 14; font.bold: true }
+    Text { id: hintMeasure; visible: false; text: h.hint; font.family: Theme.family; font.pixelSize: Theme.fs(14); font.bold: true }
     NumberAnimation { id: fill; target: h; property: "frac"; to: 1; duration: Theme.d(h.holdMs) * (1 - h.frac) + 1
         onFinished: { if (h.frac >= 1) { h.confirmed(); drain.restart() } } }
     NumberAnimation { id: drain; target: h; property: "frac"; to: 0; duration: Theme.d(260); easing.type: Easing.OutCubic }
@@ -23,7 +23,7 @@ Item {
         anchors.fill: parent; radius: 10; color: Theme.btn; clip: true
         Rectangle { width: parent.width * h.frac; height: parent.height; color: Theme.bad; radius: 10 }
         Text { id: label; anchors.centerIn: parent; text: h.frac > 0.01 ? h.hint : h.text
-            color: h.frac > 0.55 ? "#10131a" : Theme.fg; font.family: Theme.family; font.pixelSize: 14; font.bold: true }
+            color: h.frac > 0.55 ? "#10131a" : Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(14); font.bold: true }
     }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
         onPressed: { drain.stop(); fill.restart() }

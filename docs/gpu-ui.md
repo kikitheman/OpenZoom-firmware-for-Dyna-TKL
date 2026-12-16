@@ -46,6 +46,8 @@ nothing per frame, and controls are described declaratively.
     sensors setup (one Windows administrator prompt), light/dark/system theme (applies at once), UI scale (applies after restart),
     keyboard focus rings and screen-reader names on the main controls, and a quit confirmation while the screen firmware is written.
   - Not ported: the "Font size" setting (the Qt interface uses UI scale instead); Windows notification toasts (the classic app has none).
+- Background jobs (auto connect, unplug check, program profiles, clock, weather, system monitor, brightness) keep away while an upload,
+  a theme/screen write or a firmware flash runs, and auto connect backs off after failed attempts. Settings are written atomically.
 - Everything above was tested with fake keyboard/screen links and offscreen renders only. **Nothing from the Qt interface has been run
   against the real keyboard or screen yet.**
 - `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend and the services, theme extras and update bridge (22 tests with `tests/test_qt_update.py`).

@@ -49,7 +49,7 @@ Item {
             opacity: b.k < 0.4 ? 1 - b.k * 2.5 : 0
             text: b.mode === "result" ? b.resultText : b.text
             color: b.enabled || b.mode === "result" ? Theme.accentFg : Theme.dim
-            font.family: Theme.family; font.pixelSize: 15; font.bold: true
+            font.family: Theme.family; font.pixelSize: Theme.fs(15); font.bold: true
         }
     }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; enabled: b.enabled && b.mode === "idle"

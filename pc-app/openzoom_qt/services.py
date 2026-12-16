@@ -44,6 +44,8 @@ class Services(QObject):
             self._mon_timer.start(1500)
         kbd.connectionChanged.connect(self._connection)
         backend.timeResult.connect(self._time_done)
+        backend.connectFinished.connect(self._connect_done)
+        backend.settingChanged.connect(self._pref)
 
     @staticmethod
     def _host():
@@ -53,29 +55,85 @@ class Services(QObject):
         except Exception:
             return None
 
+    def _pref(self, key):
+        """Settings that apply at once: the weather refresh interval, the monitor and clock timers."""
+        if key == "weather_interval_min" and self._weather_timer.isActive():
+            self._weather_timer.start(settings.get("weather_interval_min") * 60 * 1000)
+        elif key in ("time_autosync", "time_interval_min"):
+            self._next_time_sync = time.time() + settings.get("time_interval_min") * 60 if settings.get("time_autosync") else 0
+        elif key in ("sysinfo_enabled", "sysinfo_interval_s"):
+            self._mon_timer.start(300)
+
+    updater = None                       # set by main: the firmware update bridge (its writes must not be disturbed)
+    _probe_fails = 0
+    _probe_skip = 0
+
+    def _hw_busy(self):
+        """True while an upload, a theme/screen write or a firmware flash owns the keyboard link: background jobs keep away."""
+        from openzoom_app import oza
+        return oza.UPLOAD_ACTIVE.is_set() or bool(self.updater is not None and self.updater.writing)
+
     # ---- connection events
     def _connection(self):
         self.engine.reset()
+        self._conn_time = time.monotonic()
+        if self.kbd.connected:
+            try:
+                from openzoom_app import screenbright
+                screenbright.sync().start()                        # send the saved screen brightness (retries a few times)
+            except Exception:
+                pass
         if self.kbd.connected and settings.get("time_autosync"):
             QTimer.singleShot(1500, lambda: self.backend.syncTime())        # let the screen finish its own start-up
 
     def _probe_tick(self):
         """Connect by itself when the keyboard is plugged in (setting "Connect automatically")."""
         k = self.kbd
+        if self._hw_busy():
+            return
+        if k.connected and not k.busy and time.monotonic() - getattr(self, "_conn_time", 0) > 3.5:
+            def gone():
+                from openzoom_app import hid
+                return not hid.find_raw_path()
+            def unplugged(g):
+                if g and k.connected:
+                    def close(_):
+                        k._close()          # after the worker's earlier jobs: nothing is mid-exchange on the handle
+                        k._set_state(False, "Keyboard unplugged. It reconnects by itself when plugged in again." if settings.get("auto_connect") else "Keyboard unplugged. Press Connect after plugging it in.")
+                    k._run(lambda: None, close, "Closing", quiet=True)
+            k._run(gone, unplugged, "Checking the keyboard", quiet=True)
+            return
         if not settings.get("auto_connect") or k.connected or k.busy:
+            return
+        if self._probe_skip > 0:                  # back off after failed connects: 3 s, 6 s, 12 s ... up to a minute
+            self._probe_skip -= 1
             return
 
         def probe():
             from openzoom_app import hid
             return bool(hid.find_raw_path())
-        k._run(probe, lambda found: k.connect() if (found and not k.connected and not k.busy) else None, "Looking for the keyboard")
+        k._run(probe, lambda found: self._probe_found(found), "Looking for the keyboard", quiet=True)
+
+    def _probe_found(self, found):
+        k = self.kbd
+        if found and not k.connected and not k.busy and not self._hw_busy():
+            k.connect()
+
+    def _connect_done(self, ok, text):
+        if ok:
+            self._probe_fails = 0
+            self._probe_skip = 0
+        else:
+            self._probe_fails += 1
+            self._probe_skip = min(19, 2 ** min(self._probe_fails, 5) - 1)
 
     # ---- clock
     def _clock_tick(self):
         now = time.time()
         woke = now - self._last_wall > 60                       # a jump in wall-clock time: the PC slept
         self._last_wall = now
-        if settings.get("time_autosync") and self._next_time_sync and (woke or now >= self._next_time_sync):
+        if settings.get("time_autosync") and self._next_time_sync and (woke or now >= self._next_time_sync) and not self._hw_busy():
+            self._next_time_sync = now + settings.get("time_interval_min") * 60       # at once, so a slow sync is not started again
             self.backend.syncTime()
 
     def _time_done(self, ok, text):
@@ -99,12 +157,20 @@ class Services(QObject):
         city = self.backend.savedCity()
         if not city.strip():
             return
-        def after(ok, text, icon):
-            self.backend.weatherResult.disconnect(after)
-            if ok:
-                self.backend.sendWeather(0)
-        self.backend.weatherResult.connect(after)
-        self.backend.lookupWeather(city)
+        if self._hw_busy() or getattr(self, "_wt_busy", False):
+            return
+        self._wt_busy = True
+
+        def work():
+            from openzoom_app import weather as W
+            try:
+                d = W.lookup(city.strip())
+                W.send_report(W.weather_report(d["icon"], d["temp"], d["tmax"], d["tmin"]))
+            except Exception:
+                pass                                  # a failed automatic refresh is simply tried again at the next interval
+            finally:
+                self._wt_busy = False
+        threading.Thread(target=work, daemon=True, name="oz-qt-weather-auto").start()
 
     # ---- system monitor
     @Property(str, notify=monitorChanged)
@@ -113,7 +179,7 @@ class Services(QObject):
 
     def _mon_tick(self):
         try:
-            if settings.get("sysinfo_enabled") and not self._mon_busy:
+            if settings.get("sysinfo_enabled") and not self._mon_busy and not self._hw_busy():
                 self._mon_busy = True
                 threading.Thread(target=self._mon_work, daemon=True, name="oz-qt-monitor").start()
             elif not settings.get("sysinfo_enabled") and self._mon_text != "Off.":
@@ -144,11 +210,11 @@ class Services(QObject):
         return self._status
 
     def _profile_tick(self):
-        if self._busy_tick:
+        if self._busy_tick or self._hw_busy():
             return
         self._busy_tick = True
         k = self.kbd
-        k._run(self.engine.tick, lambda r: self._profile_done(), "Program profiles")
+        k._run(self.engine.tick, lambda r: self._profile_done(), "Program profiles", quiet=True)
         QTimer.singleShot(2000, lambda: setattr(self, "_busy_tick", False))    # never stuck if a call fails
 
     def _profile_done(self):
@@ -254,11 +320,15 @@ class Services(QObject):
                 self.engine.host.set_rules({})
         except Exception:
             pass
+        for t in list(self._timers) + [self._mon_timer, self._weather_timer]:
+            t.stop()
         via = self.kbd.via
-        if via is not None:
-            try:
+        if via is not None and not self._hw_busy():
+            def restore():
                 if self.engine.applied is not None:
                     via.appmap_set([])
                 self.engine.sync_light(via, None)
+            try:                                  # through the keyboard's own worker, so nothing else is mid-exchange
+                self.kbd._ex.submit(restore).result(timeout=3)
             except Exception:
                 pass

@@ -25,11 +25,11 @@ Item {
             readonly property bool covered: (y + height / 2) >= m.edgeTop - 1 && (y + height / 2) <= m.edgeBottom + 1
             Rectangle { anchors.fill: parent; radius: 22; color: Theme.btn; opacity: area.containsMouse && !parent.covered ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.d(120) } } }
-            Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: modelData.icon; font.pixelSize: 17
+            Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: modelData.icon; font.pixelSize: Theme.fs(17)
                 color: parent.covered ? Theme.accentFg : Theme.dim; Behavior on color { ColorAnimation { duration: Theme.d(140) } } }
             Text { x: 52; anchors.verticalCenter: parent.verticalCenter; text: modelData.name
                 color: parent.covered ? Theme.accentFg : area.containsMouse ? Theme.fg : Theme.dim
-                font.family: Theme.family; font.pixelSize: 15; font.bold: true
+                font.family: Theme.family; font.pixelSize: Theme.fs(15); font.bold: true
                 Behavior on color { ColorAnimation { duration: Theme.d(140) } } }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: { m.goingDown = index > m.current; m.current = index; m.picked(index) } }

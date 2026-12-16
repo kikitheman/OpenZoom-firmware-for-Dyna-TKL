@@ -5,19 +5,19 @@ Card { id: p
     property int rev: 0
     Connections { target: kbd; function onExtrasChanged() { p.rev++ } }
     Column { spacing: 10; width: parent.width
-        Text { text: "Advanced keys"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-        Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+        Text { text: "Advanced keys"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
+        Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
             text: "Write keys as their QMK names without KC_ (A, ENT, F5), with modifiers (Ctrl+Shift+A), Macro 3, TD 0, or a hex code (0x1234). Leave a row empty to switch it off." }
-        Text { visible: !kbd.extrasAvailable; color: Theme.bad; font.pixelSize: 13; text: kbd.extrasNote }
+        Text { visible: !kbd.extrasAvailable; color: Theme.bad; font.pixelSize: Theme.fs(13); text: kbd.extrasNote }
         Segmented { model: kbd.extraSections.map(function (s) { return s.title }); current: p.sec; onPicked: (i) => p.sec = i }
-        Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: kbd.extraSections[p.sec].note }
+        Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(13); text: kbd.extraSections[p.sec].note }
         Column { spacing: 4
             Row { spacing: 8
                 Item { width: 24; height: 1 }
-                Repeater { model: kbd.extraSections[p.sec].cols; Text { width: 130; text: modelData; color: Theme.dim; font.pixelSize: 12 } } }
+                Repeater { model: kbd.extraSections[p.sec].cols; Text { width: 130; text: modelData; color: Theme.dim; font.pixelSize: Theme.fs(12) } } }
             Repeater { model: kbd.extraRowCount
                 Row { spacing: 8; property int ri: index
-                    Text { width: 24; anchors.verticalCenter: parent.verticalCenter; text: index; color: Theme.dim; font.pixelSize: 13 }
+                    Text { width: 24; anchors.verticalCenter: parent.verticalCenter; text: index; color: Theme.dim; font.pixelSize: Theme.fs(13) }
                     Repeater { model: kbd.extraSections[p.sec].cols.length
                         Field { width: 130; enabled: kbd.connected && kbd.extrasAvailable
                             text: { p.rev; p.sec; return kbd.extraRow(kbd.extraSections[p.sec].table, parent.ri)[index] || "" }

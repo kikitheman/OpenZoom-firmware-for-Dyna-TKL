@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Property, Signal, Slot
 
 from openzoom_app import settings, tray
 
@@ -52,6 +52,8 @@ class Shell(QObject):
                 self.win.setGeometry(x, y, min(w, scr.width()), min(h, scr.height()))
 
     def _save_geometry(self):
+        if self.win is None:
+            return
         if settings.get("remember_window") and self.win.visibility() == self.win.Visibility.Windowed:
             settings.update(qt_geometry=[self.win.x(), self.win.y(), self.win.width(), self.win.height()])
 
@@ -91,8 +93,20 @@ class Shell(QObject):
             self.updater.shutdown()
         self.confirmedQuit()
 
+    _quitting = False
+
+    @Property(bool)
+    def quitting(self):
+        """True once the app is really quitting: the window's close handler then lets the close through."""
+        return self._quitting
+
+    @quitting.setter
+    def quitting(self, v):
+        self._quitting = bool(v)
+
     @Slot()
     def confirmedQuit(self):
+        self._quitting = True
         self._save_geometry()
         self.services.stop()
         if self.tray is not None:
