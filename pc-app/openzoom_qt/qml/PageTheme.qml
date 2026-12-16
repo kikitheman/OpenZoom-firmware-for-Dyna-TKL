@@ -159,7 +159,9 @@ PageScroll {
                     Row { spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
                         Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 220; model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
-                            onPicked: (v) => themeModel.applyPreset(v) } }
+                            onPicked: (v) => themeModel.applyPreset(v) }
+                        MorphButton { id: send; anchors.verticalCenter: parent.verticalCenter; text: "Send theme to screen"; width: 230; enabled: themeModel.canSend
+                            onClicked: { begin(); themeModel.send() } } }
                     ThemeRow { key: "motion"; label: "Motion" }
                     ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
                     ThemeRow { key: "big_clock"; label: "Large clock" }
@@ -203,9 +205,6 @@ PageScroll {
                     SettingToggle { text: "Look on GitHub once a day for a newer screen firmware (only a notice)"; height: 52
                         checked: backend.get("screen_update_check"); onToggled: (v) => backend.set("screen_update_check", v) }
                     Row { spacing: 12
-                        MorphButton { id: send; text: "Send theme to screen"; width: 280; enabled: themeModel.canSend
-                            onClicked: { begin(); themeModel.send() } }
-                        Item { width: 4; height: 1 }
                         MorphButton { id: back; text: "Back to default"; width: 190; enabled: !themeModel.busy; onClicked: themeModel.resetDefault() }
                     }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.message }

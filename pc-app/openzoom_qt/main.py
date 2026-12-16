@@ -87,7 +87,23 @@ def main(argv=None):
             win.setProperty("page", pages[i[0]])
             QTimer.singleShot(int(os.environ.get("OZ_QT_WAIT", "900")), lambda: save(i))
 
+        def scroll_visible_page():
+            y = int(os.environ.get("OZ_QT_SCROLL", "0"))             # scroll the visible page by y pixels before the picture
+            if not y:
+                return
+            stack = [win.contentItem()]
+            while stack:
+                it = stack.pop()
+                if it.isVisible() and it.property("contentHeight") is not None and it.property("contentY") is not None and it.height() > 300:
+                    it.setProperty("contentY", y)
+                    return
+                stack.extend(it.childItems())
+
         def save(i):
+            scroll_visible_page()
+            QTimer.singleShot(300, lambda: save2(i))
+
+        def save2(i):
             win.grabWindow().save(shot.replace(".png", "_%d.png" % pages[i[0]]))
             i[0] += 1
             if i[0] < len(pages):
