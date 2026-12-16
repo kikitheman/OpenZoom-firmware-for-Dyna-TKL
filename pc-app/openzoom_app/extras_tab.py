@@ -2,6 +2,7 @@
 Put a tap dance on a key by choosing "Tap dance n" (Extras in the Keymap list). Shares the USB
 connection of the Keyboard page."""
 import tkinter as tk
+from . import bgio
 from tkinter import messagebox, ttk
 
 from . import extras as X
@@ -92,12 +93,17 @@ class ExtrasPanel(ttk.Frame):
     def reload(self, quiet=False):
         if self.via is None:
             return
-        try:
-            data = {(t, i): self.via.extras_get(t, i) for t, *_ in SECTIONS for i in range(X.COUNT)}
-        except (V.TransportError, V.ViaError) as e:
-            if not quiet:
-                messagebox.showerror("Advanced keys", "Reading failed:\n%s" % e)
-            return
+        via = self.via
+        bgio.run(self, lambda: {(t, i): via.extras_get(t, i) for t, *_ in SECTIONS for i in range(X.COUNT)},
+                 self._loaded, lambda e: self._read_failed(e, quiet))
+
+    def _read_failed(self, e, quiet):
+        if not isinstance(e, (V.TransportError, V.ViaError)):
+            raise e
+        if not quiet:
+            messagebox.showerror("Advanced keys", "Reading failed:\n%s" % e)
+
+    def _loaded(self, data):
         if any(v is None for v in data.values()):
             for w in self._widgets:
                 w.config(state="disabled")

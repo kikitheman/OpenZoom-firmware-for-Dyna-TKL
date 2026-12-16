@@ -222,32 +222,26 @@ def _images(st, pics, c):
     st.configure("TNotebook", tabmargins=(0, 0, 0, 8))
     # sliders and progress bars
     trough, knobs, b = pics.scale()
-    img("Gr.Scale.trough", trough, border=(b, 8, b, 8), padding=0, sticky="ew")
     img("Gr.Scale.slider", knobs["normal"], ("disabled", knobs["disabled"]), ("active", knobs["active"]), sticky="")
     for style, bgc in (("Horizontal.TScale", c["bg"]), ("Card.Horizontal.TScale", c["panel"])):
-        st.layout(style, [("Gr.Scale.trough", {"sticky": "nswe", "children": [("Gr.Scale.slider", {"side": "left", "sticky": ""})]})])
-        st.configure(style, background=bgc)             # the transparent parts of the pictures show it
+        # a flat trough (the stretched picture cost 15 ms per slider to lay out) with the gradient knob as a picture
+        st.layout(style, [("Horizontal.Scale.trough", {"sticky": "nswe", "children": [("Gr.Scale.slider", {"side": "left", "sticky": ""})]})])
+        st.configure(style, background=bgc, troughcolor=c["trough"], bordercolor=c["trough"], lightcolor=c["trough"], darkcolor=c["trough"],
+                     troughrelief="flat", borderwidth=0)
     ptrough, pbar, b = pics.progress()
     img("Gr.Progressbar.trough", ptrough, border=(b, b, b, b), padding=0, sticky="ew")
     img("Gr.Progressbar.pbar", pbar, border=(b, b, b, b), padding=0, sticky="ns")
     st.configure("Horizontal.TProgressbar", background=c["bg"])
     st.layout("Horizontal.TProgressbar", [("Gr.Progressbar.trough", {"sticky": "nswe", "children": [("Gr.Progressbar.pbar", {"side": "left", "sticky": "ns"})]})])
-    # soft fields, no border
-    f, b = pics.field()
-    img("Soft.field", f["normal"], ("disabled", f["disabled"]), ("focus", f["focus"]), border=b, padding=(8, 3, 8, 3), sticky="nswe")
-    st.layout("TEntry", [("Soft.field", {"sticky": "nswe", "children": [("Entry.padding", {"sticky": "nswe", "children": [("Entry.textarea", {"sticky": "nswe"})]})]})])
-    st.layout("TCombobox", [("Soft.field", {"sticky": "nswe", "children": [("Combobox.downarrow", {"side": "right", "sticky": "ns"}),
-              ("Combobox.padding", {"expand": "1", "sticky": "nswe", "children": [("Combobox.textarea", {"sticky": "nswe"})]})]})])
-    st.layout("TSpinbox", [("Soft.field", {"sticky": "nswe", "children": [("Spinbox.uparrow", {"side": "right", "sticky": "ns"}),
-              ("Spinbox.downarrow", {"side": "right", "sticky": "ns"}),
-              ("Spinbox.padding", {"expand": "1", "sticky": "nswe", "children": [("Spinbox.textarea", {"sticky": "nswe"})]})]})])
+    # soft fields, no border: flat fills. A rounded picture (9-slice image element) costs about 5 ms per field to lay out, and the
+    # Theme and Settings pages hold dozens of fields, so these keep the plain layouts of the base theme.
     for w in ("TEntry", "TCombobox", "TSpinbox"):
         st.configure(w, fieldbackground=c["soft"], background=c["soft"], bordercolor=c["soft"], lightcolor=c["soft"], darkcolor=c["soft"],
                      arrowcolor=c["dim"], padding=(2, 3), borderwidth=0)
     st.map("TCombobox", fieldbackground=[("readonly", c["soft"]), ("disabled", c["bg"])], background=[("active", c["soft"])],
            foreground=[("disabled", c["dim"])], selectbackground=[("readonly", c["soft"])], selectforeground=[("readonly", c["fg"])])
-    st.map("TEntry", fieldbackground=[("disabled", c["bg"])])
-    st.map("TSpinbox", fieldbackground=[("disabled", c["bg"])])
+    st.map("TEntry", fieldbackground=[("disabled", c["bg"])], lightcolor=[("focus", c["accent"])], bordercolor=[("focus", c["accent"])])
+    st.map("TSpinbox", fieldbackground=[("disabled", c["bg"])], lightcolor=[("focus", c["accent"])], bordercolor=[("focus", c["accent"])])
     # glass cards
     cd, b = pics.card()
     img("Glass.card", cd, border=b, padding=0, sticky="nswe")

@@ -124,6 +124,7 @@ class _Read:
 class Transport:
     def __init__(self, path, timeout=1.0):
         self.timeout = timeout
+        self._xlock = __import__("threading").RLock()     # one request and its answer at a time, whichever thread asks
         self.ev = None
         self.rh = k32.CreateFileW(path, 0x80000000, 3, None, 3, _FILE_FLAG_OVERLAPPED, None)
         if self.rh in (None, W.HANDLE(-1).value):
@@ -172,6 +173,10 @@ class Transport:
         return d[1:] if len(d) == REPORT + 1 else d
 
     def exchange(self, data: bytes) -> bytes:
+        with self._xlock:
+            return self._exchange(data)
+
+    def _exchange(self, data: bytes) -> bytes:
         if self.rh is None:
             raise TransportError("The keyboard is not open.")
         self._drain()

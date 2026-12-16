@@ -49,6 +49,7 @@ def find_raw_path(sys_root=SYS):
 class Transport:
     def __init__(self, path, timeout=1.0):
         self.timeout = timeout
+        self._xlock = __import__("threading").RLock()     # one request and its answer at a time, whichever thread asks
         self.fd = None
         try:
             self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
@@ -109,6 +110,10 @@ class Transport:
             return d[1:] if len(d) == REPORT + 1 else d
 
     def exchange(self, data: bytes) -> bytes:
+        with self._xlock:
+            return self._exchange(data)
+
+    def _exchange(self, data: bytes) -> bytes:
         if self.fd is None:
             raise TransportError("The keyboard is not open.")
         self._drain()

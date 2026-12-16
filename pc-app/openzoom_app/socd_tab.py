@@ -1,6 +1,7 @@
 """Settings > SOCD cleaning: what the keyboard sends when two opposite keys (A and D, W and S) are held together.
 Shares the USB connection of the Keyboard page (app.kbd_tab), like the Keyboard section above it."""
 import tkinter as tk
+from . import bgio
 from tkinter import messagebox, ttk
 
 from . import keycodes as K
@@ -77,12 +78,13 @@ class SocdSection(ttk.Frame):
         self._job = self.after(1200, lambda: self.apply(auto=True))
 
     def set_connected(self, on):
-        cfg = None
         if on and self.via is not None:
-            try:
-                cfg = self.via.socd_get()
-            except (V.TransportError, V.ViaError):
-                cfg = None
+            via = self.via
+            bgio.run(self, via.socd_get, self._connected_with, lambda e: self._connected_with(None))
+            return
+        self._connected_with(None)
+
+    def _connected_with(self, cfg):
         self.supported = cfg is not None
         for w in self._widgets:
             try:

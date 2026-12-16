@@ -1,6 +1,7 @@
 """Keyboard > Macros: write short key sequences into the keyboard (16 slots). Put a macro on a key by choosing Macro 0 to 15 in the
 Keymap list (category Macros). Shares the USB connection of the Keyboard page."""
 import tkinter as tk
+from . import bgio
 from tkinter import messagebox, ttk
 
 from . import macros as M
@@ -106,16 +107,23 @@ class MacrosPanel(ttk.Frame):
     def reload(self, quiet=False):
         if self.via is None:
             return
-        try:
-            self.image = self.via.macro_read()
-        except (V.TransportError, V.ViaError) as e:
-            if not quiet:
-                messagebox.showerror("Macros", "Reading the macros failed:\n%s" % e)
-            else:
-                for w in self._widgets:
-                    w.config(state="disabled")
-                self.used.config(text="This firmware has no macro storage.")
+        via = self.via
+        bgio.run(self, via.macro_read, lambda image: self._loaded(image), lambda e: self._read_failed(e, quiet))
+
+    def _read_failed(self, e, quiet):
+        if not isinstance(e, (V.TransportError, V.ViaError)):
+            raise e
+        if not quiet:
+            messagebox.showerror("Macros", "Reading the macros failed:\n%s" % e)
+        else:
+            for w in self._widgets:
+                w.config(state="disabled")
+            self.used.config(text="This firmware has no macro storage.")
+
+    def _loaded(self, image):
+        if self.via is None:
             return
+        self.image = image
         self.scripts = M.unpack(self.image, V.MACRO_COUNT)
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", self.scripts[self.cur])

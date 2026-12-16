@@ -41,6 +41,25 @@ COMPRESSION = ("Auto (fit the screen)", "Lossless only")
 PREVIEW_SCALE = 2  # 640x344 preview of the 320x172 upload
 
 
+class LazyPage(ttk.Frame):
+    """An empty page that builds its content (factory(parent) -> widget) the first time it is shown. Widgets cost a few
+    milliseconds each to lay out with the themed look, so the pages nobody has opened are not built at start-up."""
+
+    def __init__(self, master, factory):
+        super().__init__(master)
+        self._factory, self.real = factory, None
+
+    @property
+    def built(self):
+        return self.real is not None
+
+    def build(self):
+        if self.real is None:
+            self.real = self._factory(self)
+            self.real.pack(fill="both", expand=True)
+        return self.real
+
+
 class App(_Base):
     def __init__(self):
         super().__init__()
@@ -204,10 +223,10 @@ class App(_Base):
         nb.add(self.weather_tab, text="Screen")
         self.kbd_tab.on_connected = self.weather_tab.keyboard_connected
         from .theme_tab import ThemeTab
-        self.theme_tab = ThemeTab(nb, self.set_status)
+        self.theme_tab = LazyPage(nb, lambda parent: ThemeTab(parent, self.set_status))
         nb.add(self.theme_tab, text="Theme")
         from .settings_tab import SettingsTab
-        self.settings_tab = SettingsTab(nb, self)
+        self.settings_tab = LazyPage(nb, lambda parent: SettingsTab(parent, self))
         nb.add(self.settings_tab, text="Settings")
         if settings.get("start_last_tab"):
             try:
@@ -215,10 +234,11 @@ class App(_Base):
             except tk.TclError:
                 pass
         self._build_nav(nb)
-        nb.bind("<<NotebookTabChanged>>", lambda e: (settings.update(last_tab=nb.index("current")), self._nav_sync(),
-                                                     self._anim_resume()))
+        nb.bind("<<NotebookTabChanged>>", lambda e: (self._build_current(), settings.update(last_tab=nb.index("current")),
+                                                     self._nav_sync(), self._anim_resume()))
         self.bind("<Map>", lambda e: e.widget is self and self._anim_resume())
         self.bind("<Unmap>", lambda e: e.widget is self and self._later("trim", self._on_minimized, 1500))
+        self._build_current()
         self._nav_sync()
         theme.skin_cards(self)
         self._snap()
@@ -285,6 +305,16 @@ class App(_Base):
         for i in range(len(self._nav_rows)):
             self._nav_paint(i)
 
+    def _build_current(self):
+        """Pages that are built on first use (LazyPage): building the page just opened keeps the start-up short."""
+        try:
+            page = self._nb.nametowidget(self._nb.select())
+        except (tk.TclError, KeyError):
+            return
+        if isinstance(page, LazyPage) and not page.built:
+            page.build()
+            theme.skin_cards(page)
+
     def _nav_sync(self):
         try:
             i = self._nb.index("current")
@@ -347,7 +377,8 @@ class App(_Base):
     def quit_app(self):
         self._save_geometry()
         try:
-            self.settings_tab.appprofiles_section.stop()
+            if self.settings_tab.built:
+                self.settings_tab.real.appprofiles_section.stop()
         except Exception:
             pass
         if self.tray is not None:

@@ -37,7 +37,8 @@ class SettingsTab(ttk.Frame):
         bar.pack(side="right", fill="y")
         self._canvas.pack(side="left", fill="both", expand=True)
         self.body = ttk.Frame(self._canvas, padding=16)
-        win = self._canvas.create_window(0, 0, window=self.body, anchor="nw")
+        win = self._canvas.create_window(0, 0, window=self.body, anchor="nw",
+                                         width=max(480, (master.winfo_width() or 0) - 30))   # not 1 px wide: wrapped texts would be laid out at that width first
         self.body.bind("<Configure>", lambda e: self._canvas.configure(scrollregion=self._canvas.bbox("all")))
         self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfigure(win, width=e.width))
         self._canvas.bind("<Enter>", lambda e: self._canvas.bind_all("<MouseWheel>", self._wheel))

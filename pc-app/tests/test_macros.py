@@ -99,7 +99,8 @@ def test_macros_panel_load_edit_save(monkeypatch, tmp_path):
                 self.status.append((s, d))
         k = Kbd()
         p = MacrosPanel(root, k)
-        root.update()
+        from openzoom_app import bgio
+        bgio.settle(root)                          # the keyboard is read on a background thread
         assert p.scripts[0] == "type hi" and p.scripts[1] == "tap ENT"   # loaded from the keyboard
         p.txt.insert("end", "\nwait 50\ntap A")
         p.lb.selection_clear(0, "end")

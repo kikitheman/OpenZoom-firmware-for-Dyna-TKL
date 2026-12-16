@@ -4,6 +4,7 @@ Needs the firmware with zd_perkey.c (raw HID 0x2A). Everything written goes to t
 perkey.PerKeyClient; nothing here is a preview-only. Not hardware-tested until the owner flashes the build.
 """
 import tkinter as tk
+from . import bgio
 from tkinter import colorchooser, messagebox, ttk
 
 from . import kbd_layout as L
@@ -213,15 +214,21 @@ class PerKeyPanel(ttk.Frame):
 
     def attach(self, client):
         self.client = client
-        try:
-            info = client.info()
-            self.colors = client.read_all()
-        except (P.PerKeyError, Exception) as e:
-            self.client = None
-            self._set_enabled(False)
-            self.state_lbl.config(text=str(e))
-            self.view.redraw()
+        self.state_lbl.config(text="Reading the colours...")
+        bgio.run(self, lambda: (client.info(), client.read_all()), lambda r: self._attached(client, *r), lambda e: self._attach_failed(client, e))
+
+    def _attach_failed(self, client, e):
+        if self.client is not client:
             return
+        self.client = None
+        self._set_enabled(False)
+        self.state_lbl.config(text=str(e))
+        self.view.redraw()
+
+    def _attached(self, client, info, colors):
+        if self.client is not client:                 # disconnected or reconnected while reading
+            return
+        self.colors = colors
         self._set_enabled(True)
         self.effect_id = info["effect_id"]
         self._info_text(info)

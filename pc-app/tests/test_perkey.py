@@ -135,6 +135,8 @@ def test_panel_writes_to_keyboard(tmp_path, monkeypatch):
     root.geometry("1000x600")
     root.update()
     p.attach(P.PerKeyClient(fw))
+    from openzoom_app import bgio
+    bgio.settle(root)
     p.view.select([3, 4, 5, 95])
     p.assign(p.view.selected, (10, 20, 30))
     end = time.time() + 3
