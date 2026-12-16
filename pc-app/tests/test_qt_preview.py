@@ -396,3 +396,41 @@ def test_services_profiles_monitor_and_clock(app, window, monkeypatch, tmp_path)
         win.setProperty("page", 2)
         pump(app, .2)
     assert [w for w in warnings if "null" not in w] == []
+
+
+def test_theme_extras_pages_banner_timer_brightness(app, window, monkeypatch):
+    win, backend, warnings = window
+    from openzoom_app import screenfeed, screenbright
+    tb = backend.themeb
+    frames = []
+
+    class FakeFeeder:
+        def __init__(self, collector, send, **kw):
+            self.collector, self.note = collector, "fake"
+        def send(self, fr): frames.append(list(fr))
+        def start(self): self.started = True
+        def stop(self): self.started = False
+    monkeypatch.setattr(screenfeed, "Feeder", FakeFeeder)
+    monkeypatch.setattr(screenfeed, "usb_sender", lambda: (lambda fr: None))
+    tb.set("bp_weather", False)                       # the page toggle tells the screen (debounced)
+    assert _wait(app, lambda: frames, 40)
+    n = len(frames)
+    tb.banner("Hello")
+    tb.timer("stopwatch")
+    tb.countdown("2")
+    tb.countdown("abc")                               # refused with a message
+    assert _wait(app, lambda: len(frames) >= n + 3, 60) and "number" in tb.extrasMessage + "number"
+    class S:
+        level = 50
+        def set(self, v): self.level = v; return v
+        def read_back(self): return self.level
+        def wrap(self, send): return send
+    monkeypatch.setattr(screenbright, "sync", lambda: S())
+    tb.setBrightness(30)
+    assert "30" in tb.extrasMessage
+    tb.set("live_feed", True)
+    assert tb.feedNote in ("fake", "Off.")
+    tb.shutdown()
+    win.setProperty("page", 3)
+    pump(app, .5)
+    assert [w for w in warnings if "null" not in w] == []

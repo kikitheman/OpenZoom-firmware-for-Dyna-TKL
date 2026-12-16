@@ -16,6 +16,68 @@ PageScroll {
         ColumnLayout { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; spacing: 14
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
+                    Text { text: "Pages on the screen"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Repeater { model: themeModel.pageChoices; ThemeRow { key: modelData[0]; label: modelData[1] } }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                        text: "Untick a page and the screen skips it at once. The status page and the picture always stay. The app tells the screen again at every start." }
+                    Text { text: "Bar colours of the spectrum page"; color: Theme.fg; font.pixelSize: 14 }
+                    Row { spacing: 8; height: 38
+                        Dropdown { width: 160; model: themeModel.spectrumSets; current: "Classic"; onPicked: (v) => themeModel.setSpectrumSet(model.indexOf(v)) } }
+                    ThemeRow { kind: "colour"; key: "sp_c1"; label: "Low" }
+                    ThemeRow { kind: "colour"; key: "sp_c2"; label: "Middle" }
+                    ThemeRow { kind: "colour"; key: "sp_c3"; label: "Top" }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
+                    Text { text: "Live PC data"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    ThemeRow { key: "page_system"; label: "Add a system monitor page (temperatures, loads, memory, fans, network, ping)"; height: 52 }
+                    ThemeRow { key: "live_feed"; label: "Send live values to the screen once a second (needs the USB cable)"; height: 52 }
+                    ThemeRow { kind: "text"; key: "feed_host"; label: "Ping target" }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.feedNote }
+                    Text { text: "Data for those pages (needs the live feed)"; color: Theme.fg; font.pixelSize: 14 }
+                    ThemeRow { key: "x_weather"; label: "Weather" }
+                    ThemeRow { kind: "text"; key: "x_city"; label: "Weather city (blank = the Screen page's city)" }
+                    ThemeRow { key: "x_notif"; label: "Notifications (the Windows notification pane; starts a small PowerShell helper)"; height: 52 }
+                    ThemeRow { key: "x_media"; label: "Now playing (Windows media session; starts a small PowerShell helper)"; height: 52 }
+                    Text { text: "Banners the screen shows by itself"; color: Theme.fg; font.pixelSize: 14 }
+                    ThemeRow { key: "toast_layer"; label: "Layer change" }
+                    ThemeRow { key: "toast_battery"; label: "Low battery" }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
+                    Text { text: "Notifications page"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Row { spacing: 12; height: 38
+                        Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Show"; color: Theme.fg; font.pixelSize: 14 }
+                        Dropdown { id: ns; anchors.verticalCenter: parent.verticalCenter; width: 260; model: themeModel.notificationShows; current: model[themeModel.notificationShowIndex()]
+                            onPicked: (v) => { themeModel.setNotificationShow(model.indexOf(v)); ns.current = v } } }
+                    ThemeRow { kind: "text"; key: "nt_hide"; label: "Leave out (apps, comma separated)" }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                        text: "The page shows what is in the Windows notification pane; clear a notification there and it leaves the screen. Anyone who sees the keyboard can read what the screen shows. The texts go to the screen only and are not saved." }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
+                    Text { text: "Screen extras"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Row { spacing: 8
+                        MorphButton { text: "Stopwatch"; width: 130; onClicked: themeModel.timer("stopwatch") }
+                        MorphButton { text: "Pause / resume"; width: 160; onClicked: themeModel.timer("pause") }
+                        MorphButton { text: "Stop"; width: 100; onClicked: themeModel.timer("stop") }
+                        MorphButton { text: "Pomodoro 25/5"; width: 160; onClicked: themeModel.timer("pomodoro") } }
+                    Row { spacing: 8; height: 38
+                        Field { id: mins; anchors.verticalCenter: parent.verticalCenter; width: 70; text: "5" }
+                        MorphButton { anchors.verticalCenter: parent.verticalCenter; text: "Minute countdown"; width: 200; onClicked: themeModel.countdown(mins.text) } }
+                    Row { spacing: 8; height: 38
+                        Field { id: bn; anchors.verticalCenter: parent.verticalCenter; width: 260; text: "Hello from the PC" }
+                        MorphButton { anchors.verticalCenter: parent.verticalCenter; text: "Show banner"; width: 170; onClicked: themeModel.banner(bn.text) } }
+                    MorphButton { text: "Set keyboard lighting to the theme's accent colour"; width: 400; onClicked: themeModel.syncLighting() }
+                    Text { text: "Screen brightness"; color: Theme.fg; font.pixelSize: 14 }
+                    LabeledSlider { id: br; label: "Level"; from: themeModel.brightnessMin; to: 100; value: themeModel.brightness; onMoved: (v) => brt.restart() ; Timer { id: brt; interval: 250; onTriggered: themeModel.setBrightness(br.value) } }
+                    Row { spacing: 8
+                        Repeater { model: [25, 50, 75, 100]; MorphButton { text: modelData + " %"; width: 80; onClicked: { themeModel.setBrightness(modelData); br.value = modelData } } }
+                        MorphButton { text: "Read from screen"; width: 190; onClicked: themeModel.readBrightness() } }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.extrasMessage }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
                     Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Row { spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }

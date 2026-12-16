@@ -33,6 +33,7 @@ def main(argv=None):
     from .kbdbridge import KeyboardBridge
     kbdb = KeyboardBridge()
     backend.attach_keyboard(kbdb)
+    themeb.kbd = kbdb
     engine.rootContext().setContextProperty("kbd", kbdb)
     from .services import Services
     services = Services(backend, kbdb)
@@ -75,6 +76,7 @@ def main(argv=None):
                 app.quit()
         QTimer.singleShot(1200, take)
     app.aboutToQuit.connect(services.stop)
+    app.aboutToQuit.connect(themeb.shutdown)
     code = app.exec()
     from openzoom_app import tray as _tray2
     _tray2.release_single_instance()

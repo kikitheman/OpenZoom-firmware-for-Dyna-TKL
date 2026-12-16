@@ -8,8 +8,7 @@ from tkinter import ttk
 from . import extras_card, spectrum
 
 COLOURS = (("sp_c1", "Low"), ("sp_c2", "Middle"), ("sp_c3", "Top"))
-SETS = {"Classic": ("#00ff00", "#ffff00", "#ff0000"), "Ocean": ("#0060ff", "#00c8ff", "#d0ffff"), "Fire": ("#c00000", "#ff7000", "#ffe040"),
-        "Purple": ("#5020ff", "#b030ff", "#ff60d0"), "Mint": ("#008060", "#00e0a0", "#e0ffe0"), "White": ("#909090", "#d0d0d0", "#ffffff")}
+from .spectrum_card_data import SETS
 
 
 def feed_of(tab):
