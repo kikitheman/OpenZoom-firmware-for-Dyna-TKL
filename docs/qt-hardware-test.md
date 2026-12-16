@@ -60,7 +60,7 @@ Mark each item `[x] pass` or `[x] fail` and write what you saw in the Notes line
     within a few seconds. Needs internet for the city lookup. [ ] pass / [ ] fail. Notes: ______
 18. [ ] **Theme preview and send.** Theme page: change a colour or preset; the preview image updates; "Send theme to screen" (the
     button turns into a progress bar). Expected: the screen shows the new look. Undo: "Back to default". [ ] pass / [ ] fail. Notes: ______
-19. [ ] **Screen brightness** (Theme page, "Screen brightness" card): move Level, then "Read from screen". Expected: the screen dims
+19. [ ] **Screen brightness** (Screen page, "Screen extras" card): move Level, then "Read from screen". Expected: the screen dims
     and the read value matches. Needs the OpenZoom screen firmware. Undo: slide back (or Fn+F3 / Fn+F4). [ ] pass / [ ] fail. Notes: ______
 20. [ ] **GIF upload.** GIF Upload page: "Choose a file...", the preview animates, pick fit mode and compression, press "Upload to keyboard"
     (button becomes a progress bar; "Cancel" stops it). Expected: the picture shows on the screen, the Log panel lists the steps.

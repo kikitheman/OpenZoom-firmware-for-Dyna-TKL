@@ -21,8 +21,8 @@ ApplicationWindow {
     readonly property var pages: [
         { name: "GIF Upload", icon: "▣", sub: "Upload a picture or GIF to the keyboard's display" },
         { name: "Keyboard", icon: "⌨", sub: "Lighting, keymap and per-key colours" },
-        { name: "Screen", icon: "▭", sub: "Weather, time and system info shown on the keyboard screen" },
-        { name: "Theme", icon: "✦", sub: "Colours, clock and fonts of the keyboard screen's status page" },
+        { name: "Screen", icon: "▭", sub: "Weather, time, live PC data, now playing, notifications and extras for the keyboard screen" },
+        { name: "Screen Theme", icon: "✦", sub: "Colours, clock and fonts of the keyboard screen's status page" },
         { name: "Settings", icon: "⚙", sub: "How the app itself behaves" }
     ]
 
