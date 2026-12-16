@@ -148,5 +148,7 @@ extern unsigned char zd_shifts_held(void);
 #define ZD_SOCD_EEPROM_ADDR 3736 // = 3752 - 16
 // 176 bytes below that: tap dance, combos and key overrides (zd_extras.c); the VIA macro buffer now ends at 3559.
 #define ZD_EXTRAS_EEPROM_ADDR 3560 // = 3736 - 176
-#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3559 // literal: QMK data parser cannot evaluate expressions
+// 20 bytes below that: lighting per layer (zd_layerlight.c); the VIA macro buffer now ends at 3539.
+#define ZD_LAYERLIGHT_EEPROM_ADDR 3540 // = 3560 - 20
+#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3539 // literal: QMK data parser cannot evaluate expressions
 #define COMBO_TERM 30

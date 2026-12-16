@@ -526,6 +526,8 @@ class KeyboardTab(ttk.Frame):
         from .perkey_tab import PerKeyPanel
         self.perkey = PerKeyPanel(self.light_nb, self._perkey_label, self.set_status)
         self.light_nb.add(self.perkey, text="Per-key colours")
+        from . import layerlight_card
+        layerlight_card.build(self, self.light_nb)
 
     def _flow_options(self, left):
         """Layout toggles: one row if the width allows it, otherwise wrap onto several rows."""
