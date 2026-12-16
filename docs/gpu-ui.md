@@ -34,11 +34,20 @@ nothing per frame, and controls are described declaratively.
   count) are working; GIF, Screen and Theme show demo content only. **Not ported: everything else.**
 - `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend (4 tests).
 
+## Packaged build (checked 2026-12-16)
+
+`pc-app/openzoom_qt_app.py` is the entry point. A PyInstaller folder build (Python, Qt and every package inside; no install needed on the
+PC) was made with `--windowed --exclude-module tkinter`, the unused Qt modules excluded, and `openzoom_qt/qml` added as data. Result: a
+**186 MB** folder, `OpenZoomQt.exe` starts and draws its first frame in **0.45-0.5 s** (1.2 s the first time after a build) on Direct3D 11.
+The first build crashed because `openzoom_app/theme.py` imported tkinter; that import is now optional.
+Where the size is: Qt DLLs and plugins about 145 MB, of which the software OpenGL fallback (20 MB), translations (9 MB) and the
+unused Quick Controls styles (Material, Universal, Fluent, ...) can still be cut; not done yet.
+
 ## Not yet checked
 
 - Frame rate and smoothness on the owner's screen (only the first frame and the API were observed).
 - Scaling at 125-200 % Windows display scaling, light mode, and the typeface setting in QML.
-- Packaging: a PyInstaller build with only the Qt modules used, size and start-up of the exe, and the flasher zip.
+- Packaging: trimming the folder, a clean-PC run, antivirus behaviour, and the release workflow / flasher zip.
 
 ## Migration plan (each step ships on its own, the tkinter app stays the default until the last one)
 

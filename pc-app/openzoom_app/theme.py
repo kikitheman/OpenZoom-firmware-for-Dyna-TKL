@@ -4,7 +4,10 @@ sv-ttk looked nicer but its image-based widgets cost 60-170 ms per widget per re
 the window resize very laggy (measured, see README). 'clam' with plain colours resizes at ~20 ms/step.
 """
 import os
-from tkinter import ttk
+try:
+    from tkinter import ttk
+except ImportError:        # the GPU interface (openzoom_qt) is packed without tkinter and only needs the colour tables below
+    ttk = None
 
 # Graphite surfaces, glass cards (panel = the card's fill), soft fields, one accent colour chosen in Settings (default orange).
 DARK = dict(bg="#13161c", panel="#1b1f28", field="#12151b", soft="#262c38", border="#2d3442", card_border="#2f3644", btn="#262c38", btn_hi="#343c4d",
