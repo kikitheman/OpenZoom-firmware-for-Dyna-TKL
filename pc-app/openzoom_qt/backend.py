@@ -16,6 +16,9 @@ class Backend(QObject):
     progressChanged = Signal()
     connectFinished = Signal(bool, str)
     settingChanged = Signal(str)
+    weatherResult = Signal(bool, str, int)       # ok, text, automatic icon number
+    sendResult = Signal(bool, str)
+    timeResult = Signal(bool, str)
     restartNeeded = Signal()
 
     def __init__(self, parent=None):
@@ -107,6 +110,65 @@ class Backend(QObject):
         self.connectionChanged.emit()
         self.busyChanged.emit()
         self.connectFinished.emit(ok, text)
+
+    # ---- screen: weather and clock (the classic app's code, run on a worker thread)
+    @Property("QStringList", constant=True)
+    def iconNames(self):
+        from openzoom_app import weather as W
+        return ["Auto"] + ["%d - %s" % (i, n) for i, n in W.ICON_NAMES.items()]
+
+    @Slot(result=str)
+    def savedCity(self):
+        return settings.load().get("weather_city", "")
+
+    @Slot(str)
+    def lookupWeather(self, city):
+        city = city.strip()
+        settings.update(weather_city=city)
+        self._weather = None
+        def work():
+            from openzoom_app import weather as W
+            try:
+                d = W.lookup(city)
+                self._weather = d
+                u = settings.get("weather_units")
+                text = "%s, %s: %s (min %s / max %s), %s\nScreen icon %d (%s)" % (
+                    d["name"], d["country"], settings.fmt_temp(d["temp"], u), settings.fmt_temp(d["tmin"], u),
+                    settings.fmt_temp(d["tmax"], u), d["text"], d["icon"], W.ICON_NAMES[d["icon"]])
+                self.weatherResult.emit(True, text, int(d["icon"]))
+            except W.WeatherError as e:
+                self.weatherResult.emit(False, str(e), 0)
+            except Exception as e:
+                self.weatherResult.emit(False, "Unexpected error: %r" % (e,), 0)
+        threading.Thread(target=work, daemon=True, name="oz-qt-weather").start()
+
+    @Slot(int)
+    def sendWeather(self, icon):
+        d = getattr(self, "_weather", None)
+        def work():
+            from openzoom_app import weather as W
+            if not d:
+                self.sendResult.emit(False, "Look up a city first.")
+                return
+            try:
+                W.send_report(W.weather_report(icon or d["icon"], d["temp"], d["tmax"], d["tmin"]))
+                self.sendResult.emit(True, "Weather sent to the keyboard.")
+            except Exception as e:
+                self.sendResult.emit(False, "Not sent: %s" % e)
+        threading.Thread(target=work, daemon=True, name="oz-qt-send").start()
+
+    @Slot()
+    def syncTime(self):
+        import datetime
+        def work():
+            from openzoom_app import screentime, weather as W
+            now = datetime.datetime.now()
+            try:
+                W.send_report(screentime.time_report(now))
+                self.timeResult.emit(True, "Last sync: %s (manual)" % now.strftime("%Y-%m-%d %H:%M:%S"))
+            except Exception as e:
+                self.timeResult.emit(False, "Sync failed (%s): %s" % (now.strftime("%H:%M:%S"), e))
+        threading.Thread(target=work, daemon=True, name="oz-qt-time").start()
 
     # ---- generic app settings (the same file and validation as the tkinter app)
     @Slot(str, result="QVariant")

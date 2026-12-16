@@ -30,8 +30,10 @@ nothing per frame, and controls are described declaratively.
 - `qml/Theme.qml`: colours, accent (live from the same setting as the tkinter app) and the "Smooth animations" switch.
 - Controls: `SideMenu` (gliding pill), `Segmented` (gliding tabs), `Toggle` (squash), `MorphButton` (button to progress bar),
   `HoldButton`, `Skeleton` (shimmer, wipe-in), `SearchField` (unrolls), `GradSlider`, `Card`. They are the controls from the motion previews.
-- Pages: Settings (accent swatches live, animations switch, hold-to-reset) and Keyboard (connects for real: firmware version and layer
-  count) are working; GIF, Screen and Theme show demo content only. **Not ported: everything else.**
+- Pages: **Settings is complete** (every app setting, validated by the same code as the tkinter app; typeface list; reset), **Screen**
+  has real weather lookup, send and clock sync (system monitor live reading and automatic sending are not ported), Keyboard connects
+  for real (firmware version and layer count). GIF and Theme show demo content only. **Not ported: the keymap, lighting, macros, SOCD,
+  per-key colours, GIF upload, theme editor, screen firmware update, tray and notifications.**
 - `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend (4 tests).
 
 ## Packaged build (checked 2026-12-16)

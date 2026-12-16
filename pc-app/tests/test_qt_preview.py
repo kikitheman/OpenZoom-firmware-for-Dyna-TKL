@@ -122,3 +122,30 @@ def test_settings_page_shows_every_card_and_edits_a_value(app, window):
     keys = {o.property("key") for o in rows}
     assert {"ui_scale", "font_size", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled"} <= keys
     assert [w for w in warnings if "null" not in w] == []
+
+
+def test_screen_page_looks_up_and_sends_weather(app, window, monkeypatch):
+    win, backend, warnings = window
+    from openzoom_app import weather as W
+    sent = []
+    monkeypatch.setattr(W, "lookup", lambda city, fetch=None: dict(name=city, country="XX", temp=14.0, tmax=17.0, tmin=9.0, wmo=2, is_day=1, icon=2, text="Partly cloudy"))
+    monkeypatch.setattr(W, "send_report", lambda rep, open_transport=None: sent.append(rep))
+    got = []
+    backend.weatherResult.connect(lambda ok, text, icon: got.append((ok, text, icon)))
+    done = []
+    backend.sendResult.connect(lambda ok, text: done.append((ok, text)))
+    backend.lookupWeather("Testville")
+    for _ in range(60):
+        pump(app, .05)
+        if got:
+            break
+    assert got and got[0][0] and "Testville" in got[0][1] and got[0][2] == 2
+    backend.sendWeather(0)
+    for _ in range(60):
+        pump(app, .05)
+        if done:
+            break
+    assert done == [(True, "Weather sent to the keyboard.")] and len(sent) == 1 and len(sent[0]) == 32
+    win.setProperty("page", 2)
+    pump(app, .5)
+    assert [w for w in warnings if "null" not in w] == []
