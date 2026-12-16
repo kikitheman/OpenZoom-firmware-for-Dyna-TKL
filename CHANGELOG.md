@@ -10,6 +10,13 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+### Added
+- **Screen firmware (new build, needs a screen write) [built; not yet tested on the screen]:** three more built-in pages, switched on in the Theme tab: **Calendar** (today's date as a card: day, month, year, weekday, week number; not a month grid), **Layers** (the active layer is lit) and **Connections** (USB, Bluetooth 1 to 3, 2.4 GHz; the active one is lit). New widget options: a connection or layer widget with `dec` 1 to 5 (or 1 to 8) is an indicator of one link or layer; a date widget with flags 4, 8 or 16 shows only the day, the month or the year. The page mask of command 0x74 is now 10 bits wide (pages 7 to 9 come in an extra byte, so an older screen firmware ignores them).
+- **Backlight fade** [built; not yet tested on the screen]: the light fades in at start and on wake and fades out before the display goes off (about 240 ms, through the hardware PWM; not while a theme is being written).
+- **Program profiles can set the lighting** [built; tested with a fake keyboard]: per program, an effect, hue, saturation and brightness. They are set while the program is in front and the keyboard's own lighting comes back when it leaves or the app quits. Never saved to the keyboard's memory. USB only.
+- **Notice about a newer screen firmware** (Theme tab): once a day, if switched on, the app looks at GitHub and compares the newest release's screen firmware (by checksum) with the one it installed. Only a notice. "Check now" button; a checkbox switches it off.
+- **Open backup folder** button after a screen update that saved the module's old firmware.
+
 ## v1.0.0-rc.8 (release candidate, 2026-12-16)
 
 PC app update; the keyboard firmware and the screen firmware are the same as in rc.7 (rebuilt from the same sources).

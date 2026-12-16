@@ -70,6 +70,22 @@ class AppProfilesSection(ttk.Frame):
         ttk.Label(right, foreground="gray", wraplength=420, justify="left",
                   text="Key names: CAPS, A, F5, ESC, SPC ... Sends: A, Ctrl+Z, Ctrl+Shift+T, F13, MUTE ...").pack(anchor="w", pady=(6, 0))
 
+        lf = ttk.Frame(right)
+        lf.pack(anchor="w", pady=(10, 0), fill="x")
+        self.lon = tk.BooleanVar(value=False)
+        ttk.Checkbutton(lf, text="Also change the lighting while this program is in front (not saved on the keyboard)",
+                        variable=self.lon, command=self._light_changed).grid(row=0, column=0, columnspan=4, sticky="w")
+        self.leff = tk.StringVar()
+        ttk.Label(lf, text="Effect").grid(row=1, column=0, sticky="w")
+        cb = ttk.Combobox(lf, textvariable=self.leff, state="readonly", width=18, values=[n for _, n in V.EFFECTS])
+        cb.grid(row=1, column=1, sticky="w", padx=6, pady=2)
+        cb.bind("<<ComboboxSelected>>", lambda e: self._light_changed())
+        self.lval = {}
+        for i, (k, label) in enumerate((("hue", "Hue"), ("sat", "Saturation"), ("brightness", "Brightness"))):
+            self.lval[k] = tk.IntVar(value=AP.LIGHT_DEFAULT[k])
+            ttk.Label(lf, text=label).grid(row=2 + i, column=0, sticky="w")
+            ttk.Scale(lf, from_=0, to=255, variable=self.lval[k], length=220,
+                      command=lambda v: self._light_changed()).grid(row=2 + i, column=1, columnspan=2, sticky="w", padx=6)
         self.sel = None
         self._fill_programs()
         self._job = self.after(500, self._tick)
@@ -121,6 +137,11 @@ class AppProfilesSection(ttk.Frame):
                 self._state()[0].appmap_set([])
         except Exception:
             pass
+        try:
+            if self._state()[0] is not None:
+                self.engine.sync_light(self._state()[0], None)         # the keyboard's own lighting back
+        except Exception:
+            pass
 
     def destroy(self):
         try:
@@ -167,6 +188,26 @@ class AppProfilesSection(ttk.Frame):
         s = self.plist.curselection()
         self.sel = s[0] if s else None
         self._fill_rules()
+        self._fill_light()
+
+    def _fill_light(self):
+        """Show the selected program's lighting in the controls."""
+        p = self.cfg["profiles"][self.sel] if self.sel is not None and self.sel < len(self.cfg["profiles"]) else None
+        L = AP.clean_light(p.get("light", {})) if p else AP.LIGHT_DEFAULT
+        self._loading = True
+        self.lon.set(L["on"])
+        self.leff.set(dict(V.EFFECTS)[L["effect"]])
+        for k in self.lval:
+            self.lval[k].set(L[k])
+        self._loading = False
+
+    def _light_changed(self):
+        if self._loading or self.sel is None or self.sel >= len(self.cfg["profiles"]):
+            return
+        names = {n: i for i, n in V.EFFECTS}
+        self.cfg["profiles"][self.sel]["light"] = AP.clean_light({"on": self.lon.get(), "effect": names.get(self.leff.get(), 1),
+                                                                  **{k: int(v.get()) for k, v in self.lval.items()}})
+        self._save()
 
     def _add(self):
         exe = self.exe.get().strip().lower()

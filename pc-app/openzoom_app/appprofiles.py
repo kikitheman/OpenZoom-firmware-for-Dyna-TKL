@@ -43,6 +43,27 @@ def foreground_exe():
     return ""
 
 
+LIGHT_DEFAULT = {"on": False, "effect": 1, "hue": 0, "sat": 255, "brightness": 255}
+
+
+def clean_light(d):
+    """A profile's lighting: on, the effect id (V.EFFECTS), hue, saturation and brightness 0..255. Anything else falls back to the default."""
+    from . import via as V
+    out = dict(LIGHT_DEFAULT)
+    out["on"] = bool(d.get("on"))
+    for k in ("hue", "sat", "brightness"):
+        try:
+            out[k] = max(0, min(255, int(d.get(k, out[k]))))
+        except (TypeError, ValueError):
+            pass
+    try:
+        e = int(d.get("effect", out["effect"]))
+        out["effect"] = e if e in dict(V.EFFECTS) else out["effect"]
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
 def load():
     d = settings.load().get("app_profiles")
     if not isinstance(d, dict):
@@ -52,7 +73,10 @@ def load():
         if isinstance(p, dict) and str(p.get("exe", "")).strip():
             rules = [{"src": str(r.get("src", "")), "dst": str(r.get("dst", ""))}
                      for r in p.get("rules", []) if isinstance(r, dict)]
-            profs.append({"name": str(p.get("name", "")) or str(p["exe"]), "exe": str(p["exe"]).strip().lower(), "rules": rules})
+            prof = {"name": str(p.get("name", "")) or str(p["exe"]), "exe": str(p["exe"]).strip().lower(), "rules": rules}
+            if isinstance(p.get("light"), dict):
+                prof["light"] = clean_light(p["light"])
+            profs.append(prof)
     return {"enabled": bool(d.get("enabled")), "wireless": d.get("wireless", True) is not False, "profiles": profs}
 
 
@@ -109,6 +133,8 @@ class Engine:
         self.host_errors = []
         self.foreground = foreground
         self.applied = None  # (exe or None, signature) last sent
+        self.light_saved = None    # the keyboard's own lighting, kept while a program's lighting is on
+        self.light_applied = None  # what the lighting was last set to (None = the keyboard's own, or unknown)
         self.current = ""
         self.cfg = load()
         self.errors = []
@@ -126,6 +152,29 @@ class Engine:
         rules, self.host_errors = hostremap.host_rules(prof)
         self.current = exe
         self.host.set_rules(rules)
+
+    def sync_light(self, via, desired):
+        """Put the program's lighting on the keyboard (not saved to its memory) and the keyboard's own back when the program leaves.
+        desired: a clean_light dict with on=True, or None."""
+        key = tuple(sorted(desired.items())) if desired else None
+        if key == self.light_applied and (desired or self.light_saved is None):
+            return
+        try:
+            if desired:
+                if self.light_saved is None:
+                    self.light_saved = via.rgb_get()
+                via.rgb_set("effect", desired["effect"])
+                via.rgb_set("color", desired["hue"], desired["sat"])
+                via.rgb_set("brightness", desired["brightness"])
+            elif self.light_saved is not None:
+                s = self.light_saved
+                via.rgb_set("effect", s["effect"])
+                via.rgb_set("color", s["hue"], s["sat"])
+                via.rgb_set("brightness", s["brightness"])
+                self.light_saved = None
+            self.light_applied = key
+        except Exception:
+            self.light_applied = None        # try again at the next poll
 
     def reload(self):
         self.cfg = load()
@@ -148,6 +197,7 @@ class Engine:
             return False  # nothing readable in front (secure desktop, lock screen): keep what is set
         self.current = exe
         prof = find_profile(self.cfg, exe) if self.cfg["enabled"] else None
+        self.sync_light(via, prof["light"] if prof and prof.get("light", {}).get("on") else None)
         entries, self.errors = profile_entries(prof, keymap[0]) if prof else ([], [])
         sig = (prof["exe"] if prof else None, tuple(entries))
         if sig == self.applied:

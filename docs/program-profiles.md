@@ -28,6 +28,15 @@ Over the air the keyboard has no data channel to the app (its wireless HID carri
 - On the USB cable the keyboard does the replacing itself and the PC hook is off.
 - Status: **tested on this PC with injected keys only (F13 became Shift+A); not tested with the keyboard over Bluetooth or 2.4 GHz.**
 
+## Lighting per program
+
+A program can also set the keyboard lighting while it is in front (Settings > Program profiles, tick *Also change the lighting while this program is in front*: effect, hue, saturation, brightness).
+
+- The app saves the keyboard's own lighting first and puts it back when the program leaves, the profile is switched off or the app quits.
+- Nothing is written to the keyboard's memory (no save command is sent); a reset or unplugging also brings the own lighting back.
+- USB only: over Bluetooth and 2.4 GHz the app has no data channel to the keyboard.
+- Status: **built, tested with a fake keyboard only, not on hardware.**
+
 ## Limits
 
 - 24 replaced key positions at once.
