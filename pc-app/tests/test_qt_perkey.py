@@ -81,7 +81,7 @@ def test_rectangle_selection_and_shift_adds(app, window, monkeypatch):
     pump(app, .05)
     QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, p1)
     pump(app, .05)
-    every = {l for kk in keys for l in kk["leds"]}
+    every = {l for kk in keys for l in kk["leds"]} | {g["led"] for g in k.perkeyUnderglow()}       # the underglow chips are on the board now
     assert set(_sel(panel)) == every
     # a plain click replaces, a shift-click adds
     QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, ax, ay))

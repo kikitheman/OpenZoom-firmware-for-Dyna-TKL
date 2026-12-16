@@ -55,7 +55,7 @@ Column { id: p
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
                 text: "Click a key or drag a box over several (Shift or Ctrl adds to the selection), then pick a colour: it is written to the keyboard at once. The keyboard must run the per-key effect (button below) and the brightness on the Effects page still scales everything. Needs the per-key firmware build." }
             Text { color: kbd.perkeyAvailable ? Theme.dim : Theme.bad; font.pixelSize: Theme.fs(13); text: kbd.perkeyText; width: parent.width; wrapMode: Text.WordWrap }
-            Item { id: board; objectName: "boardItem"; width: Math.min(parent.width, 860); height: width * kbd.layoutSize[1] / kbd.layoutSize[0]
+            Item { id: board; objectName: "boardItem"; width: Math.min(parent.width, 860); height: width * (kbd.layoutSize[1] + 2.3) / kbd.layoutSize[0]
                 readonly property real u: width / kbd.layoutSize[0]
                 Repeater { model: p.keysList
                     Rectangle { x: modelData.x * board.u; y: modelData.y * board.u; width: modelData.w * board.u - 3; height: modelData.h * board.u - 3; radius: 6
@@ -63,12 +63,28 @@ Column { id: p
                         Text { anchors.centerIn: parent; text: modelData.label; font.pixelSize: Math.max(8, Math.min(11, board.u * 0.38))
                             color: (Qt.color(modelData.colour).r * 0.3 + Qt.color(modelData.colour).g * 0.6 + Qt.color(modelData.colour).b * 0.1) > 0.55 ? "#101418" : "#f4f6f8" }
                     } }
-            }
-            Row { spacing: 8
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Underglow"; color: Theme.fg; font.pixelSize: Theme.fs(13) }
+                // underglow: the three front LEDs sit under the left, down and right arrow keys, the five corner LEDs at the bottom left
+                // (from the case edge to the inside), as in the classic app
+                readonly property var arrowX: {
+                    var a = []
+                    for (var i = 0; i < p.keysList.length; i++) { var k = p.keysList[i]; if (k.leds.length && [89, 90, 91].indexOf(k.leds[0]) >= 0) a.push((k.x + k.w / 2) * u) }
+                    a.sort(function (m, n) { return m - n }); return a }
+                readonly property real ugR: u * 0.32
+                readonly property real ugY: (kbd.layoutSize[1] + 0.75) * u
                 Repeater { id: ugRep; model: p.ugList
-                    Rectangle { width: 40; height: 30; radius: 7; color: modelData.colour; border.width: p.sel.indexOf(modelData.led) >= 0 ? 3 : 1; border.color: p.sel.indexOf(modelData.led) >= 0 ? Theme.fg : Theme.border
-                        Text { anchors.centerIn: parent; text: modelData.label; font.pixelSize: Theme.fs(10); color: "#101418" } } } }
+                    Rectangle { readonly property int idx: parseInt(modelData.label.substring(1)) - 1
+                        readonly property bool front: modelData.label.charAt(0) === "F"
+                        x: (front ? (idx < board.arrowX.length ? board.arrowX[idx] : (kbd.layoutSize[0] - 3 + idx) * board.u) : (0.4 + idx) * board.u) - board.ugR
+                        y: board.ugY - board.ugR; width: board.ugR * 2; height: board.ugR * 2; radius: board.ugR
+                        color: modelData.colour; border.width: p.sel.indexOf(modelData.led) >= 0 ? 3 : 1; border.color: p.sel.indexOf(modelData.led) >= 0 ? Theme.fg : Theme.border
+                        Text { anchors.centerIn: parent; text: modelData.label; font.pixelSize: Math.max(8, Math.min(11, board.u * 0.3))
+                            color: (Qt.color(modelData.colour).r * 0.3 + Qt.color(modelData.colour).g * 0.6 + Qt.color(modelData.colour).b * 0.1) > 0.55 ? "#101418" : "#f4f6f8" } } }
+                Text { visible: board.arrowX.length > 0; x: board.arrowX.length ? (board.arrowX[0] + board.arrowX[board.arrowX.length - 1]) / 2 - width / 2 : 0
+                    y: board.ugY + board.ugR + 4; text: "front LEDs"; color: Theme.dim; font.pixelSize: Theme.fs(11) }
+                Rectangle { id: cornerLine; x: (0.4 - 0.32) * board.u; y: board.ugY + board.ugR + 10; width: 4.64 * board.u - 6; height: 2; color: Theme.dim }
+                Text { x: cornerLine.x + cornerLine.width - 6; y: cornerLine.y - 8; text: "\u25B8"; color: Theme.dim; font.pixelSize: Theme.fs(14) }
+                Text { x: cornerLine.x; y: cornerLine.y + 6; text: "corner LEDs: case edge  \u2192  inside"; color: Theme.dim; font.pixelSize: Theme.fs(11) }
+            }
             Text { color: Theme.fg; font.pixelSize: Theme.fs(14); font.bold: true; text: p.sel.length ? p.sel.length + " LED" + (p.sel.length === 1 ? "" : "s") + " selected" : "No key selected" }
           }
           Rectangle { visible: p.drag !== null && p.drag.moved; z: 5; color: Qt.rgba(1, 1, 1, 0.12); border.color: Theme.accent; border.width: 1
