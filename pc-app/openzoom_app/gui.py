@@ -185,7 +185,7 @@ class App(_Base):
         # ---- status bar
         bar = self.statusbar
         self.chip = tk.Label(bar, textvariable=self.status, fg="white", bg=CHIP["Idle"],
-                             font=theme.font(13, True), padx=12, pady=2)
+                             font=theme.font(12, True), padx=14, pady=3)
         self.chip.pack(side="left")
         self.detail = ttk.Label(bar, text="Not connected", foreground="gray")
         self.detail.pack(side="left", padx=10)
@@ -230,15 +230,54 @@ class App(_Base):
              ("Theme", "Colours, clock and fonts of the keyboard screen's status page"),
              ("Settings", "How the app itself behaves"))
 
+    ICONS = ("\u25a3", "\u2328", "\u25ad", "\u2726", "\u2699")          # one small symbol per page
+
     def _build_nav(self, nb):
-        ttk.Label(self.side, text="OpenZoomTKL Toolbox", style="Brand.TLabel", font=theme.font(14, True)).pack(anchor="w", padx=8)
-        ttk.Label(self.side, text="Zoom TKL Dyna", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=8, pady=(0, 22))
+        """The sidebar: a logo tile and the name, then one row per page with a symbol and a bar on the left of the chosen one."""
+        c = theme.colors()
+        brand = tk.Frame(self.side, bg=c["side"])
+        brand.pack(fill="x", padx=6, pady=(0, 26))
+        tile = tk.Label(brand, text="OZ", bg=c["accent"], fg=c["accent_fg"], font=theme.font(14, True), width=3, pady=5)
+        tile.pack(side="left")
+        names = tk.Frame(brand, bg=c["side"])
+        names.pack(side="left", padx=(10, 0))
+        tk.Label(names, text="OpenZoom", bg=c["side"], fg=c["fg"], font=theme.font(16, True)).pack(anchor="w")
+        tk.Label(names, text="Zoom TKL Dyna", bg=c["side"], fg=c["dim"], font=theme.font(11)).pack(anchor="w")
+        ttk.Label(self.side, text="MENU", style="Section.TLabel").pack(anchor="w", padx=10, pady=(0, 6))
         self.nav_var = tk.IntVar(value=0)
+        self._nav_rows = []
         for i, (name, _) in enumerate(self.PAGES):
-            ttk.Radiobutton(self.side, text=name, value=i, variable=self.nav_var, style="Nav.TRadiobutton",
-                            command=lambda i=i: nb.select(i)).pack(fill="x", pady=1)
+            row = tk.Frame(self.side, bg=c["side"], cursor="hand2")
+            row.pack(fill="x", pady=2)
+            bar = tk.Frame(row, bg=c["side"], width=4)
+            bar.pack(side="left", fill="y")
+            icon = tk.Label(row, text=self.ICONS[i % len(self.ICONS)], bg=c["side"], fg=c["dim"], font=theme.font(15), width=2)
+            icon.pack(side="left", padx=(12, 2), pady=9)
+            text = tk.Label(row, text=name, bg=c["side"], fg=c["dim"], font=theme.font(14, True), anchor="w")
+            text.pack(side="left", fill="x", expand=True)
+            for w in (row, icon, text):
+                w.bind("<Button-1>", lambda e, i=i: nb.select(i))
+                w.bind("<Enter>", lambda e, i=i: self._nav_paint(i, hover=True))
+                w.bind("<Leave>", lambda e, i=i: self._nav_paint(i))
+            self._nav_rows.append((row, bar, icon, text))
         ttk.Frame(self.side, style="Side.TFrame").pack(fill="y", expand=True)
-        ttk.Label(self.side, text="Open source - GPL-3.0", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=8)
+        ttk.Label(self.side, text="Open source - GPL-3.0", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=10)
+        self._nav_paint_all()
+
+    def _nav_paint(self, i, hover=False):
+        c = theme.colors()
+        row, bar, icon, text = self._nav_rows[i]
+        on = self.nav_var.get() == i
+        bg = c["nav_sel"] if on else c["btn"] if hover else c["side"]
+        for w in (row, icon, text):
+            w.config(bg=bg)
+        bar.config(bg=c["accent"] if on else bg)
+        icon.config(fg=c["accent"] if on else c["fg"] if hover else c["dim"])
+        text.config(fg=c["fg"] if on else c["fg"] if hover else c["dim"])
+
+    def _nav_paint_all(self):
+        for i in range(len(self._nav_rows)):
+            self._nav_paint(i)
 
     def _nav_sync(self):
         try:
@@ -246,6 +285,7 @@ class App(_Base):
         except tk.TclError:
             return
         self.nav_var.set(i)
+        self._nav_paint_all()
         name, sub = self.PAGES[min(i, len(self.PAGES) - 1)]
         self.page_title.config(text=name)
         self.page_sub.config(text=sub)

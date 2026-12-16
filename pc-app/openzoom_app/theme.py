@@ -6,12 +6,15 @@ the window resize very laggy (measured, see README). 'clam' with plain colours r
 import os
 from tkinter import ttk
 
-DARK = dict(bg="#0d0f13", panel="#151921", field="#0f1218", border="#262c38", btn="#1f2530", btn_hi="#2a3240",
-            btn_dn="#181d26", fg="#eceff4", dim="#8a93a3", accent="#2dd4bf", accent_hi="#5eead4", accent_fg="#04201c",
-            accent_off="#1f4a47", trough="#232a36", tab="#151921", tab_sel="#1f2530", side="#10131a", nav_sel="#1b2230")
-LIGHT = dict(bg="#eef0f4", panel="#ffffff", field="#f6f7f9", border="#d3d7df", btn="#e4e7ed", btn_hi="#d8dce5",
-             btn_dn="#cdd2dc", fg="#171a21", dim="#667085", accent="#0d9488", accent_hi="#14b8a6", accent_fg="#ffffff",
-             accent_off="#a7d8d3", trough="#d3d7df", tab="#ffffff", tab_sel="#e4e7ed", side="#e3e6ec", nav_sel="#ffffff")
+# Deep navy surfaces, cards that stand out by contrast (no outlines), one teal accent, a violet and an amber for status.
+DARK = dict(bg="#090c14", panel="#121828", field="#0b101c", border="#1e2740", btn="#1b2338", btn_hi="#27314b",
+            btn_dn="#151b2c", fg="#eef1f8", dim="#8b95ab", accent="#2dd4bf", accent_hi="#5eead4", accent_fg="#04201c",
+            accent_off="#1d3f48", trough="#1e2740", tab="#121828", tab_sel="#1b2338", side="#0c111d", nav_sel="#161e31",
+            violet="#8b7cf6", amber="#f5a524", good="#30d18c", bad="#f26d6d")
+LIGHT = dict(bg="#eef1f6", panel="#ffffff", field="#f4f6fa", border="#dde2ec", btn="#e6eaf2", btn_hi="#d9dfeb",
+             btn_dn="#cdd4e2", fg="#171a21", dim="#667085", accent="#0d9488", accent_hi="#14b8a6", accent_fg="#ffffff",
+             accent_off="#a7d8d3", trough="#d9dfeb", tab="#ffffff", tab_sel="#e6eaf2", side="#e4e8f0", nav_sel="#ffffff",
+             violet="#6d5ce0", amber="#c27c0e", good="#0f9d63", bad="#d64545")
 _current = "dark"
 _fs, _scale = 13, 100
 
@@ -90,11 +93,15 @@ def apply(root, mode="dark", font_size=13, scale=100):
                  lightcolor=c["border"], darkcolor=c["border"], troughcolor=c["trough"], focuscolor=c["bg"],
                  font=F, insertcolor=c["fg"], selectbackground=c["accent"], selectforeground=c["accent_fg"])
     st.configure("TFrame", background=c["bg"])
-    st.configure("Card.TFrame", background=c["panel"], relief="solid", borderwidth=1, bordercolor=c["border"])
+    st.configure("Card.TFrame", background=c["panel"], relief="flat", borderwidth=1, bordercolor=c["border"], lightcolor=c["panel"], darkcolor=c["panel"])
     st.configure("CardIn.TFrame", background=c["panel"])
     st.configure("Side.TFrame", background=c["side"])
     st.configure("Side.TLabel", background=c["side"], foreground=c["fg"])
     st.configure("Brand.TLabel", background=c["side"], foreground=c["fg"], font=font(20, True))
+    st.configure("Section.TLabel", background=c["side"], foreground=c["dim"], font=font(10, True))
+    st.configure("CardTitle.TLabel", background=c["panel"], foreground=c["fg"], font=font(15, True))
+    st.configure("Chip.TLabel", background=c["btn"], foreground=c["dim"], font=font(11, True), padding=(8, 2))
+    st.configure("Toolbar.TFrame", background=c["bg"])
     st.configure("Tag.TLabel", background=c["side"], foreground=c["dim"], font=font(11))
     st.configure("Title.TLabel", background=c["bg"], foreground=c["fg"], font=font(24, True))
     st.configure("Sub.TLabel", background=c["bg"], foreground=c["dim"], font=font(12))
@@ -114,10 +121,11 @@ def apply(root, mode="dark", font_size=13, scale=100):
     st.configure("TLabel", background=c["bg"], foreground=c["fg"])
     st.configure("TLabelframe", background=c["bg"], bordercolor=c["border"])
     st.configure("TLabelframe.Label", background=c["bg"], foreground=c["fg"])
-    st.configure("TButton", background=c["btn"], foreground=c["fg"], padding=(12, 6), relief="flat", borderwidth=1,
-                 bordercolor=c["border"], lightcolor=c["btn"], darkcolor=c["btn"], anchor="center")
+    st.configure("TButton", background=c["btn"], foreground=c["fg"], padding=(14, 7), relief="flat", borderwidth=1,
+                 bordercolor=c["btn"], lightcolor=c["btn"], darkcolor=c["btn"], anchor="center")
     st.map("TButton", background=[("disabled", c["bg"]), ("pressed", c["btn_dn"]), ("active", c["btn_hi"])],
-           foreground=[("disabled", c["dim"])], bordercolor=[("disabled", c["trough"])])
+           foreground=[("disabled", c["dim"])], bordercolor=[("disabled", c["bg"]), ("active", c["btn_hi"])],
+           lightcolor=[("active", c["btn_hi"])], darkcolor=[("active", c["btn_hi"])])
     st.configure("Accent.TButton", background=c["accent"], foreground=c["accent_fg"], lightcolor=c["accent"],
                  darkcolor=c["accent"], bordercolor=c["accent"], font=font(14, True))
     st.map("Accent.TButton", background=[("disabled", c["accent_off"]), ("pressed", c["accent"]), ("active", c["accent_hi"])],
@@ -130,16 +138,21 @@ def apply(root, mode="dark", font_size=13, scale=100):
            selectforeground=[("readonly", c["fg"])], background=[("active", c["btn_hi"])])
     st.map("TSpinbox", fieldbackground=[("disabled", c["bg"])], foreground=[("disabled", c["dim"])])
     st.map("TEntry", fieldbackground=[("disabled", c["bg"])], foreground=[("disabled", c["dim"])])
-    st.configure("TNotebook", background=c["bg"], borderwidth=0, tabmargins=(0, 4, 0, 0))
-    st.configure("TNotebook.Tab", background=c["tab"], foreground=c["dim"], padding=(18, 8), borderwidth=0,
-                 font=font(13, True))
-    st.map("TNotebook.Tab", background=[("selected", c["tab_sel"])], foreground=[("selected", c["fg"])])
+    flat = dict(bordercolor=c["bg"], lightcolor=c["bg"], darkcolor=c["bg"])
+    st.configure("TNotebook", background=c["bg"], borderwidth=0, tabmargins=(0, 4, 0, 0), **flat)
+    st.configure("Hidden.TNotebook", **flat)
+    st.configure("TNotebook.Tab", background=c["bg"], foreground=c["dim"], padding=(18, 9), borderwidth=0,
+                 font=font(13, True), **flat)
+    st.map("TNotebook.Tab", background=[("selected", c["panel"]), ("active", c["btn"])],
+           foreground=[("selected", c["accent"]), ("active", c["fg"])],
+           bordercolor=[("selected", c["panel"])], lightcolor=[("selected", c["accent"])], darkcolor=[("selected", c["panel"])])
     st.configure("Horizontal.TScale", background=c["accent"], troughcolor=c["trough"], bordercolor=c["trough"],
                  lightcolor=c["accent"], darkcolor=c["accent"], sliderlength=18, sliderrelief="flat", troughrelief="flat", borderwidth=0)
     st.configure("Horizontal.TProgressbar", background=c["accent"], troughcolor=c["trough"], bordercolor=c["trough"],
-                 lightcolor=c["accent"], darkcolor=c["accent"], thickness=10)
-    st.configure("TScrollbar", background=c["btn"], troughcolor=c["bg"], bordercolor=c["bg"], arrowcolor=c["fg"],
-                 lightcolor=c["btn"], darkcolor=c["btn"])
+                 lightcolor=c["accent"], darkcolor=c["accent"], thickness=8)
+    st.configure("TScrollbar", background=c["btn_hi"], troughcolor=c["bg"], bordercolor=c["bg"], arrowcolor=c["bg"],
+                 lightcolor=c["btn_hi"], darkcolor=c["btn_hi"], arrowsize=10, gripcount=0, relief="flat")
+    st.map("TScrollbar", background=[("active", c["dim"]), ("pressed", c["accent"])])
     for w in ("TCheckbutton", "TRadiobutton"):
         st.configure(w, background=c["bg"], foreground=c["fg"], indicatorbackground=c["field"],
                      indicatorforeground=c["accent"], indicatormargin=(0, 0, 6, 0), padding=4)

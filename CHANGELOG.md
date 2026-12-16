@@ -15,6 +15,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **Backlight fade** [built; not yet tested on the screen]: the light fades in at start and on wake and fades out before the display goes off (about 240 ms, through the hardware PWM; not while a theme is being written).
 - **Program profiles can set the lighting** [built; tested with a fake keyboard]: per program, an effect, hue, saturation and brightness. They are set while the program is in front and the keyboard's own lighting comes back when it leaves or the app quits. Never saved to the keyboard's memory. USB only.
 - **Notice about a newer screen firmware** (Theme tab): once a day, if switched on, the app looks at GitHub and compares the newest release's screen firmware (by checksum) with the one it installed. Only a notice. "Check now" button; a checkbox switches it off.
+- **Theme tab layout editor** [tested with the preview; screen not needed]: pick a part of the shown page (list or click in the preview), drag it, change its size or colour, hide it. No theme file to write.
+- **New look of the app**: deep navy surfaces, flat cards, a sidebar with a logo tile, symbols and a bar on the chosen page, flat tabs and buttons, thin scrollbars. Controls themselves are unchanged. Only the look was tested (screenshots), on Windows.
 - **Open backup folder** button after a screen update that saved the module's old firmware.
 
 ## v1.0.0-rc.8 (release candidate, 2026-12-16)
