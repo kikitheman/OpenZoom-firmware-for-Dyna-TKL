@@ -18,13 +18,14 @@ Item {
     implicitHeight: 28
     readonly property real pad: 3
     readonly property real kd: height - pad * 2
-    property real a: checked ? width - pad - kd : pad          // left edge of the knob
-    property real b: a + kd                                    // right edge
+    property real a: pad                                       // left edge of the knob (set by place(); a binding here would be broken by the first assignment)
+    property real b: pad + kd                                  // right edge
     Behavior on a { NumberAnimation { duration: Theme.d(t.checked ? 300 : 190); easing.type: Easing.OutCubic } }
     Behavior on b { NumberAnimation { duration: Theme.d(t.checked ? 190 : 300); easing.type: Easing.OutCubic } }
-    // b follows its own target (a's target plus the diameter), not a's animated value
-    onCheckedChanged: b = checked ? width - pad : pad + kd
-    Component.onCompleted: { a = checked ? width - pad - kd : pad; b = a + kd }
+    // both edges are set explicitly from the new state; the Behaviors animate them, the leading edge faster
+    function place() { a = checked ? width - pad - kd : pad; b = checked ? width - pad : pad + kd }
+    onCheckedChanged: place()
+    Component.onCompleted: place()
 
     Rectangle {
         anchors.fill: parent
