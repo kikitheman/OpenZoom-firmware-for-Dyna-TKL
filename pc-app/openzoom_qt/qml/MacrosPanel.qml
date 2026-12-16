@@ -16,7 +16,7 @@ Card { id: p
                 Rectangle { width: 74; height: 30; radius: 7; color: index === p.cur ? Theme.accent : (ma.containsMouse ? Theme.btnHi : Theme.soft)
                     Text { anchors.centerIn: parent; text: "Macro " + index; font.pixelSize: Theme.fs(12); color: index === p.cur ? Theme.bg : Theme.fg }
                     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: { p.cur = index; ta.text = kbd.macroText(index) } } } } }
-        Rectangle { width: parent.width; height: 240; radius: 10; color: Theme.field; border.color: ta.activeFocus ? Theme.accent : Theme.border; clip: true
+        Rectangle { width: parent.width; height: 240; radius: 10; color: Theme.btnFill; border.width: 1; border.color: ta.activeFocus ? Theme.accent : Theme.btnEdge; clip: true
             Flickable { id: fl; anchors.fill: parent; anchors.margins: 8; contentHeight: ta.height; clip: true
                 TextArea.flickable: TextArea { id: ta; enabled: kbd.macroAvailable && kbd.connected; color: Theme.fg; font.family: "Consolas"; font.pixelSize: Theme.fs(13); selectionColor: Theme.accent
                     background: null; wrapMode: TextArea.NoWrap
