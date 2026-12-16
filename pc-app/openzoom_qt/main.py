@@ -26,6 +26,10 @@ def main(argv=None):
     themeb = ThemeBridge()
     engine.rootContext().setContextProperty("themeModel", themeb)
     engine.addImageProvider("themepreview", PreviewProvider(themeb))
+    from .gifbridge import GifBridge, GifProvider
+    gifb = GifBridge()
+    engine.rootContext().setContextProperty("gifModel", gifb)
+    engine.addImageProvider("gifframe", GifProvider(gifb))
     engine.load(QUrl.fromLocalFile(os.path.join(here, "qml", "Main.qml")))
     if not engine.rootObjects():
         return 1

@@ -39,6 +39,10 @@ def window(app, tmp_path, monkeypatch):
     backend.themeb = ThemeBridge()
     engine.rootContext().setContextProperty("themeModel", backend.themeb)
     engine.addImageProvider("themepreview", PreviewProvider(backend.themeb))
+    from openzoom_qt.gifbridge import GifBridge, GifProvider
+    backend.gifb = GifBridge()
+    engine.rootContext().setContextProperty("gifModel", backend.gifb)
+    engine.addImageProvider("gifframe", GifProvider(backend.gifb))
     engine.addImportPath(QML)
     engine.load(QUrl.fromLocalFile(os.path.join(QML, "Main.qml")))
     assert engine.rootObjects(), warnings
@@ -193,4 +197,41 @@ def test_theme_page_previews_edits_and_sends(app, window, monkeypatch):
         if res:
             break
     assert res and res[0][0] is True and len(calls) == 1
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_gif_page_loads_a_picture_and_uploads_over_usb(app, window, monkeypatch, tmp_path):
+    win, backend, warnings = window
+    from PIL import Image
+    g = backend.gifb
+    a, b = Image.new("RGB", (64, 40), (255, 0, 0)), Image.new("RGB", (64, 40), (0, 0, 255))
+    path = str(tmp_path / "t.gif")
+    a.save(path, save_all=True, append_images=[b], duration=100, loop=0)
+    assert g.load(path) and g.loaded and g.frameCount == 2 and g.frames[0].width() == 320
+    assert g.load(str(tmp_path / "missing.gif")) is False and "Could not read" in g.info
+    assert g.load(path)
+    g.mode = g.modes[1]
+    assert g.frameCount == 2
+    from openzoom_app import oza
+    from openzoom_app import hid as hidt
+    seen = []
+    monkeypatch.setattr(hidt, "find_raw_path", lambda: "fake")
+    class T_:
+        def __init__(self, p): pass
+        def close(self): pass
+    monkeypatch.setattr(hidt, "Transport", T_)
+    monkeypatch.setattr(oza, "UsbLink", lambda t: object())
+    monkeypatch.setattr(oza, "is_openzoom_screen", lambda link: True)
+    monkeypatch.setattr(oza, "build_fit", lambda frames, delays, log=None: (b"x" * 2048, "fit"))
+    monkeypatch.setattr(oza, "upload", lambda link, img, progress=None, cancel=None, log=None: (seen.append(len(img)), progress(1.0)))
+    res = []
+    g.finished.connect(lambda ok, text: res.append((ok, text)))
+    win.setProperty("page", 0)
+    pump(app, .6)
+    g.upload()
+    for _ in range(80):
+        pump(app, .05)
+        if res:
+            break
+    assert res == [(True, "Uploaded")] and seen == [2048]
     assert [w for w in warnings if "null" not in w] == []
