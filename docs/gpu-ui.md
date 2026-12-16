@@ -61,6 +61,10 @@ The first build crashed because `openzoom_app/theme.py` imported tkinter; that i
 Where the size is: Qt DLLs and plugins about 145 MB, of which the software OpenGL fallback (20 MB), translations (9 MB) and the
 unused Quick Controls styles (Material, Universal, Fluent, ...) can still be cut; not done yet.
 
+Bundle data the Qt build needs (all added with `--add-data`/the spec `datas`): `openzoom_qt/qml` -> `openzoom_qt/qml`, `openzoom_app/assets` ->
+`openzoom_app/assets`, and `sensors_helper/bin` -> `sensors_helper` (the optional full-sensors helper; without it Settings says "the sensor
+helper is missing from this build").
+
 ## Not yet checked
 
 - Frame rate and smoothness on the owner's screen (only the first frame and the API were observed).
