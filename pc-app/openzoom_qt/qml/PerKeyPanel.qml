@@ -10,11 +10,20 @@ Column { id: p
     property var keysList: { p.rev; return kbd.perkeyKeys() }
     property var drag: null      // {x0, y0, x1, y1, moved, add} in board pixels while the mouse is down
     Connections { target: kbd; function onPerkeyChanged() { p.rev++ } }
+    property var ugList: { p.rev; return kbd.perkeyUnderglow() }
+    // coordinates are those of the whole drawing area ("zone"): the keys, the underglow chips and the margins around them
     function hit(x0, y0, x1, y1) {
-        var u = board.u, a = Math.min(x0, x1), b = Math.max(x0, x1), c = Math.min(y0, y1), d = Math.max(y0, y1), out = []
+        var a = Math.min(x0, x1), b = Math.max(x0, x1), c = Math.min(y0, y1), d = Math.max(y0, y1), out = []
+        var o = board.mapToItem(zone, 0, 0), u = board.u
         for (var i = 0; i < keysList.length; i++) {
             var k = keysList[i]
-            if (k.x * u <= b && (k.x + k.w) * u >= a && k.y * u <= d && (k.y + k.h) * u >= c) out = out.concat(k.leds)
+            if (o.x + k.x * u <= b && o.x + (k.x + k.w) * u - 3 >= a && o.y + k.y * u <= d && o.y + (k.y + k.h) * u - 3 >= c) out = out.concat(k.leds)
+        }
+        for (var j = 0; j < ugRep.count; j++) {
+            var it = ugRep.itemAt(j)
+            if (!it) continue
+            var q = it.mapToItem(zone, 0, 0)
+            if (q.x <= b && q.x + it.width >= a && q.y <= d && q.y + it.height >= c) out.push(ugList[j].led)
         }
         return out
     }
@@ -39,13 +48,14 @@ Column { id: p
         sel = a
     }
     function paint() { if (sel.length) kbd.perkeyAssignHsv(sel, hue, sat, val) }
-    Card { width: parent.width
-        Column { spacing: 10; width: parent.width
+    Card { width: parent.width; padding: 0
+        Item { id: zone; width: parent.width; height: colA.height + 32
+          Column { id: colA; x: 16; y: 16; spacing: 10; width: parent.width - 32
             Text { text: "Per Key RGB"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
                 text: "Click a key or drag a box over several (Shift or Ctrl adds to the selection), then pick a colour: it is written to the keyboard at once. The keyboard must run the per-key effect (button below) and the brightness on the Effects page still scales everything. Needs the per-key firmware build." }
             Text { color: kbd.perkeyAvailable ? Theme.dim : Theme.bad; font.pixelSize: Theme.fs(13); text: kbd.perkeyText; width: parent.width; wrapMode: Text.WordWrap }
-            Item { id: board; width: Math.min(parent.width, 860); height: width * kbd.layoutSize[1] / kbd.layoutSize[0]
+            Item { id: board; objectName: "boardItem"; width: Math.min(parent.width, 860); height: width * kbd.layoutSize[1] / kbd.layoutSize[0]
                 readonly property real u: width / kbd.layoutSize[0]
                 Repeater { model: p.keysList
                     Rectangle { x: modelData.x * board.u; y: modelData.y * board.u; width: modelData.w * board.u - 3; height: modelData.h * board.u - 3; radius: 6
@@ -53,22 +63,23 @@ Column { id: p
                         Text { anchors.centerIn: parent; text: modelData.label; font.pixelSize: Math.max(8, Math.min(11, board.u * 0.38))
                             color: (Qt.color(modelData.colour).r * 0.3 + Qt.color(modelData.colour).g * 0.6 + Qt.color(modelData.colour).b * 0.1) > 0.55 ? "#101418" : "#f4f6f8" }
                     } }
-                Rectangle { visible: p.drag !== null && p.drag.moved; z: 5; color: Qt.rgba(1, 1, 1, 0.12); border.color: Theme.accent; border.width: 1
-                    x: p.drag ? Math.min(p.drag.x0, p.drag.x1) : 0; y: p.drag ? Math.min(p.drag.y0, p.drag.y1) : 0
-                    width: p.drag ? Math.abs(p.drag.x1 - p.drag.x0) : 0; height: p.drag ? Math.abs(p.drag.y1 - p.drag.y0) : 0 }
-                MouseArea { id: bma; objectName: "boardMouse"; anchors.fill: parent; z: 4
-                    onPressed: (m) => { p.drag = { x0: m.x, y0: m.y, x1: m.x, y1: m.y, moved: false, add: (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0 } }
-                    onPositionChanged: (m) => { if (p.drag) { var d = p.drag; d.x1 = m.x; d.y1 = m.y; if (Math.abs(m.x - d.x0) > 4 || Math.abs(m.y - d.y0) > 4) d.moved = true; p.drag = null; p.drag = d } }
-                    onReleased: (m) => p.finishDrag(m.x, m.y)
-                    onCanceled: p.drag = null
-                    onPressedChanged: if (!pressed && p.drag) p.finishDrag(p.drag.x1, p.drag.y1) } }
+            }
             Row { spacing: 8
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "Underglow"; color: Theme.fg; font.pixelSize: Theme.fs(13) }
-                Repeater { model: { p.rev; return kbd.perkeyUnderglow() }
+                Repeater { id: ugRep; model: p.ugList
                     Rectangle { width: 40; height: 30; radius: 7; color: modelData.colour; border.width: p.sel.indexOf(modelData.led) >= 0 ? 3 : 1; border.color: p.sel.indexOf(modelData.led) >= 0 ? Theme.fg : Theme.border
-                        Text { anchors.centerIn: parent; text: modelData.label; font.pixelSize: Theme.fs(10); color: "#101418" }
-                        MouseArea { anchors.fill: parent; onClicked: (m) => p.toggle([modelData.led], m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) } } } }
+                        Text { anchors.centerIn: parent; text: modelData.label; font.pixelSize: Theme.fs(10); color: "#101418" } } } }
             Text { color: Theme.fg; font.pixelSize: Theme.fs(14); font.bold: true; text: p.sel.length ? p.sel.length + " LED" + (p.sel.length === 1 ? "" : "s") + " selected" : "No key selected" }
+          }
+          Rectangle { visible: p.drag !== null && p.drag.moved; z: 5; color: Qt.rgba(1, 1, 1, 0.12); border.color: Theme.accent; border.width: 1
+              x: p.drag ? Math.min(p.drag.x0, p.drag.x1) : 0; y: p.drag ? Math.min(p.drag.y0, p.drag.y1) : 0
+              width: p.drag ? Math.abs(p.drag.x1 - p.drag.x0) : 0; height: p.drag ? Math.abs(p.drag.y1 - p.drag.y0) : 0 }
+          MouseArea { id: bma; objectName: "boardMouse"; anchors.fill: parent; z: 4        // the whole card: a drag from anywhere draws the selection box
+              onPressed: (m) => { p.drag = { x0: m.x, y0: m.y, x1: m.x, y1: m.y, moved: false, add: (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0 } }
+              onPositionChanged: (m) => { if (p.drag) { var d = p.drag; d.x1 = m.x; d.y1 = m.y; if (Math.abs(m.x - d.x0) > 4 || Math.abs(m.y - d.y0) > 4) d.moved = true; p.drag = null; p.drag = d } }
+              onReleased: (m) => p.finishDrag(m.x, m.y)
+              onCanceled: p.drag = null
+              onPressedChanged: if (!pressed && p.drag) p.finishDrag(p.drag.x1, p.drag.y1) }
         } }
     Card { width: parent.width
         Column { spacing: 8; width: parent.width

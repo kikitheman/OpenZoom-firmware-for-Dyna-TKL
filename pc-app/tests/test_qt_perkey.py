@@ -61,20 +61,22 @@ def test_rectangle_selection_and_shift_adds(app, window, monkeypatch):
     ma = _board(win)
     panel = _panel(ma)
     keys = k.perkeyKeys()
-    u = ma.width() / k.layoutSize[0]
+    bd = next(o for o in _walk(win.contentItem()) if o.objectName() == "boardItem")
+    bo = bd.mapToItem(ma, __import__("PySide6.QtCore", fromlist=["QPointF"]).QPointF(0, 0))      # the mouse area is the whole card
+    u = bd.width() / k.layoutSize[0]
     a, b = keys[0], keys[1]
 
     def centre(key):
-        return (key["x"] + key["w"] / 2) * u, (key["y"] + key["h"] / 2) * u
+        return bo.x() + (key["x"] + key["w"] / 2) * u, bo.y() + (key["y"] + key["h"] / 2) * u
     ax, ay = centre(a)
     # a single click selects that key only
     QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, ax, ay))
     pump(app, .05)
     assert sorted(_sel(panel)) == sorted(a["leds"])
     # a drag box over the whole board selects every key
-    p0, p1 = _scene(ma, 1, 1), _scene(ma, ma.width() - 2, ma.height() - 2)
+    p0, p1 = _scene(ma, bo.x() + 1, bo.y() + 1), _scene(ma, bo.x() + bd.width() - 2, bo.y() + bd.height() - 2)
     QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, p0)
-    QTest.mouseMove(win, _scene(ma, ma.width() / 2, ma.height() / 2))
+    QTest.mouseMove(win, _scene(ma, bo.x() + bd.width() / 2, bo.y() + bd.height() / 2))
     QTest.mouseMove(win, p1)
     pump(app, .05)
     QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, p1)
@@ -202,3 +204,34 @@ def test_dragging_on_the_page_never_scrolls_it(app, window, monkeypatch):
         QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, sx + 36, sy + 300))
         pump(app, .3)
         assert fl.property("contentY") == y0, (sx, sy)
+
+
+def test_a_drag_from_the_margins_and_the_text_selects_too(app, window, monkeypatch):
+    """The whole card is the drag area: start outside the drawing (above it, beside it) and sweep over keys; the underglow chips count too."""
+    from PySide6.QtCore import QPointF
+    win, backend, warnings = window
+    k, fv = _open_perkey(app, win, backend, monkeypatch)
+    ma = _board(win)
+    panel = _panel(ma)
+    bd = next(o for o in _walk(win.contentItem()) if o.objectName() == "boardItem")
+    bo = bd.mapToItem(ma, QPointF(0, 0))
+    u = bd.width() / k.layoutSize[0]
+    keys = k.perkeyKeys()
+    first = keys[0]
+    # from the card's top-left corner area (the title text) down over the first key
+    QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, 4, 4))
+    QTest.mouseMove(win, _scene(ma, bo.x() + (first["x"] + first["w"] / 2) * u, bo.y() + (first["y"] + first["h"] / 2) * u))
+    QTest.mouseMove(win, _scene(ma, bo.x() + (first["x"] + first["w"] / 2) * u + 2, bo.y() + (first["y"] + first["h"] / 2) * u + 2))
+    pump(app, .05)
+    QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, bo.x() + (first["x"] + first["w"] / 2) * u + 2, bo.y() + (first["y"] + first["h"] / 2) * u + 2))
+    pump(app, .1)
+    assert set(first["leds"]) <= set(_sel(panel))
+    # a drag across the whole area also picks the underglow chips
+    QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, 2, 2))
+    QTest.mouseMove(win, _scene(ma, ma.width() / 2, ma.height() / 2))
+    QTest.mouseMove(win, _scene(ma, ma.width() - 2, ma.height() - 2))
+    pump(app, .05)
+    QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, _scene(ma, ma.width() - 2, ma.height() - 2))
+    pump(app, .1)
+    glow = {g["led"] for g in k.perkeyUnderglow()}
+    assert glow <= set(_sel(panel))
