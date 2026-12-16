@@ -68,6 +68,7 @@ class ThemeBridge(QObject):
         self._timer.setSingleShot(True)
         self._timer.setInterval(150)
         self._timer.timeout.connect(self.refresh)
+        QTimer.singleShot(1500, self._autostart)      # like the classic app: what was left on keeps running after a restart
         self.refresh()
 
     # ---- options
@@ -517,6 +518,17 @@ class ThemeBridge(QObject):
         via = kbd.via
         kbd._run(lambda: via.rgb_set("color", hue, sat),
                  lambda _: self._say("Lighting colour set (hue %d, saturation %d). Save it on the Keyboard page to keep it." % (hue, sat)), "Setting the lighting")
+
+    def _autostart(self):
+        """The live feed (system values, now playing, notifications, weather) and the audio spectrum start by themselves
+        when they were switched on last time; before this the Qt app waited for a click and the screen went quiet."""
+        try:
+            if self.o.get("bp_spectrum"):
+                self._spectrum()
+            if self.o.get("live_feed"):
+                self._feed()
+        except Exception as e:
+            self._say("Could not start the live data: %s" % e)
 
     def _feed(self):
         if self.o.get("live_feed"):
