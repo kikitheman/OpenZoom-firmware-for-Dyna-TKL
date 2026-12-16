@@ -681,7 +681,7 @@ def toast_frame(text: str, seconds: int = 4) -> bytes:
 
 
 def pages_frame(mask: int, toast_flags: int = 0x02, spectrum=None) -> bytes:
-    """Command 0x74: which built-in pages exist (bit 0 system, 1 weather, 2 notifications, 3 now playing, 4 timer, 5 typing pet, 6 audio spectrum) and the
+    """Command 0x74: which built-in pages exist (bit 0 system, 1 weather, 2 notifications, 3 now playing, 4 timer, 5 typing pet, 6 audio spectrum, 7 calendar, 8 layers, 9 links) and the
     automatic banners (bit 0 layer change, bit 1 low battery).  spectrum: three '#rrggbb' colours of the spectrum page
     (low, middle, top); all black would mean "the screen's own colours", so it is sent as almost black."""
     tail = b""
@@ -690,4 +690,5 @@ def pages_frame(mask: int, toast_flags: int = 0x02, spectrum=None) -> bytes:
         if not any(cols):
             cols = [0x0001] * 3
         tail = b"".join(bytes((c >> 8, c & 0xFF)) for c in cols)
-    return screen_frame(0x74, bytes((0, mask & 0x7F, toast_flags & 0xFF)) + tail)
+    high = (mask >> 7) & 0x07                  # pages 7 to 9 (calendar, layers, links): after the colours, or alone as byte 3
+    return screen_frame(0x74, bytes((0, mask & 0x7F, toast_flags & 0xFF)) + tail + (bytes((high,)) if tail or high else b""))

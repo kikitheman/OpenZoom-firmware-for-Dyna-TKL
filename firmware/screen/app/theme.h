@@ -46,11 +46,11 @@ enum { TA_NONE, TA_BLINK, TA_PULSE, TA_RAINBOW, TA_TYPE, TA_KINDS };
 
 enum {
     TW_TEXT = 1,     // the text
-    TW_CONN,         // USB, 2.4G, BT1-BT3, --   (text: optional prefix)
+    TW_CONN,         // USB, 2.4G, BT1-BT3, --   (text: optional prefix); dec 1 to 5: an indicator of that link (1-3 BT1-3, 4 2.4G, 5 USB): box alt while active, text alt2 while not
     TW_BATTERY,      // 87% or --; alt = colour while charging, alt2 = colour at 15 % and below
     TW_BATTERY_ICON, // 44 x 24 pixels times scale; fg outline, alt charging, alt2 low, bg inside; flag 1: a slim one, 29 x 14, see-through
     TW_TIME,         // flags: 1 seconds, 2 12-hour clock, 4 AM/PM after the time
-    TW_DATE,         // flags & 3: 0 2026-12-14, 1 14.12.2026, 2 12/14/2026, 3 14 DEC
+    TW_DATE,         // flags & 3: 0 2026-12-14, 1 14.12.2026, 2 12/14/2026, 3 14 DEC; flags 4 only the day, 8 only the month (DEC), 16 only the year
     TW_WEEKDAY,      // MON ... SUN
     TW_LAYER,        // the active layer number (text: optional prefix, e.g. "LAYER ")
     TW_OS,           // WIN or MAC
@@ -286,7 +286,7 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
 // pages of any theme that shows no live values itself, so every theme gets it.
 #include "wxicons.h"
 #include "sysimg.h" // th_bimg[TH_BUILTIN_COUNT]: system, weather, notifications, media, timer
-static uint8_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74); bit 6, the spectrum, is off until the PC asks
+static uint16_t th_bmask = 0x3Fu; // which built-in pages are enabled (command 0x74); bit 6, the spectrum, is off until the PC asks
 static uint8_t th_own_values;    // a page after the first shows live values: the theme brings its own system page
 static const uint8_t *th_pc_img[2] TH_BSS; // pages from the PC, 0 = the built-in one: notifications (command 0x7B), now playing (0x7A)
 static uint8_t th_nb;            // enabled built-in pages, which come after the theme's own
@@ -805,10 +805,19 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
         case TW_TEXT:
             th_cat(p, label, end);
             break;
-        case TW_CONN:
-            conn = s->conn == 5 ? "USB" : s->conn == 4 ? "2.4G" : s->conn == 1 ? "BT1" : s->conn == 2 ? "BT2" : s->conn == 3 ? "BT3" : "--";
+        case TW_CONN: { // dec 1 to 5: an indicator of that link (BT1 BT2 BT3 2.4G USB): its name in box alt while it is the active one, else in alt2
+            uint32_t ind = th_dec(w), c = ind ? ind : s->conn;
+            conn = c == 5 ? "USB" : c == 4 ? "2.4G" : c == 1 ? "BT1" : c == 2 ? "BT2" : c == 3 ? "BT3" : "--";
             th_cat(th_cat(p, label, end), conn, end);
+            if (ind) {
+                if (s->conn == ind) {
+                    *bg = th_u16(w + 16);
+                } else {
+                    *fg = th_u16(w + 18);
+                }
+            }
             break;
+        }
         case TW_BATTERY:
             if (s->battery) {
                 p    = th_num(p, s->battery > 100 ? 100u : s->battery, 1);
@@ -841,6 +850,12 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
         case TW_DATE:
             if (!s->year || s->month < 1 || s->month > 12) {
                 th_cat(p, "--", end);
+            } else if (flags & 4u) { // only the day of the month
+                th_num(p, s->day, 1);
+            } else if (flags & 8u) { // only the month, three letters
+                th_copy3(p, th_months + 3u * (s->month - 1u));
+            } else if (flags & 16u) { // only the year
+                th_num(p, s->year, 4);
             } else if ((flags & 3u) == 0) {
                 p    = th_num(p, s->year, 4);
                 *p++ = '-';
@@ -873,6 +888,15 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
             }
             break;
         case TW_LAYER:
+            if (th_dec(w)) { // dec n (1 to 8): an indicator of layer n - 1, in box alt while it is the active one, else in alt2
+                th_num(th_cat(p, label, end - 3), th_dec(w) - 1u, 1);
+                if (s->layer == th_dec(w)) {
+                    *bg = th_u16(w + 16);
+                } else {
+                    *fg = th_u16(w + 18);
+                }
+                break;
+            }
             if (flags & 1u) { // the text is a list of layer names: BASE|GAME|FN
                 uint32_t    want = s->layer ? s->layer - 1u : 0u;
                 const char *q    = label;

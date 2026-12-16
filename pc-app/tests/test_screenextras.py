@@ -123,8 +123,10 @@ def test_weather_icons_for_day_and_night():
 
 def test_pages_frame_with_spectrum_colours():
     f = X.pages_frame(0x7F, 2, ("#0000ff", "#00ffff", "#ffffff"))
-    assert f == screen_frame(0x74, bytes((0, 0x7F, 2, 0x00, 0x1F, 0x07, 0xFF, 0xFF, 0xFF)))
-    assert X.pages_frame(1, 0, ("#000000",) * 3) == screen_frame(0x74, bytes((0, 1, 0)) + b"\0\1" * 3)
+    assert f == screen_frame(0x74, bytes((0, 0x7F, 2, 0x00, 0x1F, 0x07, 0xFF, 0xFF, 0xFF, 0)))       # the last byte: pages 7 to 9
+    assert X.pages_frame(1, 0, ("#000000",) * 3) == screen_frame(0x74, bytes((0, 1, 0)) + b"\0\1" * 3 + b"\0")
+    assert X.pages_frame(0x3FF, 0) == screen_frame(0x74, bytes((0, 0x7F, 0, 7)))               # pages 7 to 9 alone: byte 3
+    assert X.pages_frame(0x3FF, 0, ("#0000ff",) * 3) == screen_frame(0x74, bytes((0, 0x7F, 0)) + b"\x00\x1f" * 3 + b"\x07")
 
 
 def test_media_helper_restarts_after_it_ended_but_not_after_close():

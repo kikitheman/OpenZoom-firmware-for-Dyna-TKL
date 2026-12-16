@@ -530,6 +530,9 @@ def _content_raw(w, s, label):
         return label, fg, bg
     if w.type == T_CONN:
         names = {5: "USB", 4: "2.4G", 1: "BT1", 2: "BT2", 3: "BT3"}
+        if w.dec:                                # an indicator of one link: a box in alt while it is the active one, its text in alt2 while not
+            text = (label + names.get(w.dec, "--"))[:TEXT_MAX]
+            return (text, fg, w.alt) if s.conn == w.dec else (text, w.alt2, bg)
         return (label + names.get(s.conn, "--"))[:TEXT_MAX], fg, bg
     if w.type == T_BATTERY:
         text = "%d%%" % min(s.battery, 100) if s.battery else "--"
@@ -553,6 +556,12 @@ def _content_raw(w, s, label):
     if w.type == T_DATE:
         if not s.year or not 1 <= s.month <= 12:
             return "--", fg, bg
+        if flags & 4:
+            return "%d" % s.day, fg, bg
+        if flags & 8:
+            return _MONTHS[3 * (s.month - 1):3 * s.month], fg, bg
+        if flags & 16:
+            return "%04d" % s.year, fg, bg
         m = flags & 3
         if m == 0:
             return "%04d-%02d-%02d" % (s.year, s.month, s.day), fg, bg
@@ -564,6 +573,9 @@ def _content_raw(w, s, label):
     if w.type == T_WEEKDAY:
         return (_DAYS[3 * s.weekday:3 * s.weekday + 3] if s.year and s.weekday < 7 else "---"), fg, bg
     if w.type == T_LAYER:
+        if w.dec:                               # an indicator of layer dec - 1: a box in alt while it is the active one, its text in alt2 while not
+            text = (label[:TEXT_MAX - 3] + "%d" % (w.dec - 1))
+            return (text, fg, w.alt) if s.layer == w.dec else (text, w.alt2, bg)
         if w.flags & 1:                         # the text is a list of layer names: BASE|GAME|FN
             names = label.split("|")
             i = s.layer - 1 if s.layer else 0
@@ -1092,12 +1104,15 @@ def has_live_widgets(widgets) -> bool:
     return any(w.type in (T_VALUE, T_BAR) for w in widgets[first:])
 
 
-BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer", "Typing pet", "Audio spectrum")
+BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer", "Typing pet", "Audio spectrum", "Calendar", "Layers", "Connections")
 BUILTIN_ALL = 0x3F                      # the built-in pages enabled by default (the firmware's default mask, command 0x74)
 BUILTIN_SPECTRUM = 0x40                 # bit 6: the audio spectrum page, off until the PC asks for it (spectrum.py)
 BUILTIN_EVERY = 0x7F
 COVER, COVER_X, COVER_Y = 154, 160, 9    # album cover on the now-playing page, kept by the screen (screen.c, command 0x79)
 _DIM, _TRACK = 0x8410, rgb565(32, 36, 40)
+
+
+_LIT = rgb565(48, 209, 140)                 # the lit indicator on the layers and connections pages
 
 
 def _builtin_widgets(k: int) -> list:
@@ -1149,6 +1164,21 @@ def _builtin_widgets(k: int) -> list:
         val(168, 48, 6, "wpm")
         body(168, 102, "Keys")
         val(168, 128, 4, "keys")
+    elif k == 7:                                                            # calendar: today's date (not a month grid)
+        body(6, 5, "Calendar")
+        ws.append(Widget(T_DATE, 10, 30, 0, 8, LEFT, fg=WHITE, bg=BLACK, flags=4))
+        ws.append(Widget(T_DATE, 150, 30, 0, 4, LEFT, fg=CYAN, bg=BLACK, flags=8))
+        ws.append(Widget(T_DATE, 150, 76, 0, 3, LEFT, fg=_DIM, bg=BLACK, flags=16))
+        ws.append(Widget(T_WEEKDAY, 150, 110, 0, 4, LEFT, fg=WHITE, bg=BLACK))
+        ws.append(Widget(T_WEEK, 10, 140, 0, 3, LEFT, fg=GREEN, bg=BLACK, text="Week "))
+    elif k == 8:                                                            # layers: the active one is lit
+        body(6, 5, "Layers")
+        for n, (x, y) in enumerate(((16, 36), (170, 36), (16, 98), (170, 98))):
+            ws.append(Widget(T_LAYER, x, y, 0, 4, LEFT, fg=BLACK, bg=BLACK, alt=_LIT, alt2=_DIM, dec=n + 1, text="Layer "))
+    elif k == 9:                                                            # connections: the active one is lit
+        body(6, 5, "Connections")
+        for n, (x, y) in enumerate(((16, 36), (116, 36), (216, 36), (16, 98), (116, 98))):
+            ws.append(Widget(T_CONN, x, y, 0, 4, LEFT, fg=BLACK, bg=BLACK, alt=_LIT, alt2=_DIM, dec=(1, 2, 3, 4, 5)[n]))
     else:                                                                   # timer
         ws.append(Widget(T_TIMER, 160, 10, 0, 3, CENTRE, fg=_DIM, bg=BLACK, flags=2))
         ws.append(Widget(T_TIMER, 160, 50, 0, 7, CENTRE, fg=WHITE, bg=BLACK))
@@ -1301,7 +1331,7 @@ DEFAULT_OPTIONS = {
     "clock_scale": 6, "show_conn": True, "show_battery_text": True, "show_battery_icon": True,
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
-    "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False,     # built-in screen pages (the spectrum only when asked for)
+    "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False, "bp_calendar": False, "bp_layers": False, "bp_links": False,     # built-in screen pages (the spectrum only when asked for)
     "x_weather": True, "x_notif": True, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
     "sp_c1": "#00ff00", "sp_c2": "#ffff00", "sp_c3": "#ff0000",      # spectrum page: low, middle and top of the bars
     "np_artist": True, "np_rows": True, "np_elapsed": True, "np_left": False, "np_time_size": 2, "np_bar": True, "np_cover": True,

@@ -71,3 +71,22 @@ def test_options_choose_the_letters():
     a = T.theme_from_options(T.options("Dusk hills", screen_font="pixel")).build()
     b = T.theme_from_options(T.options("Dusk hills")).build()
     assert a != b and len(b) < 200 * 1024
+
+
+@pytest.mark.parametrize("state", [T.State(conn=1, layer=1), T.State(conn=3, layer=3, month=1, day=31, weekday=0),
+                                   T.State(conn=4, layer=4, month=12, day=5, weekday=6), T.State(conn=5, layer=2), T.State(conn=0, layer=0, year=0)])
+def test_calendar_layer_and_link_pages_draw_the_same_on_the_pc_and_in_the_firmware(c_renderer, tmp_path, state):
+    """Pages 7 to 9: the date parts, and the indicators that light the active layer or link."""
+    img = _theme(None).build()
+    pages = T.page_count(img, mask=0x3FF)
+    assert pages == T.page_count(img, mask=0x7F) + 3
+    for page in range(pages - 3, pages):
+        assert c_picture(c_renderer, tmp_path, img, state, page, mask=0x380 | 0x7F) == list(T.render(img, state, page, mask=0x380 | 0x7F))
+
+
+def test_the_active_link_and_layer_are_lit():
+    th = T.builtin_themes()
+    lit = lambda k, st: [(w.dec, T._content_raw(w, st, w.text)[2] == w.alt) for w in th[k].widgets if w.type in (T.T_CONN, T.T_LAYER)]
+    assert lit(9, T.State(conn=2)) == [(1, False), (2, True), (3, False), (4, False), (5, False)]
+    assert lit(9, T.State(conn=5)) == [(1, False), (2, False), (3, False), (4, False), (5, True)]
+    assert lit(8, T.State(layer=3)) == [(1, False), (2, False), (3, True), (4, False)]

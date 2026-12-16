@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
     }
     th_use(theme, sizeof img);
     if (getenv("TH_BMASK")) { // which built-in pages exist (command 0x74)
-        th_bmask = (uint8_t)atoi(getenv("TH_BMASK"));
+        th_bmask = (uint16_t)atoi(getenv("TH_BMASK"));
         th_builtin_rebuild();
     }
     static const char *const pc_page[2] = {"TH_NOTIF", "TH_MEDIA"}; // pages from the PC (commands 0x7B, 0x7A)

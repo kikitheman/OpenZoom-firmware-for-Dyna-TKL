@@ -11,7 +11,8 @@ PAGES = (("bp_system", "System monitor"), ("bp_weather", "Weather"), ("bp_notif"
 
 
 def page_mask(o) -> int:
-    return sum(1 << i for i, (k, _) in enumerate(PAGES) if o.get(k)) | (0x40 if o.get("bp_spectrum") else 0)   # bit 6: spectrum_card
+    return (sum(1 << i for i, (k, _) in enumerate(PAGES) if o.get(k)) | (0x40 if o.get("bp_spectrum") else 0)   # bit 6: spectrum_card
+            | (0x80 if o.get("bp_calendar") else 0) | (0x100 if o.get("bp_layers") else 0) | (0x200 if o.get("bp_links") else 0))
 
 
 def toast_flags(o) -> int:
@@ -67,7 +68,7 @@ def build_pages(tab, parent):
     c = tab._card(parent, "Pages on the screen")
     grid = ttk.Frame(c)
     grid.pack(fill="x")
-    for i, (key, label) in enumerate(PAGES + (("bp_spectrum", "Audio spectrum"),)):
+    for i, (key, label) in enumerate(PAGES + (("bp_spectrum", "Audio spectrum"), ("bp_calendar", "Calendar (the date)"), ("bp_layers", "Layers (shows the active one)"), ("bp_links", "Connections (USB, Bluetooth 1 to 3, 2.4 GHz)"))):
         changed = (lambda: spectrum_card.toggled(tab)) if key == "bp_spectrum" else (lambda: _pages(tab))
         ttk.Checkbutton(grid, text=label, variable=tab._var(key, "bool"), command=changed).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 12))
     ttk.Label(c, text="Untick a page and the screen skips it at once. The status page and the picture always stay. The app tells the "

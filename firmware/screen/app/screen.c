@@ -910,12 +910,18 @@ TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
         timer_op(p, n);
     }
     if (cmd == 0x74 && n >= 2) { // built-in pages and auto toasts: 00 page mask [toast flags [spectrum colours low, middle, top]]
-        int changed = th_bmask != (p[1] & 0x7Fu);
-        th_bmask    = p[1] & 0x7Fu;
+        uint16_t mask = p[1] & 0x7Fu; // bits 7 to 9 (calendar, layers, links): byte 3 when nothing else follows, else byte 9 after the spectrum
+        if (n == 4) {                 // colours; a frame without them leaves those pages off
+            mask |= (uint16_t)(p[3] & 0x07u) << 7;
+        } else if (n >= 10) {
+            mask |= (uint16_t)(p[9] & 0x07u) << 7;
+        }
+        int changed = th_bmask != mask;
+        th_bmask    = mask;
         if (n >= 3) {
             toast_flags = p[2];
         }
-        for (uint32_t i = 0; n >= 9 && i < 3u; i++) { // RGB565, high byte first
+        for (uint32_t i = 0; n >= 9 && i < 3u; i++) { // RGB565, high byte first (byte 9 is the high part of the page mask)
             uint16_t c = (uint16_t)(p[3 + 2 * i] << 8 | p[4 + 2 * i]);
             changed |= c != th_sp_col[i];
             th_sp_col[i] = c;
@@ -1743,6 +1749,45 @@ TH_CODE static void pages_task(void) {
     }
 }
 
+// A short fade of the backlight (start and wake: up, sleep: down): FADE_STEPS steps of FADE_STEP_MS, through the hardware PWM
+// (bright.h), so it costs no drawing. It ends with bl_level = to. Not while a theme or animation is being written.
+#define FADE_STEPS 12u
+#define FADE_STEP_MS 20u
+TH_CODE __attribute__((noinline)) static void bl_fade(uint32_t from, uint32_t to) { // in flash: the main loop (app) lives in the full RAM
+    for (uint32_t i = 1; i <= FADE_STEPS; i++) {
+        bl_set((uint32_t)((int32_t)from + ((int32_t)to - (int32_t)from) * (int32_t)i / (int32_t)FADE_STEPS));
+        delay_ms(FADE_STEP_MS);
+    }
+}
+
+static void lcd_power(int on);
+
+// Display and backlight on or off with a fade: on = the display comes on dim and the light fades in (also the start);
+// off = the light fades out, then the display goes off, and the brightness is remembered. No fade while a theme is written.
+TH_CODE __attribute__((noinline)) static void light_up(int on) {
+    uint8_t keep = bl_level;
+    if (on) {
+        bl_level = up.active ? keep : BL_MIN;
+        lcd_power(1);
+        if (!up.active) {
+            bl_fade(BL_MIN, keep);
+        }
+    } else {
+        if (!up.active) {
+            bl_fade(keep, BL_MIN);
+        }
+        lcd_power(0);
+        bl_level = keep;
+    }
+}
+
+TH_CODE __attribute__((noinline)) static void boot_light(void) { // the start: the light fades in over the first page
+    uint8_t want = bl_level;
+    bl_level     = BL_MIN;
+    bl_on();
+    bl_fade(BL_MIN, want);
+}
+
 static void app(void) {
     uart_puts("v5A");
     uart_keep_slow_divider();
@@ -1765,7 +1810,7 @@ static void app(void) {
         th_page_paint(0);
     }
     uart_putc('e');
-    bl_on();
+    boot_light();
     uart_puts("C\r\n");
     if (page) {
         page_change = 1;
@@ -1799,7 +1844,7 @@ static void app(void) {
             if (!power_on) {
                 clk_normal(); // nothing to draw: save power
             }
-            lcd_power(power_on);
+            light_up(power_on);
             if (power_on) {
                 dirty_status = dirty_time = 1;
                 page_change  = page == 1; // redraw the picture page
