@@ -45,7 +45,7 @@ Column { id: p
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
                 text: "Click a key or drag a box over several (Shift or Ctrl adds to the selection), then pick a colour: it is written to the keyboard at once. The keyboard must run the per-key effect (button below) and the brightness on the Effects page still scales everything. Needs the per-key firmware build." }
             Text { color: kbd.perkeyAvailable ? Theme.dim : Theme.bad; font.pixelSize: Theme.fs(13); text: kbd.perkeyText; width: parent.width; wrapMode: Text.WordWrap }
-            Item { id: board; width: parent.width; height: width * kbd.layoutSize[1] / kbd.layoutSize[0]
+            Item { id: board; width: Math.min(parent.width, 860); height: width * kbd.layoutSize[1] / kbd.layoutSize[0]
                 readonly property real u: width / kbd.layoutSize[0]
                 Repeater { model: p.keysList
                     Rectangle { x: modelData.x * board.u; y: modelData.y * board.u; width: modelData.w * board.u - 3; height: modelData.h * board.u - 3; radius: 6
@@ -59,7 +59,9 @@ Column { id: p
                 MouseArea { id: bma; objectName: "boardMouse"; anchors.fill: parent; z: 4
                     onPressed: (m) => { p.drag = { x0: m.x, y0: m.y, x1: m.x, y1: m.y, moved: false, add: (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0 } }
                     onPositionChanged: (m) => { if (p.drag) { var d = p.drag; d.x1 = m.x; d.y1 = m.y; if (Math.abs(m.x - d.x0) > 4 || Math.abs(m.y - d.y0) > 4) d.moved = true; p.drag = null; p.drag = d } }
-                    onReleased: (m) => p.finishDrag(m.x, m.y) } }
+                    onReleased: (m) => p.finishDrag(m.x, m.y)
+                    onCanceled: p.drag = null
+                    onPressedChanged: if (!pressed && p.drag) p.finishDrag(p.drag.x1, p.drag.y1) } }
             Row { spacing: 8
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "Underglow"; color: Theme.fg; font.pixelSize: Theme.fs(13) }
                 Repeater { model: { p.rev; return kbd.perkeyUnderglow() }
@@ -70,6 +72,8 @@ Column { id: p
         } }
     Card { width: parent.width
         Column { spacing: 8; width: parent.width
+            Row { spacing: 28; width: parent.width
+                Column { id: leftCol; spacing: 8; width: 500
             Text { text: "Colour"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
             Row { spacing: 12; height: 36
                 Text { anchors.verticalCenter: parent.verticalCenter; width: 90; text: "Hue"; color: Theme.fg; font.pixelSize: Theme.fs(14) }
@@ -92,6 +96,9 @@ Column { id: p
             Row { spacing: 10; height: 36
                 Toggle { anchors.verticalCenter: parent.verticalCenter; checked: kbd.perkeyAutosave; onToggled: (v) => kbd.perkeySetAutosave(v) }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "Save automatically"; color: Theme.fg; font.pixelSize: Theme.fs(14) } }
+                }
+                Column { spacing: 8; width: Math.max(260, parent.width - 528)
+                    Text { text: "Actions"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
             Flow { width: parent.width; spacing: 10
                 MorphButton { text: "Selected keys off"; width: 190; enabled: kbd.perkeyAvailable && p.sel.length > 0; onClicked: kbd.perkeyAssign(p.sel, 0, 0, 0) }
                 MorphButton { text: "Select all"; width: 150; onClicked: { var a = []; for (var i = 0; i < kbd.ledCount; i++) a.push(i); p.sel = a } }
@@ -104,5 +111,7 @@ Column { id: p
                 MorphButton { text: "Save to keyboard"; width: 200; enabled: kbd.perkeyAvailable; onClicked: kbd.perkeySave() } }
             Notice { id: note; width: parent.width }
             Connections { target: kbd; function onMessage(t, ok) { note.show(t, ok) } }
+                }
+            }
         } }
 }
