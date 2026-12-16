@@ -1462,15 +1462,15 @@ def system_page(o: dict, bg: int, font: int = 0, line: int = 24) -> list:
     track = rgb565(32, 36, 40)
     sc = 1 if font else 3
     ws = [Widget(T_PAGE, fg=bg)]
-    pitch = 34
+    pitch = min(34, (HEIGHT - 8 - line) // 5)             # six rows: CPU, GPU, RAM, FAN, SSD and the download speed
     y0 = 6 + max(0, (24 - line) // 2)
 
     def label(row, name):
         ws.append(Widget(T_TEXT, 6, y0 + pitch * row, font, sc, LEFT, fg=dim, bg=bg, text=name))
 
-    def val(x, row, slot, unit="", warn_at=0, crit_at=0, colour=None):
+    def val(x, row, slot, unit="", warn_at=0, crit_at=0, colour=None, dec=0):
         ws.append(Widget(T_VALUE, x, y0 + pitch * row, font, sc, LEFT, fg=colour or text, bg=bg, alt=warn, alt2=bad,
-                         slot=SLOTS[slot], warn=warn_at, crit=crit_at, text=unit))
+                         slot=SLOTS[slot], dec=dec, warn=warn_at, crit=crit_at, text=unit))
 
     def bar(x, row, slot, warn_at=0, crit_at=0):
         h = 14
@@ -1493,6 +1493,8 @@ def system_page(o: dict, bg: int, font: int = 0, line: int = 24) -> list:
     label(4, "SSD")
     val(76, 4, "disk_pct", "%")
     bar(156, 4, "disk_pct", 85, 95)
+    label(5, "NET")
+    val(76, 5, "net_down", " MB/S", dec=1)                  # the internet download speed (0.1 MB/s units, one decimal)
     return ws
 
 
