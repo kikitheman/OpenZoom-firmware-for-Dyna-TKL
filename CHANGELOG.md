@@ -10,6 +10,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+- **Screen Theme: colours of the system monitor page** **[built]**: a new card with the background, row names, numbers, normal / getting high / too high colours and the empty part of the bars (options `sys_*`). The defaults are the old look; they apply to the system page of a PC theme sent to the screen (the firmware's own built-in page keeps its fixed colours).
+
 - **Qt interface: System monitor and hardware sensors in one card (Settings)** **[built]**: the duplicate System monitor card on the Screen page is gone; the one in Settings now holds the switch, the interval, the live readout and the Full hardware sensors set-up and remove buttons.
 - **Qt interface: Live PC data shows the internet download speed, no ping** **[built]**: the Ping target field is gone and nothing is pinged. The network figure (and the new "Download speed" choice for the free places of the status page, which replaces "Ping"; a saved "Ping" shows the download speed) is the download speed of the adapter the internet goes through.
 - **Qt interface: Screen Theme layout** **[built]**: settings are on the left, the Preview stays on the right and follows the scroll; the "Show" card is called "Show items on main screen"; Send theme to screen is next to the Preset dropdown.

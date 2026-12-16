@@ -92,7 +92,7 @@ class ThemeBridge(QObject):
                 value = max(8, min(64, value))
         elif isinstance(cur, str):
             value = str(value)
-        if key.endswith(("_c1", "_c2", "_alt")) or key in dict(COLOURS):
+        if key.endswith(("_c1", "_c2", "_alt")) or key.startswith("sys_") or key in dict(COLOURS):
             if not (isinstance(value, str) and len(value) == 7 and value[0] == "#"):
                 return
             try:

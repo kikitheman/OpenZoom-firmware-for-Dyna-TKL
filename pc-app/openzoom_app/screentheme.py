@@ -1334,6 +1334,8 @@ DEFAULT_OPTIONS = {
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
     "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False, "bp_calendar": False, "bp_layers": False, "bp_links": False,     # built-in screen pages (the spectrum only when asked for)
     "x_weather": True, "x_notif": True, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
+    "sys_bg": "#000000", "sys_label": "#808080", "sys_text": "#ffffff", "sys_good": "#00ff00", "sys_warn": "#ffff00", "sys_bad": "#ff0000",
+    "sys_track": "#202428",      # system monitor page: background, row names, numbers, normal / warning / critical, empty part of the bars
     "sp_c1": "#00ff00", "sp_c2": "#ffff00", "sp_c3": "#ff0000",      # spectrum page: low, middle and top of the bars
     "np_artist": True, "np_rows": True, "np_elapsed": True, "np_left": False, "np_time_size": 2, "np_bar": True, "np_cover": True,
     "np_c1": "#00ffff", "np_c2": "#ffffff", "np_c3": "#ffffff", "np_c4": "#00ff00",     # now playing: artist, song, time, line
@@ -1457,9 +1459,11 @@ def _face(o, which):
 def system_page(o: dict, bg: int, font: int = 0, line: int = 24) -> list:
     """The widgets of a system monitor page (started by a page marker): CPU and GPU temperature and load, memory, fans
     and disk. font = the theme's text font id (0 = built-in at scale 3), line = its height in pixels."""
-    dim, text = hex565(o["dim"]), hex565(o["text"])
-    good, warn, bad = hex565(o["charging"]), YELLOW, hex565(o["low"])
-    track = rgb565(32, 36, 40)
+    o = {**DEFAULT_OPTIONS, **o}
+    bg = hex565(o["sys_bg"])                                         # the page has its own colours (Screen Theme > System monitor page)
+    dim, text = hex565(o["sys_label"]), hex565(o["sys_text"])
+    good, warn, bad = hex565(o["sys_good"]), hex565(o["sys_warn"]), hex565(o["sys_bad"])
+    track = hex565(o["sys_track"])
     sc = 1 if font else 3
     ws = [Widget(T_PAGE, fg=bg)]
     pitch = min(34, (HEIGHT - 8 - line) // 5)             # six rows: CPU, GPU, RAM, FAN, SSD and the download speed

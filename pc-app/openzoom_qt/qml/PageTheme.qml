@@ -37,6 +37,17 @@ PageScroll {
                 } }
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
+                    Text { text: "System monitor page colours"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    ThemeRow { kind: "colour"; key: "sys_bg"; label: "Background" }
+                    ThemeRow { kind: "colour"; key: "sys_label"; label: "Row names (CPU, GPU ...)" }
+                    ThemeRow { kind: "colour"; key: "sys_text"; label: "Numbers" }
+                    ThemeRow { kind: "colour"; key: "sys_good"; label: "Normal (temperatures, bars)" }
+                    ThemeRow { kind: "colour"; key: "sys_warn"; label: "Getting high" }
+                    ThemeRow { kind: "colour"; key: "sys_bad"; label: "Too high" }
+                    ThemeRow { kind: "colour"; key: "sys_track"; label: "Empty part of the bars" }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
                     Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Row { spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }

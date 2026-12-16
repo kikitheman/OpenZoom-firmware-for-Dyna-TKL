@@ -77,3 +77,13 @@ def test_describe_never_fails_on_an_unavailable_download_speed():
     s["net"] = ok
     assert S.describe(s, download_only=True)[-1] == "Download speed: 2.00 MB/s (psutil)"
     assert S.describe(s)[-1].startswith("Network speed: 2.00 MB/s (average")
+
+
+def test_system_page_colours_are_options():
+    o = T.options(sys_bg="#102030", sys_label="#112233", sys_text="#223344", sys_good="#00aa00", sys_warn="#aaaa00", sys_bad="#aa0000", sys_track="#303030")
+    ws = T.system_page(o, 0)
+    assert ws[0].fg == T.hex565("#102030")
+    assert any(w.type == T.T_TEXT and w.fg == T.hex565("#112233") for w in ws)
+    assert any(w.type == T.T_BAR and (w.fg, w.bg, w.alt, w.alt2) == tuple(T.hex565(c) for c in ("#00aa00", "#303030", "#aaaa00", "#aa0000")) for w in ws)
+    d = T.system_page(T.options(), 0)                       # the defaults keep the look the firmware's built-in page has
+    assert (d[0].fg, ) == (0, ) and any(w.type == T.T_BAR and w.bg == T.rgb565(32, 36, 40) for w in d)
