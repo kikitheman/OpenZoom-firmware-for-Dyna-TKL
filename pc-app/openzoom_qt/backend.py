@@ -69,9 +69,25 @@ class Backend(QObject):
     def progress(self):
         return self._progress
 
+    def attach_keyboard(self, kbd):
+        self.kbd = kbd
+        def sync():
+            self._connected, self._info = kbd.connected, kbd.info
+            self.connectionChanged.emit()
+            self.connectFinished.emit(kbd.connected, kbd.info)
+        kbd.connectionChanged.connect(sync)
+        def busy():
+            self._busy = kbd.busy
+            self.busyChanged.emit()
+        kbd.busyChanged.connect(busy)
+
     @Slot()
     def connect(self):
         """Look for the keyboard and read its version and layer count (reads only), on a worker thread."""
+        kbd = getattr(self, "kbd", None)
+        if kbd is not None:
+            kbd.connect()
+            return
         if self._busy:
             return
         self._busy = True

@@ -14,3 +14,9 @@ SettingRow 1.0 SettingRow.qml
 PageScroll 1.0 PageScroll.qml
 Field 1.0 Field.qml
 ThemeRow 1.0 ThemeRow.qml
+LabeledSlider 1.0 LabeledSlider.qml
+Notice 1.0 Notice.qml
+SettingToggle 1.0 SettingToggle.qml
+LightingPanel 1.0 LightingPanel.qml
+LayerLightPanel 1.0 LayerLightPanel.qml
+KeymapPanel 1.0 KeymapPanel.qml

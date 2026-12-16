@@ -1,19 +1,21 @@
 import QtQuick
 
-Item {
+PageScroll {
     id: p
     property int tab: 0
+    property var tabs: ["Keymap", "Lighting", "Layers", "Macros", "Advanced keys", "Per-key", "SOCD", "Keyboard settings"]
     Column { spacing: 16; width: parent.width
-        Segmented { model: ["Keymap", "Lighting", "Macros", "Advanced keys"]; current: p.tab; onPicked: (i) => p.tab = i }
         Card { width: parent.width
-            Column { spacing: 12; width: parent.width
-                Text { text: "Keyboard"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                Skeleton { width: parent.width; lines: [0.4, 0.65]; loading: backend.busy
-                    Text { text: backend.info; color: Theme.fg; font.pixelSize: 15 } }
-                MorphButton { id: conn; text: "Connect / refresh"; width: 280; progress: backend.progress; enabled: !backend.busy
-                    onClicked: { begin(); backend.connect() }
-                    Connections { target: backend; function onConnectFinished(ok, text) { conn.finish(ok ? "Connected" : "Not found", ok) } } }
+            Row { spacing: 16
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: kbd.connected ? Theme.good : Theme.dim }
+                Skeleton { anchors.verticalCenter: parent.verticalCenter; width: Math.max(200, p.width - 360); lines: [0.6]; loading: kbd.busy
+                    Text { text: kbd.info; color: Theme.fg; font.pixelSize: 15 } }
+                MorphButton { id: conn; anchors.verticalCenter: parent.verticalCenter; text: "Connect / refresh"; width: 240; enabled: !kbd.busy
+                    onClicked: { begin(); progress = 0.5; kbd.connect() }
+                    Connections { target: kbd; function onConnectionChanged() { if (conn.mode === "busy") { conn.progress = 1; conn.finish(kbd.connected ? "Connected" : "Not found", kbd.connected) } } } }
             } }
-        Text { text: ["Keymap", "Lighting", "Macros", "Advanced keys"][p.tab] + " page: not ported yet in this preview."; color: Theme.dim; font.pixelSize: 14 }
+        Flickable { width: parent.width; height: 44; contentWidth: seg.width; clip: true; interactive: contentWidth > width
+            Segmented { id: seg; model: p.tabs; current: p.tab; onPicked: (i) => p.tab = i } }
+        Loader { width: parent.width; source: ["KeymapPanel.qml", "LightingPanel.qml", "LayerLightPanel.qml", "MacrosPanel.qml", "ExtrasPanel.qml", "PerKeyPanel.qml", "SocdPanel.qml", "KeyboardSettingsPanel.qml"][p.tab] }
     }
 }

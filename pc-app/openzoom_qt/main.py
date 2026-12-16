@@ -26,6 +26,10 @@ def main(argv=None):
     themeb = ThemeBridge()
     engine.rootContext().setContextProperty("themeModel", themeb)
     engine.addImageProvider("themepreview", PreviewProvider(themeb))
+    from .kbdbridge import KeyboardBridge
+    kbdb = KeyboardBridge()
+    backend.attach_keyboard(kbdb)
+    engine.rootContext().setContextProperty("kbd", kbdb)
     from .gifbridge import GifBridge, GifProvider
     gifb = GifBridge()
     engine.rootContext().setContextProperty("gifModel", gifb)

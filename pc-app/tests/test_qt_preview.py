@@ -5,6 +5,7 @@ import sys
 import time
 
 import pytest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -43,6 +44,10 @@ def window(app, tmp_path, monkeypatch):
     backend.gifb = GifBridge()
     engine.rootContext().setContextProperty("gifModel", backend.gifb)
     engine.addImageProvider("gifframe", GifProvider(backend.gifb))
+    from openzoom_qt.kbdbridge import KeyboardBridge
+    backend.kbdb = KeyboardBridge()
+    backend.attach_keyboard(backend.kbdb)
+    engine.rootContext().setContextProperty("kbd", backend.kbdb)
     engine.addImportPath(QML)
     engine.load(QUrl.fromLocalFile(os.path.join(QML, "Main.qml")))
     assert engine.rootObjects(), warnings
@@ -234,4 +239,54 @@ def test_gif_page_loads_a_picture_and_uploads_over_usb(app, window, monkeypatch,
         if res:
             break
     assert res == [(True, "Uploaded")] and seen == [2048]
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def _wait(app, cond, n=80):
+    for _ in range(n):
+        pump(app, .03)
+        if cond():
+            return True
+    return False
+
+
+def _connected(app, backend):
+    from fakevia import FakeVia
+    fv = FakeVia()
+    k = backend.kbdb
+    k.open_fn = lambda: (fv.t, fv)
+    k.connect()
+    assert _wait(app, lambda: k.connected)
+    return k, fv
+
+
+def test_keyboard_connects_edits_lighting_layers_and_keymap(app, window):
+    win, backend, warnings = window
+    k, fv = _connected(app, backend)
+    assert k.layerCount == 4 and "Firmware" in k.info and backend.connected
+    win.setProperty("page", 1)
+    pump(app, .6)
+    k.setRgb("brightness", 200)
+    k.setRgb("hue", 99)
+    assert _wait(app, lambda: ("rgb", "brightness", (200,)) in fv.log and any(x[:2] == ("rgb", "color") for x in fv.log))
+    assert fv.rgb["hue"] == 99
+    k.saveLighting()
+    k.setLayerLight(1, "on", True)
+    k.setLayerLight(1, "hue", 120)
+    assert _wait(app, lambda: fv.ll[0]["on"] and fv.ll[0]["hue"] == 120)
+    k.saveSettings()
+    assert _wait(app, lambda: fv.saved == ["rgb", "tool"])
+    keys = k.keys(0)
+    assert len(keys) > 80 and keys[0]["label"]
+    k.assign(0, 5, 0x0029)
+    assert _wait(app, lambda: any(x[0] == "key" and x[4] == 0x0029 for x in fv.log))
+    assert k.parseCode("0x29") == 0x29 and k.parseCode("zz") == -1 and k.isRisky(0x7C00)
+    k.setOption("iso_enter", True)
+    assert _wait(app, lambda: fv.opts & 4)
+    k.resetKeymap()
+    assert _wait(app, lambda: ("reset",) in fv.log)
+    assert k.codes("All", "A") and "Basic" in k.categoryNames
+    for tab in (0, 1, 2):
+        win.setProperty("page", 1)
+        pump(app, .3)
     assert [w for w in warnings if "null" not in w] == []
