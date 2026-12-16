@@ -19,6 +19,15 @@ def main(argv=None):
     if sc != 100 and "QT_SCALE_FACTOR" not in os.environ:
         os.environ["QT_SCALE_FACTOR"] = str(sc / 100)           # the "UI scale" setting
     app = QGuiApplication(argv)
+    try:                                            # the window, title bar and taskbar icon
+        from PySide6.QtGui import QIcon
+        from openzoom_app import tray as _t
+        app.setWindowIcon(QIcon(_t.asset("openzoom.png")))
+        if os.name == "nt":                         # own taskbar identity, so Windows shows our icon and not Python's
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OpenZoom.TKLToolbox")
+    except Exception:
+        pass
     if not os.environ.get("OZ_QT_SHOT"):
         from openzoom_app import tray as _tray
         if not _tray.acquire_single_instance():      # another copy runs: it was asked to show its window
