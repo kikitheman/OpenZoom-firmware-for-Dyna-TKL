@@ -6,7 +6,7 @@
 // ZD_PERKEY: every LED shows its own colour from zd_perkey (set in the PC app).
 // Scaled by the current RGB brightness exactly like SOLID_COLOR: value 255 = full user brightness.
 RGB_MATRIX_EFFECT(ZD_PERKEY)
-// ZD_SNOW: white and ice-blue flakes fall down the keys and fade. Stateless: no per-LED RAM.
+// ZD_SNOW: flakes fall down the keys and fade, in the hue and saturation of the user's colour setting. Stateless: no per-LED RAM.
 RGB_MATRIX_EFFECT(ZD_SNOW)
 // ZD_AUDIO_PULSE / ZD_AUDIO_BARS: driven by the audio level the PC app sends (zd_audio.c, raw HID 0x2B).
 RGB_MATRIX_EFFECT(ZD_AUDIO_PULSE)
@@ -60,7 +60,7 @@ static bool ZD_SNOW(effect_params_t* params) {
             if (d < 8) b = scale8((uint8_t)(255 - ph), (uint8_t)(255 - d * 32));
         }
         if (b) {
-            hsv_t hsv = {.h = 140, .s = 60, .v = scale8(b, rgb_matrix_config.hsv.v)}; // pale ice-blue
+            hsv_t hsv = {.h = rgb_matrix_config.hsv.h, .s = rgb_matrix_config.hsv.s, .v = scale8(b, rgb_matrix_config.hsv.v)}; // the user's colour (low saturation = white flakes)
             rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
             rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
         } else {

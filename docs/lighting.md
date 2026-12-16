@@ -9,7 +9,7 @@ Choose them in the PC app, Keyboard page, Lighting, Effects (the Effect list). T
 | Id | Effect | What it does |
 |---|---|---|
 | 8 | Per-key colours (`ZD_PERKEY`) | Each LED has its own colour, set from the per-key tab. Not in the Effect list. |
-| 9 | Snow (`ZD_SNOW`) | White and ice-blue flakes start in the top row and fall down the keys, fading as they go. |
+| 9 | Snow (`ZD_SNOW`) | Flakes start in the top row and fall down the keys, fading as they go, in the hue and saturation of the colour setting (low saturation gives white flakes). |
 | 10 | Audio pulse (`ZD_AUDIO_PULSE`) | All keys light with the sound level, in your chosen colour. |
 | 11 | Audio bars (`ZD_AUDIO_BARS`) | 15 columns of keys rise from the bottom with the sound level, each column in its own hue. |
 

@@ -12,6 +12,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 - **[built]** GPU-drawn Qt Quick interface (`pc-app/openzoom_qt`, `requirements-qt.txt`) ported from the tkinter app: all pages, keyboard
   editors, program profiles, firmware update flows, tray and background services. Tested with fakes only; see docs/gpu-ui.md.
+- **[built]** Firmware: the Snow effect now uses the hue and saturation of the colour setting (it was fixed pale ice-blue, so the colour could not be
+  changed); low saturation still gives white flakes. Needs a keyboard firmware flash to take effect. Compiled only, not run on the keyboard.
 
 ## v1.0.0-rc.9 (release candidate, 2026-12-16)
 
