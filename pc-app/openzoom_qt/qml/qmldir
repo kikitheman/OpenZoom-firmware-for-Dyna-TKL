@@ -13,3 +13,4 @@ SpinField 1.0 SpinField.qml
 SettingRow 1.0 SettingRow.qml
 PageScroll 1.0 PageScroll.qml
 Field 1.0 Field.qml
+ThemeRow 1.0 ThemeRow.qml

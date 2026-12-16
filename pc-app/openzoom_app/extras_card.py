@@ -1,8 +1,11 @@
 """The "Screen extras" card of the Theme tab: built-in pages, weather, notification counts, now playing, timer, banners.
 
 Kept out of theme_tab.py so that file stays small.  `tab` is the ThemeTab (it has o, _card, _var, feeder, feed_msg)."""
-import tkinter as tk
-from tkinter import ttk
+try:
+    import tkinter as tk
+    from tkinter import ttk
+except ImportError:        # the GPU interface is packed without tkinter and only uses page_mask() from here
+    tk = ttk = None
 
 from . import screenextras as X, screenfeed, screentheme as T, settings, weather
 

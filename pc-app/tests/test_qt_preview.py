@@ -35,6 +35,10 @@ def window(app, tmp_path, monkeypatch):
     engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
     backend = Backend()
     engine.rootContext().setContextProperty("backend", backend)
+    from openzoom_qt.themebridge import ThemeBridge, PreviewProvider
+    backend.themeb = ThemeBridge()
+    engine.rootContext().setContextProperty("themeModel", backend.themeb)
+    engine.addImageProvider("themepreview", PreviewProvider(backend.themeb))
     engine.addImportPath(QML)
     engine.load(QUrl.fromLocalFile(os.path.join(QML, "Main.qml")))
     assert engine.rootObjects(), warnings
@@ -148,4 +152,45 @@ def test_screen_page_looks_up_and_sends_weather(app, window, monkeypatch):
     assert done == [(True, "Weather sent to the keyboard.")] and len(sent) == 1 and len(sent[0]) == 32
     win.setProperty("page", 2)
     pump(app, .5)
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_theme_page_previews_edits_and_sends(app, window, monkeypatch):
+    win, backend, warnings = window
+    tb = backend.themeb
+    assert tb.image is not None and tb.image.width() == 640 and tb.canSend
+    rev = tb.revision
+    tb.set("clock", "#ff0000")
+    tb.set("clock", "not a colour")                      # refused
+    assert tb.get("clock") == "#ff0000" and tb.preset == "Custom"
+    tb.set("clock_scale", 99)
+    assert tb.get("clock_scale") == 8                    # clamped like the classic tab
+    for _ in range(20):
+        pump(app, .05)
+    assert tb.revision > rev
+    tb.applyPreset("Classic")
+    assert tb.preset == "Classic"
+    tb.setState("page", tb.pages[0])
+    # sending: fake link, nothing touches a real screen
+    from openzoom_app import oza
+    from openzoom_app import hid as hidt
+    calls = []
+    monkeypatch.setattr(hidt, "find_raw_path", lambda: "fake")
+    class T_:
+        def __init__(self, p): pass
+        def close(self): pass
+    monkeypatch.setattr(hidt, "Transport", T_)
+    monkeypatch.setattr(oza, "UsbLink", lambda t: object())
+    monkeypatch.setattr(oza, "is_openzoom_screen", lambda link: True)
+    monkeypatch.setattr(oza, "upload", lambda link, img, progress=None, target=1, log=None: (calls.append(len(img)), progress(1.0)))
+    res = []
+    tb.finished.connect(lambda ok, text: res.append((ok, text)))
+    win.setProperty("page", 3)
+    pump(app, .6)
+    tb.send()
+    for _ in range(60):
+        pump(app, .05)
+        if res:
+            break
+    assert res and res[0][0] is True and len(calls) == 1
     assert [w for w in warnings if "null" not in w] == []

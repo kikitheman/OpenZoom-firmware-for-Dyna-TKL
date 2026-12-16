@@ -22,6 +22,10 @@ def main(argv=None):
     engine.addImportPath(os.path.join(here, "qml"))
     backend = Backend()
     engine.rootContext().setContextProperty("backend", backend)
+    from .themebridge import ThemeBridge, PreviewProvider
+    themeb = ThemeBridge()
+    engine.rootContext().setContextProperty("themeModel", themeb)
+    engine.addImageProvider("themepreview", PreviewProvider(themeb))
     engine.load(QUrl.fromLocalFile(os.path.join(here, "qml", "Main.qml")))
     if not engine.rootObjects():
         return 1
