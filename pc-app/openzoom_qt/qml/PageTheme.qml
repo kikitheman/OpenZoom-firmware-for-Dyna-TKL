@@ -14,13 +14,14 @@ PageScroll {
         function onProgress(f) { send.progress = f }
         function onFinished(ok, text) { send.progress = 1; send.finish(ok ? "Sent" : "Failed", ok) }
     }
-    GridLayout {
+    GridLayout { id: grid
         width: parent.width
-        columns: width < 1000 ? 1 : 2
+        property bool wideLayout: width >= 1000
+        columns: wideLayout ? 2 : 1
         columnSpacing: 14; rowSpacing: 14
 
         // ---------------------------------------------------------------- options
-        ColumnLayout { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; spacing: 14
+        ColumnLayout { Layout.fillWidth: true; Layout.row: grid.wideLayout ? 0 : 1; Layout.column: 0; Layout.alignment: Qt.AlignTop; spacing: 14
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
                     Text { text: "Pages on the screen"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
@@ -33,20 +34,6 @@ PageScroll {
                     ThemeRow { kind: "colour"; key: "sp_c1"; label: "Low" }
                     ThemeRow { kind: "colour"; key: "sp_c2"; label: "Middle" }
                     ThemeRow { kind: "colour"; key: "sp_c3"; label: "Top" }
-                } }
-            Card { Layout.fillWidth: true
-                Column { spacing: 8; width: parent.width
-                    Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                    Row { spacing: 12; height: 38
-                        Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 220; model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
-                            onPicked: (v) => themeModel.applyPreset(v) } }
-                    ThemeRow { key: "motion"; label: "Motion" }
-                    ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
-                    ThemeRow { key: "big_clock"; label: "Large clock" }
-                    Text { visible: themeModel.design !== ""; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
-                        text: themeModel.design + " is a picture design: it has its own colours and fonts, so the colour, background and font settings below do not change it (the screen font does)." }
-                    Repeater { model: themeModel.colours; ThemeRow { kind: "colour"; key: modelData[0]; label: modelData[1] } }
                 } }
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
@@ -133,7 +120,7 @@ PageScroll {
         }
 
         // ---------------------------------------------------------------- preview and send
-        ColumnLayout { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; spacing: 14
+        ColumnLayout { Layout.fillWidth: true; Layout.row: 0; Layout.column: grid.wideLayout ? 1 : 0; Layout.alignment: Qt.AlignTop; spacing: 14
             Card { Layout.fillWidth: true
                 Column { spacing: 10; width: parent.width
                     Text { text: "Preview"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
@@ -165,6 +152,20 @@ PageScroll {
                         Text { anchors.verticalCenter: parent.verticalCenter; text: "Connection"; color: Theme.fg; font.pixelSize: 14 }
                         Dropdown { id: cn; anchors.verticalCenter: parent.verticalCenter; width: 160; model: themeModel.connNames; current: "USB"
                             onPicked: (v) => { cn.current = v; themeModel.setState("conn", v) } } }
+                } }
+            Card { Layout.fillWidth: true
+                Column { spacing: 8; width: parent.width
+                    Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Row { spacing: 12; height: 38
+                        Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
+                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 220; model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
+                            onPicked: (v) => themeModel.applyPreset(v) } }
+                    ThemeRow { key: "motion"; label: "Motion" }
+                    ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
+                    ThemeRow { key: "big_clock"; label: "Large clock" }
+                    Text { visible: themeModel.design !== ""; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                        text: themeModel.design + " is a picture design: it has its own colours and fonts, so the colour, background and font settings below do not change it (the screen font does)." }
+                    Repeater { model: themeModel.colours; ThemeRow { kind: "colour"; key: modelData[0]; label: modelData[1] } }
                 } }
             Card { Layout.fillWidth: true
                 Column { id: lay; spacing: 8; width: parent.width
