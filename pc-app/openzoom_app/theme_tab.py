@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
-from . import screenflash as F, updater as U, brightness_card, designkit, designs, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme     # noqa: F401  (designs fills the list of presets)
+from . import layout_card, screenflash as F, updater as U, brightness_card, designkit, designs, extras_card, nowplaying_card, oza, screenbright, screenfeed, screentheme as T, settings, spectrum_card, theme     # noqa: F401  (designs fills the list of presets)
 
 BUILTIN = "Built-in pixel font"
 SYS_UBUNTU, SYS_OWN, SYS_PIXEL = "Ubuntu (default)", "Each look's own font", "Old pixel letters"
@@ -57,6 +57,7 @@ class ThemeTab(ttk.Frame):
         self._build_options(left)
         self._wheel_everywhere(left)
         self._build_preview(right)
+        layout_card.build(self, right)
         self._refresh_now()
         if self.o.get("live_feed"):
             self._feed_toggled()
@@ -513,9 +514,9 @@ class ThemeTab(ttk.Frame):
             self.after_cancel(self._job)
         self._job = self.after(150, self._refresh_now)
 
-    def _theme(self):
-        """The Theme for the current options; fonts are rendered once per (file, height, quality)."""
-        o = dict(self.o)
+    def _theme(self, o=None):
+        """The Theme for the current options (or for o); fonts are rendered once per (file, height, quality)."""
+        o = dict(self.o if o is None else o)
         key = tuple(o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp", "font_soft", "clock_font_try", "text_font_try"))
         if self._cache.get("key") != key:
             self._cache = {"key": key}
@@ -560,11 +561,13 @@ class ThemeTab(ttk.Frame):
             else:
                 px = T.render(img, self._state(), names.index(page), mask)
             pic = T.to_image(px).resize((640, 344))
+            pic = layout_card.mark(self, pic)
             self._photo = ImageTk.PhotoImage(pic)
             self.canvas.config(image=self._photo)
             self.size_text.set("Theme size %d KB of %d KB" % (max(1, len(img) // 1024), T.MAX_IMAGE // 1024))
             self.send_btn.config(state="disabled" if self._busy else "normal")
             self._img = img
+            layout_card.refresh(self)
         except T.ThemeError as e:
             self._img = None
             self.size_text.set(str(e))

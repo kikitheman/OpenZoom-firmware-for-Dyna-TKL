@@ -1325,6 +1325,7 @@ def to_image(px):
 # ---------------------------------------------------------------- options, presets and layout
 
 DEFAULT_OPTIONS = {
+    "layout": {},                                    # edits of single widgets (apply_layout); always replaced, never changed in place
     "bg": "#000000", "clock": "#ffff00", "accent": "#00ffff", "text": "#ffffff", "dim": "#808080",
     "caps": "#ffff00", "charging": "#00ff00", "low": "#ff0000",
     "hour12": False, "seconds": True, "ampm": False,
@@ -1546,11 +1547,86 @@ def spots_without_room(o: dict) -> list:
 
 def theme_from_options(o: dict) -> Theme:
     """The options (see DEFAULT_OPTIONS) -> a Theme. With no custom font and the Classic options the result draws
-    exactly what the screen shows without a theme."""
+    exactly what the screen shows without a theme. o["layout"] moves, resizes, recolours or hides single widgets (apply_layout)."""
     th = _from_options(o)
     system = system_font(o)
     th.system = sysfont.PIXEL if system is sysfont.PIXELS else None if system is sysfont.default() else system
+    apply_layout(th, o.get("layout"))
     return th
+
+
+# ---------------------------------------------------------------- the layout editor: single widgets of a finished theme
+_FIXED = (T_PAGE, T_BACKDROP, T_MOTION)         # never listed or moved: page markers and backgrounds
+
+
+def layout_items(theme: "Theme") -> list:
+    """The movable widgets of a theme, in drawing order: [{"key", "page", "name", "text", "x", "y", "scale", "fg", "w", "h"}].
+    key = "p<page>:<type>:<number among the widgets of that type on the page>", stable while the theme's options do not change."""
+    out, page, seen = [], 0, {}
+    for w in theme.widgets:
+        if w.type == T_PAGE:
+            page += 1
+            seen = {}
+            continue
+        if w.type in _FIXED:
+            continue
+        n = seen[w.type] = seen.get(w.type, 0) + 1
+        out.append({"key": "p%d:%d:%d" % (page, w.type, n), "page": page, "name": T_NAMES.get(w.type, "widget"), "text": w.text,
+                    "x": w.x, "y": w.y, "scale": w.scale, "fg": to_hex(w.fg), "w": w.w, "h": w.h, "type": w.type})
+    return out
+
+
+def clean_layout(layout) -> dict:
+    """Only well-formed entries survive: x 0..319, y 0..171, scale 1..8, fg '#rrggbb', hide a bool."""
+    out = {}
+    for key, v in (layout if isinstance(layout, dict) else {}).items():
+        if not isinstance(key, str) or not isinstance(v, dict):
+            continue
+        e = {}
+        for k, lo, hi in (("x", 0, WIDTH - 1), ("y", 0, HEIGHT - 1), ("scale", 1, 8)):
+            try:
+                if k in v:
+                    e[k] = max(lo, min(hi, int(v[k])))
+            except (TypeError, ValueError):
+                pass
+        if isinstance(v.get("fg"), str) and len(v["fg"].lstrip("#")) == 6:
+            try:
+                hex565(v["fg"])
+                e["fg"] = v["fg"]
+            except (ThemeError, ValueError):
+                pass
+        if v.get("hide") is True:
+            e["hide"] = True
+        if e:
+            out[key] = e
+    return out
+
+
+def apply_layout(theme: "Theme", layout) -> None:
+    """Applies the edits of `layout` (see layout_items) to the widgets of `theme` in place; unknown keys are ignored."""
+    lay = clean_layout(layout)
+    if not lay:
+        return
+    keep, page, seen = [], 0, {}
+    for w in theme.widgets:
+        if w.type == T_PAGE:
+            page += 1
+            seen = {}
+            keep.append(w)
+            continue
+        if w.type in _FIXED:
+            keep.append(w)
+            continue
+        n = seen[w.type] = seen.get(w.type, 0) + 1
+        e = lay.get("p%d:%d:%d" % (page, w.type, n))
+        if e:
+            if e.get("hide"):
+                continue
+            w.x, w.y, w.scale = e.get("x", w.x), e.get("y", w.y), e.get("scale", w.scale)
+            if "fg" in e:
+                w.fg = hex565(e["fg"])
+        keep.append(w)
+    theme.widgets = keep
 
 
 def _from_options(o: dict) -> Theme:
