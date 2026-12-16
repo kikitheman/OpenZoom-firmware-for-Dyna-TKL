@@ -88,8 +88,9 @@ class SettingsTab(ttk.Frame):
         spin(a, 1, "UI scale", "ui_scale", 75, 200, "%  (75-200)", 5)
         spin(a, 2, "Font size", "font_size", 9, 24, "px  (default 13)")
         combo(a, 3, "Theme", "theme", ["dark", "light", "system"])
-        self.restart_lbl = ttk.Label(a, text="", foreground="#d97706", wraplength=300, justify="left")
-        self.restart_lbl.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self._build_look(a)
+        self.restart_lbl = ttk.Label(a, text="", foreground=theme.colors()["amber"], wraplength=300, justify="left")
+        self.restart_lbl.grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
         self.restart_btn = ttk.Button(a, text="Restart now to apply", command=self.restart)
 
         s = card(0, 1, "Startup")
@@ -232,10 +233,68 @@ class SettingsTab(ttk.Frame):
         self._sensors_run(hwsensors.uninstall, "Full sensors removed")
 
     # ------------------------------------------------------------------
+    DEFAULT_FONT = "(system default)"
+
+    def _build_look(self, a):
+        """Accent colour (presets or any colour) and the app's typeface (any installed font). Both apply after a restart."""
+        ttk.Label(a, text="Accent colour").grid(row=4, column=0, sticky="w", pady=3)
+        self.v["accent"] = tk.StringVar()
+        row = ttk.Frame(a, style="CardIn.TFrame")
+        row.grid(row=4, column=1, columnspan=2, sticky="w", padx=10, pady=3)
+        self._swatches = {}
+        for name, hexc in theme.ACCENTS:
+            b = tk.Label(row, bg=hexc, width=3, height=1, cursor="hand2", bd=2, relief="flat", highlightthickness=0)
+            b.pack(side="left", padx=2)
+            b.bind("<Button-1>", lambda e, h=hexc: self._set_accent(h))
+            self._swatches[hexc] = b
+        pick = ttk.Button(row, text="Other...", command=self._pick_accent)
+        pick.pack(side="left", padx=(8, 0))
+        ttk.Label(a, text="Typeface").grid(row=5, column=0, sticky="w", pady=3)
+        self.v["ui_font"] = tk.StringVar()
+        from tkinter import font as tkfont
+        fams = sorted({f for f in tkfont.families(self) if not f.startswith("@")}, key=str.lower)
+        cb = ttk.Combobox(a, textvariable=self.v["ui_font"], values=[self.DEFAULT_FONT] + fams, width=24)
+        cb.grid(row=5, column=1, columnspan=2, sticky="w", padx=10, pady=3)
+        cb.bind("<<ComboboxSelected>>", lambda e: self._set_font())
+        cb.bind("<Return>", lambda e: self._set_font())
+        cb.bind("<FocusOut>", lambda e: self._set_font())
+
+    def _set_accent(self, hexc):
+        self.v["accent"].set(hexc)
+        self._mark_accent()
+        self._commit("accent")
+
+    def _mark_accent(self):
+        cur = str(self.v["accent"].get()).lower()
+        for h, b in self._swatches.items():
+            b.config(relief="solid" if h == cur else "flat", bd=2 if h == cur else 2)
+
+    def _pick_accent(self):
+        from tkinter import colorchooser
+        got = colorchooser.askcolor(color=self.v["accent"].get() or theme.DEFAULT_ACCENT, title="Accent colour")
+        if got and got[1]:
+            self._set_accent(got[1])
+
+    def _set_font(self):
+        name = self.v["ui_font"].get().strip()
+        if name == self.DEFAULT_FONT:
+            self._loading = True
+            self.v["ui_font"].set("")
+            self._loading = False
+            name = ""
+        self._commit("ui_font")
+        if not name:
+            self._loading = True
+            self.v["ui_font"].set(self.DEFAULT_FONT)
+            self._loading = False
+
     def load(self):
         self._loading = True
         for k, var in self.v.items():
             var.set(settings.get(k))
+        if not self.v["ui_font"].get():
+            self.v["ui_font"].set(self.DEFAULT_FONT)
+        self._mark_accent()
         if sys.platform == "win32":  # the registry is the truth for the startup entry
             from . import tray
             self.v["start_with_windows"].set(tray.startup_enabled())
@@ -253,10 +312,10 @@ class SettingsTab(ttk.Frame):
         if settings.load().get(key) == val:
             return
         settings.update(**{key: val})
-        if key in ("ui_scale", "font_size", "theme"):
+        if key in ("ui_scale", "font_size", "theme", "accent", "ui_font"):
             self.restart_lbl.config(text="Appearance changes apply after restarting the app.")
             self.restart_lbl.grid()
-            self.restart_btn.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+            self.restart_btn.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 0))
         self.app.pref_changed(key, val)
 
     def reset(self):
@@ -269,7 +328,7 @@ class SettingsTab(ttk.Frame):
         from . import screenbright
         threading.Thread(target=screenbright.sync().push, daemon=True).start()   # the screen gets the default level too
         self.restart_lbl.config(text="Appearance changes apply after restarting the app.")
-        self.restart_btn.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.restart_btn.grid(row=7, column=0, columnspan=3, sticky="w", pady=(6, 0))
         for k in settings.DEFAULTS:
             self.app.pref_changed(k, settings.get(k))
 

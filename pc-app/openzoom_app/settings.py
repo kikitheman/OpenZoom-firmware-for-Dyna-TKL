@@ -42,6 +42,8 @@ DEFAULTS = {
     "ui_scale": 100,            # percent, 75..200
     "font_size": 13,            # base font, pixels
     "theme": "system",          # dark | light | system
+    "accent": "#ff8a3d",        # accent colour, #rrggbb (Settings > Appearance)
+    "ui_font": "",              # the name of an installed font for the app's text; "" = the system's
     "start_last_tab": True,
     "last_tab": 0,
     "remember_window": True,
@@ -78,6 +80,11 @@ def sanitize(key, value):
         return max(lo, min(hi, v))
     if key == "theme":
         return value if value in ("dark", "light", "system") else d
+    if key == "accent":
+        import re
+        return value.lower() if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else d
+    if key == "ui_font":
+        return value.strip()[:80] if isinstance(value, str) else d
     if key == "weather_units":
         return value if value in ("C", "F") else d
     if key == "geometry":

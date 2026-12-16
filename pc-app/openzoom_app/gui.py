@@ -32,9 +32,9 @@ except Exception:  # drag and drop is optional
     TkinterDnD, DND_FILES = None, None
     _Base = tk.Tk
 
-CHIP = {  # status chip colours (background); white text on all
-    "Idle": "#5b6470", "Ready": "#2563eb", "Connecting": "#b45309",
-    "Uploading": "#7c3aed", "Done": "#15803d", "Error": "#b91c1c",
+CHIP = {  # colour of the status dot
+    "Idle": "#7b8494", "Ready": "#4c8dff", "Connecting": "#f5a524",
+    "Uploading": "#8b7cf6", "Done": "#30d18c", "Error": "#f26d6d",
 }
 # OpenZoom screen firmware only: Auto loses detail step by step until the animation fits the screen's 4.8 MB.
 COMPRESSION = ("Auto (fit the screen)", "Lossless only")
@@ -51,7 +51,7 @@ class App(_Base):
             self.tk.call("tk", "scaling", base * scale / 100.0)  # point-sized and "character" based sizes follow the UI scale
         except tk.TclError:
             pass
-        theme.apply(self, theme.resolve_mode(settings.get("theme")), fsize, scale)
+        theme.apply(self, theme.resolve_mode(settings.get("theme")), fsize, scale, settings.get("accent"), settings.get("ui_font"))
         self.title("OpenZoomTKL Toolbox")
         self.minsize(860, 560)
         geo = settings.fit_geometry(settings.get("geometry"), self.winfo_screenwidth(), self.winfo_screenheight()) \
@@ -85,11 +85,14 @@ class App(_Base):
         self.side.pack(fill="y", side="left")
         content = ttk.Frame(self)
         content.pack(fill="both", expand=True, side="left")
-        head = ttk.Frame(content, padding=(pad + 6, 10, pad, 4))
+        head = ttk.Frame(content, padding=(pad + 6, 12, pad, 8))
         head.pack(fill="x")
-        self.page_title = ttk.Label(head, text="GIF Upload", style="Title.TLabel", font=theme.font(22, True))
+        tk.Frame(head, bg=theme.colors()["accent"], width=5).pack(side="left", fill="y", pady=2)      # the accent mark
+        titles = ttk.Frame(head)
+        titles.pack(side="left", padx=(14, 0))
+        self.page_title = ttk.Label(titles, text="GIF Upload", style="Title.TLabel", font=theme.font(28, True))
         self.page_title.pack(anchor="w")
-        self.page_sub = ttk.Label(head, text="", style="Sub.TLabel", font=theme.font(12))
+        self.page_sub = ttk.Label(titles, text="", style="Sub.TLabel", font=theme.font(12))
         self.page_sub.pack(anchor="w")
         nb = ttk.Notebook(content, style="Hidden.TNotebook")
         nb.pack(fill="both", expand=True)
@@ -184,9 +187,11 @@ class App(_Base):
 
         # ---- status bar
         bar = self.statusbar
-        self.chip = tk.Label(bar, textvariable=self.status, fg="white", bg=CHIP["Idle"],
-                             font=theme.font(12, True), padx=14, pady=3)
-        self.chip.pack(side="left")
+        d = int(12 * theme._scale / 100) + 2
+        self.chip = tk.Canvas(bar, width=d, height=d, highlightthickness=0, bd=0, bg=theme.colors()["bg"])     # the status dot
+        self.chip.pack(side="left", padx=(0, 8))
+        self._dot = self.chip.create_oval(1, 1, d - 1, d - 1, fill=CHIP["Idle"], outline="")
+        ttk.Label(bar, textvariable=self.status, font=theme.font(12, True)).pack(side="left")
         self.detail = ttk.Label(bar, text="Not connected", foreground="gray")
         self.detail.pack(side="left", padx=10)
         ttk.Label(bar, text="OpenZoomTKL Toolbox " + __import__("openzoom_app").__version__, foreground="gray").pack(side="right")
@@ -233,8 +238,9 @@ class App(_Base):
     ICONS = ("\u25a3", "\u2328", "\u25ad", "\u2726", "\u2699")          # one small symbol per page
 
     def _build_nav(self, nb):
-        """The sidebar: a logo tile and the name, then one row per page with a symbol and a bar on the left of the chosen one."""
+        """The sidebar: a logo tile and the name, then one pill-shaped row per page (a filled pill on the chosen one)."""
         c = theme.colors()
+        z = theme._scale / 100.0
         brand = tk.Frame(self.side, bg=c["side"])
         brand.pack(fill="x", padx=6, pady=(0, 26))
         tile = tk.Label(brand, text="OZ", bg=c["accent"], fg=c["accent_fg"], font=theme.font(14, True), width=3, pady=5)
@@ -246,34 +252,34 @@ class App(_Base):
         ttk.Label(self.side, text="MENU", style="Section.TLabel").pack(anchor="w", padx=10, pady=(0, 6))
         self.nav_var = tk.IntVar(value=0)
         self._nav_rows = []
+        w, h = int(200 * z), int(44 * z)
+        pics = theme._pics[0]
+        self._nav_img = {"on": pics.pill(w, h, "on"), "hover": pics.pill(w, h, "hover")}
         for i, (name, _) in enumerate(self.PAGES):
-            row = tk.Frame(self.side, bg=c["side"], cursor="hand2")
-            row.pack(fill="x", pady=2)
-            bar = tk.Frame(row, bg=c["side"], width=4)
-            bar.pack(side="left", fill="y")
-            icon = tk.Label(row, text=self.ICONS[i % len(self.ICONS)], bg=c["side"], fg=c["dim"], font=theme.font(15), width=2)
-            icon.pack(side="left", padx=(12, 2), pady=9)
-            text = tk.Label(row, text=name, bg=c["side"], fg=c["dim"], font=theme.font(14, True), anchor="w")
-            text.pack(side="left", fill="x", expand=True)
-            for w in (row, icon, text):
-                w.bind("<Button-1>", lambda e, i=i: nb.select(i))
-                w.bind("<Enter>", lambda e, i=i: self._nav_paint(i, hover=True))
-                w.bind("<Leave>", lambda e, i=i: self._nav_paint(i))
-            self._nav_rows.append((row, bar, icon, text))
+            cv = tk.Canvas(self.side, width=w, height=h, bg=c["side"], highlightthickness=0, bd=0, cursor="hand2")
+            cv.pack(pady=3)
+            bg = cv.create_image(0, 0, anchor="nw", image=self._nav_img["on"], state="hidden")
+            icon = cv.create_text(int(26 * z), h // 2, text=self.ICONS[i % len(self.ICONS)], fill=c["dim"], font=theme.font(15))
+            text = cv.create_text(int(48 * z), h // 2, text=name, fill=c["dim"], font=theme.font(14, True), anchor="w")
+            cv.bind("<Button-1>", lambda e, i=i: nb.select(i))
+            cv.bind("<Enter>", lambda e, i=i: self._nav_paint(i, hover=True))
+            cv.bind("<Leave>", lambda e, i=i: self._nav_paint(i))
+            self._nav_rows.append((cv, bg, icon, text))
         ttk.Frame(self.side, style="Side.TFrame").pack(fill="y", expand=True)
         ttk.Label(self.side, text="Open source - GPL-3.0", style="Tag.TLabel", font=theme.font(11)).pack(anchor="w", padx=10)
         self._nav_paint_all()
 
     def _nav_paint(self, i, hover=False):
         c = theme.colors()
-        row, bar, icon, text = self._nav_rows[i]
+        cv, bg, icon, text = self._nav_rows[i]
         on = self.nav_var.get() == i
-        bg = c["nav_sel"] if on else c["btn"] if hover else c["side"]
-        for w in (row, icon, text):
-            w.config(bg=bg)
-        bar.config(bg=c["accent"] if on else bg)
-        icon.config(fg=c["accent"] if on else c["fg"] if hover else c["dim"])
-        text.config(fg=c["fg"] if on else c["fg"] if hover else c["dim"])
+        if on or hover:
+            cv.itemconfigure(bg, image=self._nav_img["on" if on else "hover"], state="normal")
+        else:
+            cv.itemconfigure(bg, state="hidden")
+        fg = c["accent_fg"] if on else c["fg"] if hover else c["dim"]
+        cv.itemconfigure(icon, fill=fg)
+        cv.itemconfigure(text, fill=fg)
 
     def _nav_paint_all(self):
         for i in range(len(self._nav_rows)):
@@ -409,7 +415,7 @@ class App(_Base):
 
     def set_status(self, state, detail=""):
         self.status.set(state)
-        self.chip.config(bg=CHIP.get(state, CHIP["Idle"]))
+        self.chip.itemconfigure(self._dot, fill=CHIP.get(state, CHIP["Idle"]))
         self.detail.config(text=detail)
 
     def toggle_log(self):
