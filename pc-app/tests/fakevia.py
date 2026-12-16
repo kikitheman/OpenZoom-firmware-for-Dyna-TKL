@@ -40,3 +40,29 @@ class FakeVia:
     def get_keycode(self, l, r, c): return self.km[l][r][c]
     def set_keycode(self, l, r, c, code): self.km[l][r][c] = code; self.log.append(("key", l, r, c, code))
     def reset_keymap(self): self.log.append(("reset",))
+
+    # macros, advanced keys, SOCD, keyboard settings
+    def macro_read(self): return bytes(self.macro)
+    def macro_write(self, old, new): self.macro = bytearray(new); self.log.append(("macro", len(new)))
+    def extras_get(self, t, i): return getattr(self, "_ex", {}).get((t, i), bytes(__import__("openzoom_app.extras", fromlist=["x"]).SIZES[t]))
+    def extras_set(self, t, i, d): self.__dict__.setdefault("_ex", {})[(t, i)] = bytes(d); self.log.append(("extras", t, i))
+    def socd_get(self): return getattr(self, "_socd", {"mode": 1, "enabled": False, "pairs": [(0, 0)] * 4})
+    def socd_set(self, mode, enabled, pairs): self._socd = {"mode": mode, "enabled": enabled, "pairs": list(pairs)}; self.log.append(("socd", mode, enabled))
+    def tool_get(self):
+        return getattr(self, "_tool", {"usb_rate": 1, "debounce_ms": 5, "debounce_mode": 1, "deep_sleep_min": 10, "lights_s": 60, "screen_min": 0, "dim_s": 20})
+    def tool_set(self, sub, value): self.log.append(("tool", sub, value))
+    def enter_dfu(self): self.log.append(("dfu",))
+
+
+class FakePerKey:
+    def __init__(self, t):
+        self.colors = [(255, 255, 255)] * 100
+        self.mode_on = False
+        self.saved = False
+        self.writes = []
+
+    def info(self): return {"mode": 5 if self.mode_on else 0, "effect_id": 5, "saved": self.saved}
+    def read_all(self): return list(self.colors)
+    def mode(self, on): self.mode_on = on
+    def write(self, colors, dirty): self.colors = list(colors); self.writes.append(sorted(dirty))
+    def save(self): self.saved = True

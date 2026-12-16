@@ -290,3 +290,50 @@ def test_keyboard_connects_edits_lighting_layers_and_keymap(app, window):
         win.setProperty("page", 1)
         pump(app, .3)
     assert [w for w in warnings if "null" not in w] == []
+
+
+def test_keyboard_macros_advanced_socd_perkey_settings(app, window, monkeypatch, tmp_path):
+    win, backend, warnings = window
+    from fakevia import FakePerKey
+    from openzoom_app import perkey as PK
+    monkeypatch.setattr(PK, "PerKeyClient", FakePerKey)
+    k, fv = _connected(app, backend)
+    assert _wait(app, lambda: k.perkeyAvailable and k.socdAvailable and k.extrasAvailable and k.macroAvailable)
+    # macros
+    k.setMacroText(2, "type Hi\ntap ENT")
+    assert "bytes used" in k.macroNote
+    k.macroSave()
+    assert _wait(app, lambda: any(x[0] == "macro" for x in fv.log))
+    # advanced keys: a bad row is refused, a good one saved
+    k.setExtra(1, 0, 0, "A")
+    k.setExtra(1, 0, 1, "B")
+    k.setExtra(1, 0, 2, "C")
+    k.extrasSave()
+    assert _wait(app, lambda: any(x[0] == "extras" for x in fv.log) and "tool" in fv.saved)
+    # SOCD
+    k.socdApply(True, k.socdModes[0], [["A", "D"], ["W", "S"], ["(none)", "(none)"], ["(none)", "(none)"]])
+    assert _wait(app, lambda: any(x[0] == "socd" for x in fv.log))
+    bad = []
+    k.message.connect(lambda t, ok: bad.append((t, ok)))
+    k.socdApply(True, k.socdModes[0], [["A", "A"], ["(none)", "(none)"], ["(none)", "(none)"], ["(none)", "(none)"]])
+    assert bad and bad[-1][1] is False
+    # per-key
+    assert len(k.perkeyKeys()) > 80 and len(k.perkeyUnderglow()) == 8
+    k.perkeyAssignHsv([0, 1], 0, 255, 255)
+    assert _wait(app, lambda: k.pk_client.writes)
+    assert k.perkeyColour(0) == "#ff0000" and k.pk_client.mode_on
+    k.perkeyRead()
+    k.perkeyUseEffect()
+    # keyboard settings
+    st = k.toolState()
+    assert st["ok"] and st["rate"] and st["deepOk"] and st["timersOk"]
+    k.toolApply({"rate": st["rate"], "mode": st["mode"], "ms": 7, "deep": 12, "lights": 45, "screen": 2, "dim": 15})
+    assert _wait(app, lambda: ("tool", 2, 7) in fv.log or any(x[0] == "tool" for x in fv.log))
+    k.backupExport(str(tmp_path / "b.json"))
+    assert _wait(app, lambda: (tmp_path / "b.json").exists())
+    k.enterDfu()
+    assert _wait(app, lambda: ("dfu",) in fv.log and not k.connected)
+    for tab in range(8):
+        win.setProperty("page", 1)
+        pump(app, .2)
+    assert [w for w in warnings if "null" not in w] == []

@@ -20,3 +20,8 @@ SettingToggle 1.0 SettingToggle.qml
 LightingPanel 1.0 LightingPanel.qml
 LayerLightPanel 1.0 LayerLightPanel.qml
 KeymapPanel 1.0 KeymapPanel.qml
+MacrosPanel 1.0 MacrosPanel.qml
+ExtrasPanel 1.0 ExtrasPanel.qml
+SocdPanel 1.0 SocdPanel.qml
+PerKeyPanel 1.0 PerKeyPanel.qml
+KeyboardSettingsPanel 1.0 KeyboardSettingsPanel.qml
