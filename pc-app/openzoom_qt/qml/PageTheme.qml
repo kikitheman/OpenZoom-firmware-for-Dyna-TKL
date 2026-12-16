@@ -49,11 +49,11 @@ PageScroll {
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
                     Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                    Row { spacing: 12; height: 38
+                    Row { width: parent.width; spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 220; model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
+                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(220, parent.width - 110 - 190 - 24)); model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
                             onPicked: (v) => themeModel.applyPreset(v) }
-                        MorphButton { id: send; anchors.verticalCenter: parent.verticalCenter; text: "Send theme to screen"; width: 230; enabled: themeModel.canSend
+                        MorphButton { id: send; anchors.verticalCenter: parent.verticalCenter; text: "Send theme to screen"; width: 190; enabled: themeModel.canSend
                             onClicked: { begin(); themeModel.send() } } }
                     ThemeRow { key: "motion"; label: "Motion" }
                     ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
@@ -99,9 +99,9 @@ PageScroll {
                     ThemeRow { kind: "pick"; key: "date_format"; label: "Date format"; choices: themeModel.dateFormats }
                     Text { text: "Also show on the main page"; color: Theme.fg; font.pixelSize: 14 }
                     Repeater { model: [["spot_top", "Top, by the battery"], ["spot_mid", "Below the clock"], ["spot_low", "Bottom middle"]]
-                        Row { spacing: 12; height: 38
+                        Row { width: parent.width; spacing: 12; height: 38
                             Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: modelData[1]; color: Theme.fg; font.pixelSize: 13; wrapMode: Text.WordWrap }
-                            Dropdown { id: sp; anchors.verticalCenter: parent.verticalCenter; width: 240; model: themeModel.spotNames; popupHeight: 300
+                            Dropdown { id: sp; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, Math.min(240, parent.width - 122)); model: themeModel.spotNames; popupHeight: 300
                                 current: themeModel.spot(modelData[0])
                                 Connections { target: themeModel; function onOptionsChanged() { sp.current = themeModel.spot(modelData[0]) } }
                                 onPicked: (v) => { themeModel.setSpot(modelData[0], v); sp.current = v } } } }
@@ -111,17 +111,17 @@ PageScroll {
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
                     Text { text: "Fonts"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                    Row { spacing: 12; height: 38
+                    Row { width: parent.width; spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Screen font"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { id: sf; anchors.verticalCenter: parent.verticalCenter; width: 240; popupHeight: 340; model: themeModel.screenFonts
+                        Dropdown { id: sf; anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 130 - 24)); popupHeight: 340; model: themeModel.screenFonts
                             current: themeModel.screenFontLabel()
                             Connections { target: themeModel; function onOptionsChanged() { sf.current = themeModel.screenFontLabel() } }
                             onPicked: (v) => { themeModel.setScreenFont(sf.model.indexOf(v)); sf.current = v } }
                         MorphButton { anchors.verticalCenter: parent.verticalCenter; text: "Font file..."; width: 130; onClicked: { fontDlg.which = "screen"; fontDlg.open() } } }
                     Repeater { model: [["clock", "Clock font"], ["text", "Text font"]]
-                        Row { spacing: 12; height: 38
+                        Row { width: parent.width; spacing: 12; height: 38
                             Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: modelData[1]; color: Theme.fg; font.pixelSize: 14 }
-                            Dropdown { id: fd; anchors.verticalCenter: parent.verticalCenter; width: 240; popupHeight: 340; model: themeModel.fontNames
+                            Dropdown { id: fd; anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 130 - 24)); popupHeight: 340; model: themeModel.fontNames
                                 current: themeModel.fontLabel(modelData[0])
                                 Connections { target: themeModel; function onOptionsChanged() { fd.current = themeModel.fontLabel(modelData[0]) } }
                                 onPicked: (v) => { themeModel.setFont(modelData[0], v); fd.current = v } }
@@ -129,9 +129,9 @@ PageScroll {
                     ThemeRow { kind: "spin"; key: "clock_font_px"; label: "Clock font height"; from: 8; to: 64 }
                     ThemeRow { kind: "spin"; key: "text_font_px"; label: "Text font height"; from: 8; to: 64 }
                     ThemeRow { kind: "spin"; key: "font_soft"; label: "Rounded (0 to 3)"; from: 0; to: 3 }
-                    Row { spacing: 12; height: 38
+                    Row { width: parent.width; spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Quality"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { id: ql; anchors.verticalCenter: parent.verticalCenter; width: 240; model: themeModel.qualityNames
+                        Dropdown { id: ql; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, Math.min(240, parent.width - 122)); model: themeModel.qualityNames
                             current: model[themeModel.qualityIndex()]
                             onPicked: (v) => { themeModel.setQuality(ql.model.indexOf(v)); ql.current = v } } }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
@@ -140,7 +140,7 @@ PageScroll {
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
                     Text { text: "Theme file"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
-                    Row { spacing: 8
+                    Flow { width: parent.width; spacing: 8
                         MorphButton { text: "Save theme to file..."; width: 220; onClicked: saveDlg.open() }
                         MorphButton { text: "Load theme from file..."; width: 230; onClicked: loadDlg.open() } }
                 } }
@@ -151,22 +151,25 @@ PageScroll {
                     Text { text: "Layout"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
                         text: "Click a part in the preview (or choose it here) and drag it, or set its place with the numbers. Works on the status page and the theme's own pages; the built-in pages (weather, notifications...) are fixed." }
-                    Dropdown { id: lp; width: 360; popupHeight: 300; model: themeModel.layoutList.map(function (e) { return e[1] })
+                    Dropdown { id: lp; width: Math.min(360, parent.width); popupHeight: 300; model: themeModel.layoutList.map(function (e) { return e[1] })
                         current: { var l = themeModel.layoutList.filter(function (e) { return e[0] === themeModel.layoutSelected }); return l.length ? l[0][1] : "Choose a part" }
                         onPicked: (v) => themeModel.layoutSelect(themeModel.layoutList[model.indexOf(v)][0]) }
-                    Row { spacing: 10; height: 38; enabled: themeModel.layoutSelected !== ""
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Across"; color: Theme.dim; font.pixelSize: 13 }
-                        SpinField { anchors.verticalCenter: parent.verticalCenter; from: 0; to: 319; value: lay.vals.x; onEdited: (v) => themeModel.layoutEdit("x", v) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Down"; color: Theme.dim; font.pixelSize: 13 }
-                        SpinField { anchors.verticalCenter: parent.verticalCenter; from: 0; to: 171; value: lay.vals.y; onEdited: (v) => themeModel.layoutEdit("y", v) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Size"; color: Theme.dim; font.pixelSize: 13 }
-                        SpinField { anchors.verticalCenter: parent.verticalCenter; from: 1; to: 8; value: lay.vals.scale; onEdited: (v) => themeModel.layoutEdit("scale", v) } }
+                    Flow { width: parent.width; spacing: 10; enabled: themeModel.layoutSelected !== ""
+                        Row { spacing: 8; height: 38
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Across"; color: Theme.dim; font.pixelSize: 13 }
+                            SpinField { anchors.verticalCenter: parent.verticalCenter; from: 0; to: 319; value: lay.vals.x; onEdited: (v) => themeModel.layoutEdit("x", v) } }
+                        Row { spacing: 8; height: 38
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Down"; color: Theme.dim; font.pixelSize: 13 }
+                            SpinField { anchors.verticalCenter: parent.verticalCenter; from: 0; to: 171; value: lay.vals.y; onEdited: (v) => themeModel.layoutEdit("y", v) } }
+                        Row { spacing: 8; height: 38
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: "Size"; color: Theme.dim; font.pixelSize: 13 }
+                            SpinField { anchors.verticalCenter: parent.verticalCenter; from: 1; to: 8; value: lay.vals.scale; onEdited: (v) => themeModel.layoutEdit("scale", v) } } }
                     SettingToggle { text: "Hide it"; enabled: themeModel.layoutSelected !== ""; checked: lay.vals.hide; onToggled: (v) => themeModel.layoutEdit("hide", v) }
                     Row { spacing: 8; height: 38; enabled: themeModel.layoutSelected !== ""
                         Text { anchors.verticalCenter: parent.verticalCenter; text: "Colour"; color: Theme.dim; font.pixelSize: 13 }
                         Field { id: lc; anchors.verticalCenter: parent.verticalCenter; width: 110; text: lay.vals.fg; placeholder: "#rrggbb" }
                         MorphButton { anchors.verticalCenter: parent.verticalCenter; text: "Apply"; width: 90; onClicked: themeModel.layoutEdit("fg", lc.text) } }
-                    Row { spacing: 8
+                    Flow { width: parent.width; spacing: 8
                         MorphButton { text: "Reset this"; width: 130; enabled: themeModel.layoutSelected !== ""; onClicked: themeModel.layoutReset(false) }
                         MorphButton { text: "Reset all"; width: 130; onClicked: themeModel.layoutReset(true) } }
                 } }
@@ -174,7 +177,7 @@ PageScroll {
                 Column { spacing: 10; width: parent.width
                     Text { text: "Keyboard screen"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.fwMessage }
-                    Row { spacing: 8
+                    Flow { width: parent.width; spacing: 8
                         MorphButton { text: "Check now"; width: 150; onClicked: themeModel.checkFirmware(true) }
                         MorphButton { text: "Update screen firmware..."; width: 260; onClicked: { kbd.wantTab = "Firmware update"; Window.window.page = 1 } } }
                     SettingToggle { text: "Look on GitHub once a day for a newer screen firmware (only a notice)"; height: 52
