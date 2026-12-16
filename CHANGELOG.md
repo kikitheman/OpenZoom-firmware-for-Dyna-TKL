@@ -10,6 +10,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+- **Keyboard firmware: the screen update is in every build by default** **[built]**: `ZD_SCREEN_ROM` and `ZD_SCREEN_ROM_RESTORE` now default to yes, so a plain `make meletrix/zoom_dyna:default ZD_RELEASE=yes` can update the screen from the PC app. Pass `=no` to leave it out. The keyboard still talks to the module only after the app arms it.
+
 - **Screen firmware: the on-screen quick settings menu is gone** **[built]**: Fn+Enter and the knob no longer open a menu of brightness, banners, stopwatch and pet page (it also got in the way of reading notifications). The PC app's Screen page sets all of those. Needs a screen firmware update to take effect.
 
 - **[built]** GPU-drawn Qt Quick interface (`pc-app/openzoom_qt`, `requirements-qt.txt`) ported from the tkinter app: all pages, keyboard

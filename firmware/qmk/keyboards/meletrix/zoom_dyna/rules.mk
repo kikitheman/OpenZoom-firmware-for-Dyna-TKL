@@ -23,12 +23,15 @@ SRC += zd_debounce.c zd_tune.c zd_matrix.c zd_perkey.c zd_audio.c
 # Custom RGB Matrix effect ZD_PERKEY (rgb_matrix_kb.inc)
 RGB_MATRIX_CUSTOM_KB = yes
 
-# Screen module boot-loader test (docs/investigation-screen-firmware.md, winhid.py screen rom*):
-# research only, off by default. Build with "make <keyboard>:default ZD_SCREEN_ROM=yes".
+# Screen module update (docs/screen-update.md, the PC app's "Update screen firmware", tools/screenwrite.py):
+# ON in every build. The keyboard only talks to the module after the app arms it, never in the background.
+# Leave it out with "make <keyboard>:default ZD_SCREEN_ROM=no" (and ZD_SCREEN_ROM_RESTORE=no for just the write part).
+ZD_SCREEN_ROM ?= yes
+ZD_SCREEN_ROM_RESTORE ?= yes
 ifeq ($(strip $(ZD_SCREEN_ROM)), yes)
     SRC += zd_screen_rom.c
     OPT_DEFS += -DZD_SCREEN_ROM=1
-    # Also allow rewriting the module's firmware area (winhid.py screen romrestore). Research only.
+    # Also allow rewriting the module's firmware area (the app's screen update, winhid.py screen romrestore).
     ifeq ($(strip $(ZD_SCREEN_ROM_RESTORE)), yes)
         OPT_DEFS += -DZD_SCREEN_ROM_RESTORE=1
     endif

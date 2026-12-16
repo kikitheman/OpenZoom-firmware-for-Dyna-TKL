@@ -33,7 +33,7 @@ Theme tab, card "Keyboard screen", **Update screen firmware...**:
 The app keeps the live feed and the spectrum quiet while this runs (they hold the screen link otherwise).
 
 ## What it needs
-- A keyboard firmware built with `ZD_SCREEN_ROM=yes ZD_SCREEN_ROM_RESTORE=yes`. The release workflow builds it that way. The
+- A keyboard firmware with the screen update in it. Every build has it by default now (`ZD_SCREEN_ROM` and `ZD_SCREEN_ROM_RESTORE` default to yes in `rules.mk`; pass `=no` to leave it out). Older custom builds made with only `ZD_RELEASE=yes` do not have it. The
   keyboard refuses to write the module unless the app arms it with the restore request, and it only talks to the module in the
   few minutes after that, so nothing writes to the screen in the background. If your keyboard firmware cannot do it, the app
   says so before you open the keyboard; update the keyboard first (Settings > Update firmware).
