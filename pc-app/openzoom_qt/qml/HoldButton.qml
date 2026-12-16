@@ -1,0 +1,27 @@
+import QtQuick
+
+// Hold to confirm: a red fill runs across while the button is held; let go early and it drains back, nothing happens.
+Item {
+    id: h
+    property string text: "Reset"
+    property string hint: "Keep holding..."
+    property int holdMs: 1100
+    signal confirmed()
+    implicitWidth: Math.max(label.implicitWidth, hintMeasure.implicitWidth) + 44
+    implicitHeight: 38
+    property real frac: 0
+    Text { id: hintMeasure; visible: false; text: h.hint; font.family: Theme.family; font.pixelSize: 14; font.bold: true }
+    NumberAnimation { id: fill; target: h; property: "frac"; to: 1; duration: Theme.d(h.holdMs) * (1 - h.frac) + 1
+        onFinished: { if (h.frac >= 1) { h.confirmed(); drain.restart() } } }
+    NumberAnimation { id: drain; target: h; property: "frac"; to: 0; duration: Theme.d(260); easing.type: Easing.OutCubic }
+    Rectangle {
+        anchors.fill: parent; radius: 10; color: Theme.btn; clip: true
+        Rectangle { width: parent.width * h.frac; height: parent.height; color: Theme.bad; radius: 10 }
+        Text { id: label; anchors.centerIn: parent; text: h.frac > 0.01 ? h.hint : h.text
+            color: h.frac > 0.55 ? "#10131a" : Theme.fg; font.family: Theme.family; font.pixelSize: 14; font.bold: true }
+    }
+    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+        onPressed: { drain.stop(); fill.restart() }
+        onReleased: { fill.stop(); if (h.frac < 1) drain.restart() }
+        onCanceled: { fill.stop(); drain.restart() } }
+}

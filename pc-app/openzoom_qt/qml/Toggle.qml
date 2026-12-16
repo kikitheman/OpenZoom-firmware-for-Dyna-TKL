@@ -1,0 +1,33 @@
+import QtQuick
+
+// The switch. The knob is a pill with a left and a right edge: the edge in the direction of travel moves first, the other
+// catches up, so it stretches while it slides and lands round.
+Item {
+    id: t
+    property bool checked: false
+    signal toggled(bool value)
+    implicitWidth: 50
+    implicitHeight: 28
+    readonly property real pad: 3
+    readonly property real kd: height - pad * 2
+    property real a: checked ? width - pad - kd : pad          // left edge of the knob
+    property real b: a + kd                                    // right edge
+    Behavior on a { NumberAnimation { duration: Theme.d(t.checked ? 300 : 190); easing.type: Easing.OutCubic } }
+    Behavior on b { NumberAnimation { duration: Theme.d(t.checked ? 190 : 300); easing.type: Easing.OutCubic } }
+    // b follows its own target (a's target plus the diameter), not a's animated value
+    onCheckedChanged: b = checked ? width - pad : pad + kd
+    Component.onCompleted: { a = checked ? width - pad - kd : pad; b = a + kd }
+
+    Rectangle {
+        anchors.fill: parent
+        radius: height / 2
+        color: t.checked ? Theme.accent : Theme.trough
+        Behavior on color { ColorAnimation { duration: Theme.d(180) } }
+    }
+    Rectangle {
+        x: t.a; y: t.pad; width: Math.max(t.kd, t.b - t.a); height: t.kd; radius: height / 2
+        color: t.checked ? Theme.accentFg : Theme.knob
+        Behavior on color { ColorAnimation { duration: Theme.d(180) } }
+    }
+    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { t.checked = !t.checked; t.toggled(t.checked) } }
+}

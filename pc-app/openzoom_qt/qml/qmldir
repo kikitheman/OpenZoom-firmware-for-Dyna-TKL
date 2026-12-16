@@ -1,0 +1,10 @@
+singleton Theme 1.0 Theme.qml
+Card 1.0 Card.qml
+Toggle 1.0 Toggle.qml
+Segmented 1.0 Segmented.qml
+MorphButton 1.0 MorphButton.qml
+HoldButton 1.0 HoldButton.qml
+Skeleton 1.0 Skeleton.qml
+SearchField 1.0 SearchField.qml
+GradSlider 1.0 GradSlider.qml
+SideMenu 1.0 SideMenu.qml

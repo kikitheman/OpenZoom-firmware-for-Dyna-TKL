@@ -1,0 +1,61 @@
+"""Starts the GPU-drawn interface: python -m openzoom_qt. Set OZ_QT_SHOT=<file.png> to save a picture of the window and quit
+(used by the tests and for reviewing the look without a screen)."""
+import os
+import sys
+import time
+
+T0 = time.perf_counter()
+
+
+def main(argv=None):
+    argv = list(sys.argv if argv is None else argv)
+    from PySide6.QtCore import QUrl, QTimer
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuickControls2 import QQuickStyle
+    QQuickStyle.setStyle("Basic")
+    app = QGuiApplication(argv)
+    from .backend import Backend
+    here = os.path.dirname(os.path.abspath(__file__))
+    engine = QQmlApplicationEngine()
+    engine.warnings.connect(lambda ws: [print("QML:", w.toString(), flush=True) for w in ws])
+    engine.addImportPath(os.path.join(here, "qml"))
+    backend = Backend()
+    engine.rootContext().setContextProperty("backend", backend)
+    engine.load(QUrl.fromLocalFile(os.path.join(here, "qml", "Main.qml")))
+    if not engine.rootObjects():
+        return 1
+    win = engine.rootObjects()[0]
+    first = {}
+
+    def frame():
+        if "t" not in first:
+            first["t"] = time.perf_counter() - T0
+            api = win.rendererInterface().graphicsApi()
+            print("first frame after %.0f ms; graphics API: %s" % (first["t"] * 1000, api.name if hasattr(api, "name") else api), flush=True)
+    win.frameSwapped.connect(frame)
+    shot = os.environ.get("OZ_QT_SHOT")
+    if shot:
+        pages = [int(x) for x in os.environ.get("OZ_QT_PAGES", "1").split(",")]
+
+        def take(i=[0]):
+            win.setProperty("page", pages[i[0]])
+            QTimer.singleShot(int(os.environ.get("OZ_QT_WAIT", "900")), lambda: save(i))
+
+        def save(i):
+            win.grabWindow().save(shot.replace(".png", "_%d.png" % pages[i[0]]))
+            i[0] += 1
+            if i[0] < len(pages):
+                take(i)
+            else:
+                app.quit()
+        QTimer.singleShot(1200, take)
+    code = app.exec()
+    del win
+    engine.deleteLater()
+    app.processEvents()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
