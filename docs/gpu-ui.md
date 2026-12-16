@@ -30,10 +30,15 @@ nothing per frame, and controls are described declaratively.
 - `qml/Theme.qml`: colours, accent (live from the same setting as the tkinter app) and the "Smooth animations" switch.
 - Controls: `SideMenu` (gliding pill), `Segmented` (gliding tabs), `Toggle` (squash), `MorphButton` (button to progress bar),
   `HoldButton`, `Skeleton` (shimmer, wipe-in), `SearchField` (unrolls), `GradSlider`, `Card`. They are the controls from the motion previews.
-- Pages: **Settings is complete** (every app setting, validated by the same code as the tkinter app; typeface list; reset), **Screen**
-  has real weather lookup, send and clock sync (system monitor live reading and automatic sending are not ported), Keyboard connects
-  for real (firmware version and layer count). GIF and Theme show demo content only. **Not ported: the keymap, lighting, macros, SOCD,
-  per-key colours, GIF upload, theme editor, screen firmware update, tray and notifications.**
+- Pages (all checked with fake keyboard/screen links in tests and offscreen renders, none on the real hardware yet):
+  - **Settings**: complete (every app setting, validated by the same code as the tkinter app; typeface list; reset).
+  - **Screen**: weather lookup, icon choice, send, clock sync. Not ported: the system monitor's live reading and automatic sending.
+  - **Theme**: look, colours, background and animation, clock, show, spots, screen font, live preview (image provider), send and
+    back to default. Not ported: own font files, live feed, notifications, now playing, spectrum page, layout editor, save/load file.
+  - **GIF upload**: file dialog, animated preview, fit mode, compression, USB upload to the OpenZoom screen firmware, Bluetooth
+    fallback to the stock firmware, cancel.
+  - **Keyboard**: connects and shows firmware version and layer count only. **Not ported: the keymap, lighting, per-layer lighting,
+    macros, advanced keys, SOCD, per-key colours, app profiles, screen firmware update dialog, tray and notifications.**
 - `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend (4 tests).
 
 ## Packaged build (checked 2026-12-16)
@@ -53,7 +58,7 @@ unused Quick Controls styles (Material, Universal, Fluent, ...) can still be cut
 
 ## Migration plan (each step ships on its own, the tkinter app stays the default until the last one)
 
-1. Settings page complete (all keys of `settings.py`), then Screen page (weather, monitor, time sync): both are form-like. About 2 days.
+1. Done: Settings, Screen (without monitor), Theme (core), GIF upload.
 2. Keyboard connection layer as a `QObject` model (replaces `keyboard_tab.py` state): keymap, layers, lighting, macros, SOCD, per-layer
    lighting. The keymap view and per-key colour wheel become QML canvases. About 6 days.
 3. Theme page and screen preview: the preview renderer is PIL code today; keep it in Python and show its image through an image provider. About 3 days.
