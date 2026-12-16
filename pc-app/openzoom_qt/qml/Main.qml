@@ -13,8 +13,10 @@ ApplicationWindow {
     color: Theme.bg
     font.family: Theme.family
 
-    onClosing: (close) => { if (updater.writing) { close.accepted = false; win.page = 1; return } if (shell.closeToTray()) { close.accepted = false; shell.hideToTray() } else shell.quit_app() }
+    onClosing: (close) => { if (updater.writing) { close.accepted = false; win.askQuit(); return } if (shell.closeToTray()) { close.accepted = false; shell.hideToTray() } else shell.quit_app() }
     property int page: 0
+    function askQuit() { if (!win.visible) shell.show_window(); quitDialog.open() }
+    Connections { target: shell; function onQuitConfirmRequested() { win.askQuit() } }
     readonly property var pages: [
         { name: "GIF Upload", icon: "▣", sub: "Upload a picture or GIF to the keyboard's display" },
         { name: "Keyboard", icon: "⌨", sub: "Lighting, keymap and per-key colours" },
@@ -75,5 +77,12 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    ConfirmDialog {
+        id: quitDialog
+        title: "Quit while writing?"
+        message: updater.closeWarning
+        onAccepted: shell.stopWritingAndQuit()
     }
 }

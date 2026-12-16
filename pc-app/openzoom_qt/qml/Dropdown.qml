@@ -9,6 +9,12 @@ Item {
     property int popupHeight: 260
     signal picked(string value)
     implicitWidth: 200
+    activeFocusOnTab: true
+    Accessible.role: Accessible.ComboBox
+    Accessible.name: current
+    Keys.onSpacePressed: pop.opened ? pop.close() : pop.open()
+    Keys.onReturnPressed: pop.opened ? pop.close() : pop.open()
+    Rectangle { anchors.fill: parent; anchors.margins: -2; radius: 11; color: "transparent"; border.width: 2; border.color: Theme.accent; visible: d.activeFocus }
     implicitHeight: 36
     Rectangle { anchors.fill: parent; radius: 9; color: area.containsMouse || pop.opened ? Theme.btnHi : Theme.soft
         Behavior on color { ColorAnimation { duration: Theme.d(120) } } }

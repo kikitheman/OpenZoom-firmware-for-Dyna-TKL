@@ -17,6 +17,8 @@ class Backend(QObject):
     connectFinished = Signal(bool, str)
     settingChanged = Signal(str)
     weatherResult = Signal(bool, str, int)       # ok, text, automatic icon number
+    sensorsChanged = Signal()
+    lightChanged = Signal()
     sendResult = Signal(bool, str)
     timeResult = Signal(bool, str)
     restartNeeded = Signal()
@@ -24,6 +26,12 @@ class Backend(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._busy, self._connected, self._info, self._progress = False, False, "Not connected", 0.0
+        self._sens_busy, self._sens_msg = False, ""
+        try:
+            from PySide6.QtGui import QGuiApplication
+            QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: self.lightChanged.emit())
+        except Exception:
+            pass
 
     # ---- look
     @Property(str, notify=accentChanged)
@@ -34,6 +42,72 @@ class Backend(QObject):
     def setAccent(self, value):
         settings.update(accent=theme.valid_accent(value))
         self.accentChanged.emit()
+
+    @Property(bool, notify=lightChanged)
+    def light(self):
+        mode = settings.get("theme")
+        if mode == "system":
+            from PySide6.QtGui import QGuiApplication
+            from PySide6.QtCore import Qt
+            h = QGuiApplication.styleHints()
+            return h.colorScheme() == Qt.ColorScheme.Light
+        return mode == "light"
+
+    # full hardware sensors (LibreHardwareMonitor helper; one Windows administrator prompt)
+    @Property(str, notify=sensorsChanged)
+    def sensorText(self):
+        import sys
+        from openzoom_app import hwsensors
+        if self._sens_busy:
+            return "Waiting for the Windows administrator prompt..."
+        extra = (self._sens_msg + "\n\n") if self._sens_msg else ""
+        if sys.platform != "win32":
+            return extra + "CPU temperature and fans come from the kernel sensors (psutil)."
+        if hwsensors.is_outdated():
+            return extra + "The sensor helper on this PC is an older version and is not used. Click Update (one Windows prompt) to replace it."
+        if hwsensors.is_installed():
+            return extra + "Full sensors are set up: CPU temperature and fan speeds come from LibreHardwareMonitor (a small helper that runs with administrator rights while the app asks for data)."
+        return extra + "Without setup the screen gets GPU temperature, GPU fan and network speed only. Set up full sensors for CPU temperature and fan speeds: needs administrator rights once (one Windows prompt)."
+
+    @Property(str, notify=sensorsChanged)
+    def sensorButton(self):
+        from openzoom_app import hwsensors
+        return "Update" if hwsensors.is_outdated() else "Set up again" if hwsensors.is_installed() else "Set up full sensors"
+
+    @Property(bool, notify=sensorsChanged)
+    def sensorCanSetup(self):
+        import sys
+        return sys.platform == "win32" and not self._sens_busy
+
+    @Property(bool, notify=sensorsChanged)
+    def sensorCanRemove(self):
+        from openzoom_app import hwsensors
+        return not self._sens_busy and (hwsensors.is_installed() or hwsensors.is_outdated())
+
+    def _sens_run(self, fn):
+        if self._sens_busy:
+            return
+        self._sens_busy, self._sens_msg = True, ""
+        self.sensorsChanged.emit()
+
+        def work():
+            try:
+                ok, msg = fn()
+            except Exception as e:
+                ok, msg = False, "Unexpected error: %s" % e
+            self._sens_busy, self._sens_msg = False, "" if ok else msg
+            self.sensorsChanged.emit()
+        threading.Thread(target=work, daemon=True, name="oz-qt-sensors").start()
+
+    @Slot()
+    def sensorsSetup(self):
+        from openzoom_app import hwsensors
+        self._sens_run(hwsensors.install)
+
+    @Slot()
+    def sensorsRemove(self):
+        from openzoom_app import hwsensors
+        self._sens_run(hwsensors.uninstall)
 
     @Property(bool, notify=animationsChanged)
     def animations(self):
@@ -214,8 +288,10 @@ class Backend(QObject):
                 tray.set_startup(bool(val))
             except Exception:
                 pass
-        if key in ("ui_scale", "theme"):
+        if key == "ui_scale":
             self.restartNeeded.emit()
+        if key == "theme":
+            self.lightChanged.emit()
         self.settingChanged.emit(key)
         if key == "accent":
             self.accentChanged.emit()

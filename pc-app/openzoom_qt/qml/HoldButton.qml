@@ -9,6 +9,11 @@ Item {
     signal confirmed()
     implicitWidth: Math.max(label.implicitWidth, hintMeasure.implicitWidth) + 44
     implicitHeight: 38
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: text + " (hold to confirm)"
+    Accessible.onPressAction: confirmed()
+    Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 12; color: "transparent"; border.width: 2; border.color: Theme.fg; visible: h.activeFocus }
     property real frac: 0
     Text { id: hintMeasure; visible: false; text: h.hint; font.family: Theme.family; font.pixelSize: 14; font.bold: true }
     NumberAnimation { id: fill; target: h; property: "frac"; to: 1; duration: Theme.d(h.holdMs) * (1 - h.frac) + 1

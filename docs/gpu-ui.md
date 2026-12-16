@@ -42,8 +42,10 @@ nothing per frame, and controls are described declaratively.
     profiles, keyboard settings (backup, restore, flash mode), firmware update (keyboard from GitHub, screen module with the same
     confirmations and safeguards as the classic dialog).
   - **Shell**: tray icon, close to tray, single instance, remembered window size, restart, background services (auto connect, clock).
-  - Not ported: light theme, UI scale, accessibility pass, a quit confirmation dialog while the screen firmware is written (closing is
-    refused during a write instead), Windows notification toasts.
+  - Also: own font files (clock, text, whole screen), save/load theme file, layout editor (click and drag on the preview), full
+    sensors setup (one Windows administrator prompt), light/dark/system theme (applies at once), UI scale (applies after restart),
+    keyboard focus rings and screen-reader names on the main controls, and a quit confirmation while the screen firmware is written.
+  - Not ported: the "Font size" setting (the Qt interface uses UI scale instead); Windows notification toasts (the classic app has none).
 - Everything above was tested with fake keyboard/screen links and offscreen renders only. **Nothing from the Qt interface has been run
   against the real keyboard or screen yet.**
 - `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend and the services, theme extras and update bridge (22 tests with `tests/test_qt_update.py`).

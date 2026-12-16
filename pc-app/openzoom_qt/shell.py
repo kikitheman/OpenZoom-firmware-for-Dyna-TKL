@@ -22,11 +22,13 @@ def restart_command():
 class Shell(QObject):
     showRequested = Signal()
     quitRequested = Signal()
+    quitConfirmRequested = Signal()        # a screen write is running: QML asks "keep writing / stop and close"
 
     def __init__(self, app, services, argv=()):
         super().__init__()
         self.app, self.services, self.argv, self.win = app, services, argv, None
         self.tray = None
+        self.updater = None                # set by main; its .writing says whether quitting needs confirming
         self.showRequested.connect(self.show_window)
         self.quitRequested.connect(self.quit_app)
 
@@ -69,8 +71,28 @@ class Shell(QObject):
         self.win.requestActivate()
         self.win.raise_()
 
+    def _writing(self):
+        return self.updater is not None and bool(self.updater.writing)
+
     @Slot()
     def quit_app(self):
+        """Quit (tray menu, restart). While a screen write runs this asks first (the window shows the question)."""
+        if self._writing():
+            if self.win is not None:
+                self.show_window()
+            self.quitConfirmRequested.emit()
+            return
+        self.confirmedQuit()
+
+    @Slot()
+    def stopWritingAndQuit(self):
+        """"Stop and close": tell the running screen write to stop (it can only until the module is written), then quit."""
+        if self.updater is not None:
+            self.updater.shutdown()
+        self.confirmedQuit()
+
+    @Slot()
+    def confirmedQuit(self):
         self._save_geometry()
         self.services.stop()
         if self.tray is not None:
@@ -79,6 +101,9 @@ class Shell(QObject):
 
     @Slot()
     def restart(self):
+        if self._writing():
+            self.quit_app()                # asks; a restart is not retried after the answer
+            return
         tray.release_single_instance()
         self.quit_app()
         try:

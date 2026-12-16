@@ -14,6 +14,10 @@ def main(argv=None):
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
     QQuickStyle.setStyle("Basic")
+    from openzoom_app import settings as _st
+    sc = int(_st.get("ui_scale") or 100)
+    if sc != 100 and "QT_SCALE_FACTOR" not in os.environ:
+        os.environ["QT_SCALE_FACTOR"] = str(sc / 100)           # the "UI scale" setting
     app = QGuiApplication(argv)
     if not os.environ.get("OZ_QT_SHOT"):
         from openzoom_app import tray as _tray
@@ -43,6 +47,7 @@ def main(argv=None):
     engine.rootContext().setContextProperty("services", services)
     from .shell import Shell
     shell = Shell(app, services, argv)
+    shell.updater = updater
     engine.rootContext().setContextProperty("shell", shell)
     from .gifbridge import GifBridge, GifProvider
     gifb = GifBridge()

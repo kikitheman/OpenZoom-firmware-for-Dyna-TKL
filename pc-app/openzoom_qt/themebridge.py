@@ -2,11 +2,11 @@
 (screentheme, oza), none of its widgets. The preview picture is served to QML by an image provider."""
 import threading
 
-from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
 
-from openzoom_app import designkit, extras_card, oza, screenbright, screenextras as X, screenfeed, screentheme as T, settings
+from openzoom_app import layout_card_data as layout_card, designkit, extras_card, oza, screenbright, screenextras as X, screenfeed, screentheme as T, settings
 
 CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
 TEXT_SIZES = ["Small", "Medium", "Large"]
@@ -43,6 +43,7 @@ class ThemeBridge(QObject):
     progress = Signal(float)
     finished = Signal(bool, str)
     extrasChanged = Signal()
+    layoutChanged = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -154,17 +155,112 @@ class ThemeBridge(QObject):
     def setQuality(self, i):
         self.set("font_bpp", QUALITY[max(0, min(2, i))][1])
 
+    # fonts: the installed ones are found once, on first use
+    def _fonts(self):
+        if getattr(self, "_installed", None) is None:
+            try:
+                self._installed = T.installed_fonts()
+            except Exception:
+                self._installed = {}
+        return self._installed
+
+    def _label(self, path):
+        if not path:
+            return "Built-in pixel font"
+        return next((n for n, p in self._fonts().items() if p == path), path.replace("\\", "/").rsplit("/", 1)[-1])
+
     @Property("QStringList", constant=True)
     def screenFonts(self):
-        return [n for n, _ in SYS_FONTS]
+        return [n for n, _ in SYS_FONTS] + list(self._fonts())
 
     @Slot(result=int)
     def screenFontIndex(self):
-        return next((i for i, (_, v) in enumerate(SYS_FONTS) if v == self.o.get("screen_font", "")), 0)
+        cur = self.o.get("screen_font", "")
+        for i, (_, v) in enumerate(SYS_FONTS):
+            if v == cur:
+                return i
+        names = list(self._fonts())
+        return len(SYS_FONTS) + names.index(next((n for n, p in self._fonts().items() if p == cur), names[0])) if names else 0
+
+    @Slot(result=str)
+    def screenFontLabel(self):
+        cur = self.o.get("screen_font", "")
+        return next((n for n, v in SYS_FONTS if v == cur), self._label(cur))
 
     @Slot(int)
     def setScreenFont(self, i):
-        self.set("screen_font", SYS_FONTS[max(0, min(2, i))][1])
+        i = max(0, i)
+        if i < len(SYS_FONTS):
+            self.set("screen_font", SYS_FONTS[i][1])
+        else:
+            names = list(self._fonts())
+            if i - len(SYS_FONTS) < len(names):
+                self.set("screen_font", self._fonts()[names[i - len(SYS_FONTS)]])
+
+    @Slot(str)
+    def setScreenFontFile(self, url):
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        if path:
+            self.set("screen_font", path)
+            self.optionsChanged.emit()
+
+    @Property("QStringList", constant=True)
+    def fontNames(self):
+        return ["Built-in pixel font"] + list(self._fonts())
+
+    @Slot(str, result=str)
+    def fontLabel(self, which):
+        return self._label(self.o.get(which + "_font", ""))
+
+    @Slot(str, str)
+    def setFont(self, which, name):
+        """which = clock or text; name = Built-in pixel font or an installed font."""
+        if which not in ("clock", "text"):
+            return
+        self.o[which + "_font_try"] = ""                  # choosing a font replaces the preset's own choice
+        self.set(which + "_font", "" if name.startswith("Built-in") else self._fonts().get(name, ""))
+        self.optionsChanged.emit()
+
+    @Slot(str, str)
+    def setFontFile(self, which, url):
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        if which in ("clock", "text") and path:
+            self.o[which + "_font_try"] = ""
+            self.set(which + "_font", path)
+            self.optionsChanged.emit()
+
+    # theme files
+    @Slot(str, result=str)
+    def saveTheme(self, url):
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        if not path:
+            return ""
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            T.save_options(self.o, path)
+        except OSError as e:
+            self._say("Cannot save: %s" % e)
+            return ""
+        self._say("Saved " + path)
+        return path
+
+    @Slot(str, result=bool)
+    def loadTheme(self, url):
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        try:
+            o = T.load_options(path)
+        except (OSError, ValueError, T.ThemeError) as e:
+            self._say("Cannot read that file: %s" % e)
+            return False
+        self.o.clear()
+        self.o.update(o)
+        self._preset = "Custom"
+        settings.update(screen_theme=self.o)
+        self.optionsChanged.emit()
+        self._timer.start()
+        self._say("Loaded " + path)
+        return True
 
     @Property("QStringList", constant=True)
     def spotNames(self):
@@ -222,8 +318,8 @@ class ThemeBridge(QObject):
     def message(self):
         return self._msg
 
-    def _theme(self):
-        o = dict(self.o)
+    def _theme(self, o=None):
+        o = dict(self.o if o is None else o)
         key = tuple(o[k] for k in ("clock_font", "clock_font_px", "text_font", "text_font_px", "font_bpp", "font_soft", "clock_font_try", "text_font_try"))
         if self._cache.get("key") != key:
             self._cache = {"key": key}
@@ -256,6 +352,12 @@ class ThemeBridge(QObject):
                          leds=2 if self.state["caps"] else 0, values={T.SLOTS[k]: v for k, v in SAMPLE.items()}, ms=0)
             px = T.render(img, st, names.index(self.state["page"]), mask)
             pic = T.to_image(px).convert("RGBA").resize((640, 344))
+            self._layout_refresh(names)
+            it = self._lay_now(self.lay_sel) if self.lay_sel else None
+            if it is not None and not it["hide"]:
+                from PIL import ImageDraw
+                x, y, w, h = layout_card.box_of(it)
+                ImageDraw.Draw(pic).rectangle((x * 2 - 2, y * 2 - 2, (x + w) * 2 + 2, (y + h) * 2 + 2), outline=(255, 190, 60))
             q = QImage(pic.tobytes(), pic.width, pic.height, 4 * pic.width, QImage.Format.Format_RGBA8888).copy()
             self.image = q
             self._img = img
@@ -488,3 +590,110 @@ class ThemeBridge(QObject):
             self._say("Screen brightness is %s." % ("%d %%" % v if v is not None else "unknown (screen not answering)"))
             self.extrasChanged.emit()
         threading.Thread(target=work, daemon=True, name="oz-qt-bright").start()
+
+
+    # ---- layout editor: move, resize, recolour or hide the parts of the status page and the theme's own pages
+    lay_sel = None
+    lay_items = []
+
+    def _lay_page(self):
+        name = self.state["page"]
+        if name == "Status page":
+            return 0
+        if name.startswith("Theme page "):
+            try:
+                return int(name.split()[-1])
+            except ValueError:
+                return None
+        return None
+
+    def _layout_refresh(self, names):
+        try:
+            page = self._lay_page()
+            items = [it for it in T.layout_items(self._theme(dict(self.o, layout={}))) if it["page"] == page] if page is not None else []
+        except T.ThemeError:
+            items = []
+        self.lay_items = items
+        if self.lay_sel not in [it["key"] for it in items]:
+            self.lay_sel = None
+        self.layoutChanged.emit()
+
+    def _lay_now(self, key):
+        it = next((i for i in self.lay_items if i["key"] == key), None)
+        if it is None:
+            return None
+        e = T.clean_layout(self.o.get("layout")).get(key, {})
+        return dict(it, **{k: e[k] for k in ("x", "y", "scale", "fg") if k in e}, hide=e.get("hide", False))
+
+    @Property("QVariantList", notify=layoutChanged)
+    def layoutList(self):
+        lay = T.clean_layout(self.o.get("layout"))
+        out = []
+        for it in self.lay_items:
+            label = (it["text"] or "").strip()[:14]
+            out.append([it["key"], "%s%s%s" % (it["name"], (' "%s"' % label) if label else "", "  (hidden)" if lay.get(it["key"], {}).get("hide") else "")])
+        return out
+
+    @Property(str, notify=layoutChanged)
+    def layoutSelected(self):
+        return self.lay_sel or ""
+
+    @Slot(result="QVariant")
+    def layoutValues(self):
+        it = self._lay_now(self.lay_sel) if self.lay_sel else None
+        return {"x": it["x"], "y": it["y"], "scale": it["scale"], "hide": bool(it["hide"]), "fg": it["fg"]} if it else {"x": 0, "y": 0, "scale": 1, "hide": False, "fg": "#ffffff"}
+
+    @Slot(str)
+    def layoutSelect(self, key):
+        self.lay_sel = key if any(i["key"] == key for i in self.lay_items) else None
+        self.layoutChanged.emit()
+        self._timer.start()
+
+    @Slot(str, "QVariant")
+    def layoutEdit(self, field, value):
+        if self.lay_sel is None or field not in ("x", "y", "scale", "hide", "fg"):
+            return
+        if field in ("x", "y", "scale"):
+            try:
+                value = int(round(float(value)))
+            except (TypeError, ValueError):
+                return
+        lay = {k: dict(v) for k, v in T.clean_layout(self.o.get("layout")).items()}
+        lay.setdefault(self.lay_sel, {})[field] = bool(value) if field == "hide" else value
+        self.set("layout", T.clean_layout(lay))
+        self.layoutChanged.emit()
+
+    @Slot(bool)
+    def layoutReset(self, everything):
+        lay = {} if everything else {k: v for k, v in T.clean_layout(self.o.get("layout")).items() if k != self.lay_sel}
+        self.set("layout", lay)
+        self.layoutChanged.emit()
+
+    @Slot(float, float)
+    def layoutPress(self, fx, fy):
+        """A click on the preview (fractions of its width and height): pick the part under it."""
+        items = [self._lay_now(it["key"]) for it in self.lay_items]
+        hit = layout_card.pick_at([it for it in items if not it["hide"]], int(fx * T.WIDTH), int(fy * T.HEIGHT))
+        if hit is None:
+            return
+        self.lay_sel = hit["key"]
+        self._drag0 = (fx, fy, hit["x"], hit["y"])
+        self.layoutChanged.emit()
+        self._timer.start()
+
+    @Slot(float, float)
+    def layoutDrag(self, fx, fy):
+        d = getattr(self, "_drag0", None)
+        if not d or self.lay_sel is None:
+            return
+        x0, y0, ox, oy = d
+        nx = max(0, min(T.WIDTH - 1, ox + round((fx - x0) * T.WIDTH)))
+        ny = max(0, min(T.HEIGHT - 1, oy + round((fy - y0) * T.HEIGHT)))
+        lay = {k: dict(v) for k, v in T.clean_layout(self.o.get("layout")).items()}
+        lay.setdefault(self.lay_sel, {}).update(x=nx, y=ny)
+        self.set("layout", T.clean_layout(lay))
+        self.layoutChanged.emit()
+
+    @Slot()
+    def layoutRelease(self):
+        self._drag0 = None

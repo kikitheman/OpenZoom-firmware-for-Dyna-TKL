@@ -11,6 +11,13 @@ Item {
     property string mode: "idle"            // idle | busy | result
     signal clicked()
     implicitWidth: 300
+    activeFocusOnTab: true
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: if (enabled && mode === "idle") clicked()
+    Keys.onSpacePressed: if (enabled && mode === "idle") clicked()
+    Keys.onReturnPressed: if (enabled && mode === "idle") clicked()
+    Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 13; color: "transparent"; border.width: 2; border.color: Theme.fg; visible: b.activeFocus }
     implicitHeight: 46
     function begin() { mode = "busy"; resultText = "" }
     function finish(t, ok) { resultText = t; resultOk = ok; mode = "result"; hold.restart() }

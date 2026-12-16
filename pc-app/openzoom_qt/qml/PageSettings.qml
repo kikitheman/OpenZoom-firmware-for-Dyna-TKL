@@ -16,8 +16,7 @@ PageScroll {
             Column { spacing: 8; width: parent.width
                 Text { text: "Appearance"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                 SettingRow { kind: "spin"; key: "ui_scale"; label: "UI scale"; from: 75; to: 200; step: 5; unit: "%" }
-                SettingRow { kind: "spin"; key: "font_size"; label: "Font size"; from: 9; to: 24; unit: "px" }
-                SettingRow { kind: "choice"; key: "theme"; label: "Theme"; choices: ["dark", "light", "system"] }
+                SettingRow { kind: "choice"; key: "theme"; label: "Theme (applies at once)"; choices: ["dark", "light", "system"] }
                 Text { text: "Accent colour"; color: Theme.fg; font.pixelSize: 14 }
                 Row { spacing: 10
                     Repeater { model: backend.accents
@@ -32,8 +31,17 @@ PageScroll {
                         onPicked: (v) => backend.set("ui_font", v === "(system default)" ? "" : v) }
                 }
                 Text { visible: page.restart; width: parent.width; wrapMode: Text.WordWrap; color: Theme.accent; font.pixelSize: 13
-                    text: "UI scale and theme apply after restarting the app. Accent, typeface and animations apply at once." }
+                    text: "UI scale applies after restarting the app. Accent, typeface and animations apply at once." }
                 MorphButton { visible: page.restart; text: "Restart now to apply"; width: 240; onClicked: shell.restart() }
+            } }
+
+        Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+            Column { spacing: 8; width: parent.width
+                Text { text: "Full hardware sensors"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: backend.sensorText }
+                Row { spacing: 8
+                    MorphButton { text: backend.sensorButton; width: 220; enabled: backend.sensorCanSetup; onClicked: backend.sensorsSetup() }
+                    MorphButton { text: "Remove"; width: 120; enabled: backend.sensorCanRemove; onClicked: backend.sensorsRemove() } }
             } }
 
         Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop

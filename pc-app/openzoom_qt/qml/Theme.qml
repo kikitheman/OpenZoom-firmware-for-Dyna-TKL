@@ -4,19 +4,20 @@ import QtQuick
 // Colours, sizes and motion shared by every control. The accent follows the app setting (backend.accent), so changing it
 // recolours the whole window at once. d(ms) scales a duration by the "Smooth animations" setting (0 = jump to the end).
 QtObject {
-    readonly property color bg: "#13161c"
-    readonly property color side: "#0f1217"
-    readonly property color panel: "#1b1f28"
-    readonly property color soft: "#262c38"
-    readonly property color btn: "#262c38"
-    readonly property color btnHi: "#343c4d"
-    readonly property color trough: "#323a4a"
-    readonly property color border: "#2a3040"
-    readonly property color fg: "#eceef2"
-    readonly property color dim: "#8e96a6"
-    readonly property color knob: "#b4bccd"
-    readonly property color good: "#30d18c"
-    readonly property color bad: "#f26d6d"
+    readonly property bool light: backend ? backend.light : false
+    readonly property color bg: light ? "#f3f4f7" : "#13161c"
+    readonly property color side: light ? "#e6e8ee" : "#0f1217"
+    readonly property color panel: light ? "#ffffff" : "#1b1f28"
+    readonly property color soft: light ? "#e4e7ee" : "#262c38"
+    readonly property color btn: light ? "#e4e7ee" : "#262c38"
+    readonly property color btnHi: light ? "#d3d8e2" : "#343c4d"
+    readonly property color trough: light ? "#c4cad6" : "#323a4a"
+    readonly property color border: light ? "#d0d5df" : "#2a3040"
+    readonly property color fg: light ? "#1b1f28" : "#eceef2"
+    readonly property color dim: light ? "#5d6575" : "#8e96a6"
+    readonly property color knob: light ? "#ffffff" : "#b4bccd"
+    readonly property color good: light ? "#1a9f66" : "#30d18c"
+    readonly property color bad: light ? "#d23f3f" : "#f26d6d"
     readonly property color accent: backend ? backend.accent : "#ff8a3d"
     readonly property color accentHi: Qt.lighter(accent, 1.22)
     readonly property color accentLo: Qt.darker(accent, 1.16)

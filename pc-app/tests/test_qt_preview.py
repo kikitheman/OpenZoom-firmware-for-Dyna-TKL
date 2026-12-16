@@ -147,7 +147,7 @@ def test_settings_page_shows_every_card_and_edits_a_value(app, window):
             yield from walk(c)
     rows = [o for o in walk(win.contentItem()) if o.property("key") not in (None, "") and o.property("kind") in ("check", "spin", "choice")]
     keys = {o.property("key") for o in rows}
-    assert {"ui_scale", "font_size", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled"} <= keys
+    assert {"ui_scale", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled"} <= keys
     assert [w for w in warnings if "null" not in w] == []
 
 
@@ -435,4 +435,59 @@ def test_theme_extras_pages_banner_timer_brightness(app, window, monkeypatch):
     tb.shutdown()
     win.setProperty("page", 3)
     pump(app, .5)
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_theme_fonts_files_layout_and_light(app, window, monkeypatch, tmp_path):
+    win, backend, warnings = window
+    from openzoom_app import screentheme as T, hwsensors
+    tb = backend.themeb
+    # fonts: an installed font and a chosen file
+    monkeypatch.setattr(tb, "_installed", {"Fake Sans": "C:/fonts/fake.ttf"}, raising=False)
+    assert "Fake Sans" in tb.fontNames and "Fake Sans" in tb.screenFonts
+    tb.setFont("clock", "Fake Sans")
+    assert tb.get("clock_font") == "C:/fonts/fake.ttf" and tb.fontLabel("clock") == "Fake Sans"
+    tb.setFont("clock", "Built-in pixel font")
+    assert tb.get("clock_font") == ""
+    tb.setFontFile("text", "file:///C:/fonts/other.ttf")
+    assert tb.get("text_font").endswith("other.ttf")
+    tb.setScreenFont(3)
+    assert tb.get("screen_font") == "C:/fonts/fake.ttf"
+    # save and load a theme file
+    out = tmp_path / "t.json"
+    tb.set("clock_scale", 3)
+    assert tb.saveTheme(str(out)) == str(out) and out.exists()
+    tb.set("clock_scale", 2)
+    assert tb.loadTheme(str(out)) and tb.get("clock_scale") == 3
+    assert not tb.loadTheme(str(tmp_path / "missing.json")) and "Cannot read" in tb.extrasMessage
+    # layout editor: pick, move, hide, reset
+    tb.refresh()
+    items = tb.layoutList
+    assert items, "the status page has widgets to move"
+    key = items[0][0]
+    tb.layoutSelect(key)
+    tb.layoutEdit("x", 40)
+    tb.layoutEdit("hide", True)
+    assert tb.layoutValues()["x"] == 40 and tb.layoutValues()["hide"] is True
+    tb.layoutReset(False)
+    assert tb.get("layout") == {}
+    tb.layoutPress(0.1, 0.1)
+    tb.layoutRelease()
+    # light theme
+    from openzoom_app import settings
+    settings.update(theme="light")
+    assert backend.light is True
+    settings.update(theme="dark")
+    assert backend.light is False
+    # sensors card text, with the helper faked as not installed
+    monkeypatch.setattr(hwsensors, "is_installed", lambda: False)
+    monkeypatch.setattr(hwsensors, "is_outdated", lambda: False)
+    assert "Set up" in backend.sensorButton
+    ran = []
+    monkeypatch.setattr(hwsensors, "install", lambda: ran.append(1) or (True, "ok"))
+    backend.sensorsSetup()
+    assert _wait(app, lambda: ran)
+    for page in (1, 2, 3, 4):
+        win.setProperty("page", page)
+        pump(app, .2)
     assert [w for w in warnings if "null" not in w] == []

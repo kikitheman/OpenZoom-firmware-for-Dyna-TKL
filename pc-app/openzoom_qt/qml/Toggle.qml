@@ -7,6 +7,14 @@ Item {
     property bool checked: false
     signal toggled(bool value)
     implicitWidth: 50
+    activeFocusOnTab: true
+    Accessible.role: Accessible.CheckBox
+    Accessible.checkable: true
+    Accessible.checked: checked
+    Accessible.name: "Switch"
+    Accessible.onToggleAction: { t.checked = !t.checked; t.toggled(t.checked) }
+    Keys.onSpacePressed: { t.checked = !t.checked; t.toggled(t.checked) }
+    Rectangle { anchors.fill: parent; anchors.margins: -3; radius: height / 2; color: "transparent"; border.width: 2; border.color: Theme.accent; visible: t.activeFocus }
     implicitHeight: 28
     readonly property real pad: 3
     readonly property real kd: height - pad * 2
