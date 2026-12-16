@@ -180,8 +180,19 @@ class Backend(QObject):
             from openzoom_app import screentime, weather as W
             now = datetime.datetime.now()
             try:
-                W.send_report(screentime.time_report(now))
-                self.timeResult.emit(True, "Last sync: %s (manual)" % now.strftime("%Y-%m-%d %H:%M:%S"))
+                try:
+                    W.send_report(screentime.time_report(now))
+                    how = ""
+                except Exception as usb_err:
+                    if not settings.get("time_via_bluetooth"):
+                        raise
+                    from openzoom_app import ble
+                    try:
+                        ble.sync_time(now)
+                    except ble.UploadError as e:
+                        raise RuntimeError("no cable (%s); Bluetooth: %s" % (usb_err, e))
+                    how = ", over Bluetooth"
+                self.timeResult.emit(True, "Last sync: %s%s" % (now.strftime("%Y-%m-%d %H:%M:%S"), how))
             except Exception as e:
                 self.timeResult.emit(False, "Sync failed (%s): %s" % (now.strftime("%H:%M:%S"), e))
         threading.Thread(target=work, daemon=True, name="oz-qt-time").start()

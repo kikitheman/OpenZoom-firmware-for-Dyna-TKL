@@ -27,6 +27,12 @@ def app():
     yield a
 
 
+class _FakeMonitor:
+    def sample(self):
+        from openzoom_app.sysinfo import Metric
+        return {"cpu": Metric(55, "test", ""), "gpu": Metric(60, "test", ""), "fan": Metric(1200, "test", ""), "net": Metric(125000, "test", "")}
+
+
 @pytest.fixture
 def window(app, tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
@@ -48,6 +54,9 @@ def window(app, tmp_path, monkeypatch):
     backend.kbdb = KeyboardBridge()
     backend.attach_keyboard(backend.kbdb)
     engine.rootContext().setContextProperty("kbd", backend.kbdb)
+    from openzoom_qt.services import Services
+    backend.services = Services(backend, backend.kbdb, foreground=lambda: "code.exe", monitor=_FakeMonitor(), start=False)
+    engine.rootContext().setContextProperty("services", backend.services)
     engine.addImportPath(QML)
     engine.load(QUrl.fromLocalFile(os.path.join(QML, "Main.qml")))
     assert engine.rootObjects(), warnings
@@ -335,5 +344,52 @@ def test_keyboard_macros_advanced_socd_perkey_settings(app, window, monkeypatch,
     assert _wait(app, lambda: ("dfu",) in fv.log and not k.connected)
     for tab in range(8):
         win.setProperty("page", 1)
+        pump(app, .2)
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_services_profiles_monitor_and_clock(app, window, monkeypatch, tmp_path):
+    win, backend, warnings = window
+    from openzoom_app import settings, weather as W, appprofiles as AP
+    sv = backend.services
+    sent = []
+    monkeypatch.setattr(W, "send_report", lambda rep, open_transport=None: sent.append(rep))
+    # monitor
+    settings.update(sysinfo_enabled=True)
+    sv._mon_tick()
+    assert _wait(app, lambda: "Sent to the keyboard" in sv.monitorText)
+    assert len(sent) == 1
+    # program profiles: add a program and a rule, the engine sends them while that program is in front
+    k, fv = _connected(app, backend)
+    sv.setProfileSwitches(True, True)
+    sv.addProgram("Code.exe")
+    assert sv.profiles()["programs"][0]["exe"] == "code.exe"
+    assert sv.addRule(0, "A", "Ctrl+Z") == ""
+    assert sv.addRule(0, "NOTAKEY", "A") != ""
+    fv.appmap = []
+    fv.appmap_set = lambda entries: (setattr(fv, "appmap", list(entries)), fv.log.append(("appmap", len(entries))))
+    sv._busy_tick = False
+    sv._profile_tick()
+    assert _wait(app, lambda: ("appmap", 1) in fv.log or any(x[0] == "appmap" for x in fv.log))
+    assert "In front: code.exe" in sv.profileStatus
+    sv.removeRule(0, 0)
+    sv.removeProgram(0)
+    assert sv.profiles()["programs"] == []
+    # clock: auto sync fires when due, and records the next time
+    settings.update(time_autosync=True)
+    called = []
+    monkeypatch.setattr(backend, "syncTime", lambda: called.append(1))
+    sv._next_time_sync = 1.0
+    sv._clock_tick()
+    assert called
+    # weather auto refresh looks up the saved city and sends
+    settings.update(weather_city="Testville")
+    monkeypatch.setattr(W, "lookup", lambda city, fetch=None: dict(name=city, country="XX", temp=1.0, tmax=2.0, tmin=0.0, wmo=0, is_day=1, icon=1, text="Clear"))
+    sent.clear()
+    sv.setWeatherAuto(True)
+    assert _wait(app, lambda: sent)
+    sv.setWeatherAuto(False)
+    for page in (0, 1, 2):
+        win.setProperty("page", 2)
         pump(app, .2)
     assert [w for w in warnings if "null" not in w] == []

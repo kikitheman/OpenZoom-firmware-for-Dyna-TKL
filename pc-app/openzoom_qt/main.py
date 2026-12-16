@@ -30,6 +30,9 @@ def main(argv=None):
     kbdb = KeyboardBridge()
     backend.attach_keyboard(kbdb)
     engine.rootContext().setContextProperty("kbd", kbdb)
+    from .services import Services
+    services = Services(backend, kbdb)
+    engine.rootContext().setContextProperty("services", services)
     from .gifbridge import GifBridge, GifProvider
     gifb = GifBridge()
     engine.rootContext().setContextProperty("gifModel", gifb)
@@ -62,6 +65,7 @@ def main(argv=None):
             else:
                 app.quit()
         QTimer.singleShot(1200, take)
+    app.aboutToQuit.connect(services.stop)
     code = app.exec()
     del win
     engine.deleteLater()

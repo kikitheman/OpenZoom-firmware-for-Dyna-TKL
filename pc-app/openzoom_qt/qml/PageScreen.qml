@@ -27,6 +27,7 @@ PageScroll {
                     Text { anchors.verticalCenter: parent.verticalCenter; text: "Icon"; color: Theme.fg; font.pixelSize: 14; width: 50 }
                     Dropdown { id: icon; anchors.verticalCenter: parent.verticalCenter; width: 280; model: backend.iconNames; current: "Auto"; onPicked: (v) => icon.current = v }
                 }
+                SettingToggle { text: "Auto-refresh and send every few minutes while the app is open"; checked: services.weatherAuto; onToggled: (v) => services.setWeatherAuto(v) }
                 MorphButton { id: send; text: "Send to keyboard"; width: 260; enabled: page.haveData
                     onClicked: { begin(); progress = 0.4; backend.sendWeather(icon.current === "Auto" ? 0 : parseInt(icon.current)) } }
             } }
@@ -46,8 +47,7 @@ PageScroll {
                     text: "Sends CPU and GPU temperature, fan speed and network speed to the screen's system info page while the app is open and the keyboard is connected by USB." }
                 SettingRow { key: "sysinfo_enabled"; label: "Send system information to the screen" }
                 SettingRow { kind: "spin"; key: "sysinfo_interval_s"; label: "Update every"; from: 1; to: 600; unit: "s" }
-                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
-                    text: "Not ported yet: the live reading and the automatic sending (they still run only in the classic app)." }
+                Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: 13; text: services.monitorText }
             } }
     }
 }

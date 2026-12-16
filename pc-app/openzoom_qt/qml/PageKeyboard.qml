@@ -3,7 +3,7 @@ import QtQuick
 PageScroll {
     id: p
     property int tab: 0
-    property var tabs: ["Keymap", "Lighting", "Layers", "Macros", "Advanced keys", "Per-key", "SOCD", "Keyboard settings"]
+    property var tabs: ["Keymap", "Lighting", "Layers", "Macros", "Advanced keys", "Per-key", "SOCD", "Program profiles", "Keyboard settings"]
     Column { spacing: 16; width: parent.width
         Card { width: parent.width
             Row { spacing: 16
@@ -16,6 +16,6 @@ PageScroll {
             } }
         Flickable { width: parent.width; height: 44; contentWidth: seg.width; clip: true; interactive: contentWidth > width
             Segmented { id: seg; model: p.tabs; current: p.tab; onPicked: (i) => p.tab = i } }
-        Loader { width: parent.width; source: ["KeymapPanel.qml", "LightingPanel.qml", "LayerLightPanel.qml", "MacrosPanel.qml", "ExtrasPanel.qml", "PerKeyPanel.qml", "SocdPanel.qml", "KeyboardSettingsPanel.qml"][p.tab] }
+        Loader { width: parent.width; source: ["KeymapPanel.qml", "LightingPanel.qml", "LayerLightPanel.qml", "MacrosPanel.qml", "ExtrasPanel.qml", "PerKeyPanel.qml", "SocdPanel.qml", "ProfilesPanel.qml", "KeyboardSettingsPanel.qml"][p.tab] }
     }
 }
