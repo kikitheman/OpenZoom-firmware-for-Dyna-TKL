@@ -19,8 +19,8 @@ Item {
         edgeL = it.x + 4; edgeR = it.x + 4 + it.width
     }
     onCurrentChanged: place()
-    Rectangle { anchors.fill: parent; radius: 12; color: Theme.panel }
-    Rectangle { x: s.edgeL; y: 4; width: s.edgeR - s.edgeL; height: s.height - 8; radius: 9; color: Theme.btnHi }
+    Rectangle { anchors.fill: parent; radius: 12; color: Theme.btnFill; border.width: 1; border.color: Theme.btnEdge }
+    Rectangle { x: s.edgeL; y: 4; width: s.edgeR - s.edgeL; height: s.height - 8; radius: 9; color: Theme.light ? Theme.btnHi : "#2a2e37"; border.width: 1; border.color: Theme.btnEdgeHi }
     Row {
         id: row
         x: 4; y: 0; height: parent.height
@@ -32,7 +32,7 @@ Item {
                 onWidthChanged: if (index === s.current) s.place()
                 Text {
                     id: label; anchors.centerIn: parent; text: modelData
-                    color: index === s.current ? Theme.accent : Theme.dim
+                    color: index === s.current ? Theme.fg : Theme.dim
                     font.family: Theme.family; font.pixelSize: Theme.fs(14); font.bold: true
                     Behavior on color { ColorAnimation { duration: Theme.d(160) } }
                 }

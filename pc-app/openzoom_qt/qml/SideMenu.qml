@@ -16,19 +16,20 @@ Item {
     implicitHeight: pages.length * (rowH + gap)
     onCurrentChanged: { var t = current * (rowH + gap); edgeTop = t; edgeBottom = t + rowH }
     Component.onCompleted: { var t = current * (rowH + gap); edgeTop = t; edgeBottom = t + rowH }
-    Rectangle { x: 0; y: m.edgeTop; width: parent.width; height: m.edgeBottom - m.edgeTop; radius: 22
-        color: Theme.accent }
+    Rectangle { x: 0; y: m.edgeTop; width: parent.width; height: m.edgeBottom - m.edgeTop; radius: 12
+        color: Theme.light ? Theme.btnHi : "#262a33"; border.width: 1; border.color: Theme.btnEdgeHi
+        Rectangle { x: 0; width: 3; height: Math.min(parent.height - 18, 22); anchors.verticalCenter: parent.verticalCenter; radius: 2; color: Theme.accent } }
     Repeater {
         model: m.pages
         Item {
             y: index * (m.rowH + m.gap); width: m.width; height: m.rowH
             readonly property bool covered: (y + height / 2) >= m.edgeTop - 1 && (y + height / 2) <= m.edgeBottom + 1
-            Rectangle { anchors.fill: parent; radius: 22; color: Theme.btn; opacity: area.containsMouse && !parent.covered ? 1 : 0
+            Rectangle { anchors.fill: parent; radius: 12; color: Theme.btnFillHi; border.width: 1; border.color: Theme.btnEdge; opacity: area.containsMouse && !parent.covered ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.d(120) } } }
             Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: modelData.icon; font.pixelSize: Theme.fs(17)
-                color: parent.covered ? Theme.accentFg : Theme.dim; Behavior on color { ColorAnimation { duration: Theme.d(140) } } }
+                color: parent.covered ? Theme.accent : Theme.dim; Behavior on color { ColorAnimation { duration: Theme.d(140) } } }
             Text { x: 52; anchors.verticalCenter: parent.verticalCenter; text: modelData.name
-                color: parent.covered ? Theme.accentFg : area.containsMouse ? Theme.fg : Theme.dim
+                color: parent.covered || area.containsMouse ? Theme.fg : Theme.dim
                 font.family: Theme.family; font.pixelSize: Theme.fs(15); font.bold: true
                 Behavior on color { ColorAnimation { duration: Theme.d(140) } } }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

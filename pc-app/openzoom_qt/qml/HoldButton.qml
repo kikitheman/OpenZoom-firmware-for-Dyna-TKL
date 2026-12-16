@@ -20,7 +20,7 @@ Item {
         onFinished: { if (h.frac >= 1) { h.confirmed(); drain.restart() } } }
     NumberAnimation { id: drain; target: h; property: "frac"; to: 0; duration: Theme.d(260); easing.type: Easing.OutCubic }
     Rectangle {
-        anchors.fill: parent; radius: 10; color: Theme.btn; clip: true
+        anchors.fill: parent; radius: 11; color: Theme.btnFill; border.width: 1; border.color: Theme.btnEdge; clip: true
         Rectangle { width: parent.width * h.frac; height: parent.height; color: Theme.bad; radius: 10 }
         Text { id: label; anchors.centerIn: parent; text: h.frac > 0.01 ? h.hint : h.text
             color: h.frac > 0.55 ? "#10131a" : Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(14); font.bold: true }

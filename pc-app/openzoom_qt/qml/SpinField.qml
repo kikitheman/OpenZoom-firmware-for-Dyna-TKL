@@ -11,7 +11,7 @@ Item {
     implicitWidth: 120
     implicitHeight: 36
     function commit(v) { v = Math.max(from, Math.min(to, Math.round(v))); if (v !== value) { value = v; edited(v) } else input.text = String(value) }
-    Rectangle { anchors.fill: parent; radius: 9; color: Theme.soft; border.width: input.activeFocus ? 1 : 0; border.color: Theme.accent }
+    Rectangle { anchors.fill: parent; radius: 10; color: Theme.btnFill; border.width: 1; border.color: input.activeFocus ? Theme.accent : Theme.btnEdge }
     Repeater {
         model: 2
         Item {

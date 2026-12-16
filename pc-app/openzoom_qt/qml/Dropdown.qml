@@ -16,7 +16,7 @@ Item {
     Keys.onReturnPressed: pop.opened ? pop.close() : pop.open()
     Rectangle { anchors.fill: parent; anchors.margins: -2; radius: 11; color: "transparent"; border.width: 2; border.color: Theme.accent; visible: d.activeFocus }
     implicitHeight: 36
-    Rectangle { anchors.fill: parent; radius: 9; color: area.containsMouse || pop.opened ? Theme.btnHi : Theme.soft
+    Rectangle { anchors.fill: parent; radius: 10; color: area.containsMouse || pop.opened ? Theme.btnFillHi : Theme.btnFill; border.width: 1; border.color: area.containsMouse || pop.opened ? Theme.btnEdgeHi : Theme.btnEdge
         Behavior on color { ColorAnimation { duration: Theme.d(120) } } }
     Text { x: 12; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; text: d.current; elide: Text.ElideRight
         color: Theme.fg; font.family: Theme.family; font.pixelSize: Theme.fs(14) }
