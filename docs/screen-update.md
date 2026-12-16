@@ -46,6 +46,10 @@ The app keeps the live feed and the spectrum quiet while this runs (they hold th
   publish it (it is proprietary). Writing it back needs `tools/winhid.py screen romrestore --image <backup> --force`.
 - Do not unplug the keyboard's USB cable during the write.
 
+## Safeguards against an interrupted write
+- Whatever ends a write (error, Cancel, Ctrl+C, closing the window, SIGTERM), the app asks the keyboard to leave its screen session and closes the keyboard handle; a new write first clears a session an earlier run left open. A stuck session (module state unknown) is never cleared for you: unplug and re-plug the USB cable.
+- Run the write as ONE long-lived process (the app, or `python tools/screenwrite.py <image>` in a window that stays open); never start it with `&` in a shell that exits and never kill it. A killed write leaves the session open and, on Windows, may leave a dead keyboard handle that only a restart clears. `screenwrite.py` refuses to run twice at once (lock file in the temp folder).
+
 ## Files
 `pc-app/openzoom_app/screenflash.py` (the protocol and the checks), `screenflash_dialog.py` (the window),
 `tests/test_screenflash.py` (the model of the keyboard, the retry and failure paths, the file checks),

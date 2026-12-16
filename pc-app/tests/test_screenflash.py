@@ -37,7 +37,7 @@ class Keyboard:
         word = lambda i: int.from_bytes(pkt[i:i + 4], "little")
         if sub == 0:
             if self.step in (F.IDLE, F.DONE, F.FAILED):
-                self.step, self.polls, self.restore = F.ARMED, 0, self.restore_build and pkt[9:11] == b"\x5a\xa5"
+                self.step, self.polls, self.err, self.restore = F.ARMED, 0, 0, self.restore_build and pkt[9:11] == b"\x5a\xa5"
                 r[2] = 1
         elif sub == 1:
             if self.step == F.ARMED:
@@ -54,7 +54,11 @@ class Keyboard:
             r[2:4], r[4] = pkt[2:4], n
             r[5:5 + n] = self.data[off:off + n]
         elif sub == 3:
-            self.step, self.err, r[2] = F.DONE, 6, self.step
+            if self.step == F.STUCK:
+                self.step = F.IDLE
+            elif self.step in (F.ARMED, F.WAIT_ENABLE, F.WAIT_DATA, F.OPEN):
+                self.step, self.err = F.DONE, 6                  # like the keyboard: not while a module command runs
+            r[2] = self.step
         elif sub == 4 and self.step == F.OPEN:
             self.data, self.data_ok, self.step, r[2] = bytes(self.flash[word(2):word(2) + 256]), False, F.WAIT_DATA, 1
         elif sub == 5 and self.step == F.OPEN:
@@ -161,7 +165,8 @@ def test_a_block_that_never_verifies_leaves_the_module_in_its_boot_loader(tmp_pa
     kb = Keyboard(STOCK, bad_writes=10 ** 6)
     with pytest.raises(F.FlashError, match="boot loader") as e:
         run(kb, backup_dir=str(tmp_path))
-    assert "0x01000" in str(e.value) and kb.step == F.OPEN and kb.protect_calls == [False]      # no start-up of a half written image
+    assert "0x01000" in str(e.value) and kb.step == F.DONE and kb.protect_calls == [False]      # session ended (3), no start-up (5) of a half written image
+    assert 3 in kb.sent and 5 not in kb.sent
     assert list(tmp_path.iterdir())                                                          # the old firmware was saved before
 
 
@@ -229,3 +234,107 @@ def test_the_notice_about_a_newer_screen_firmware(monkeypatch):
     assert F.release_info(_release()) == ("v9", sha_b, "openzoom_screen_v5_test.bin")
     with pytest.raises(U.UpdateError):
         F.release_info({"assets": []})
+
+
+# ---------------------------------------------------------------- interrupted writes
+
+class Dying(Keyboard):
+    """Raises (Ctrl+C, SystemExit, ...) when the n-th erase is asked, like a killed script."""
+
+    def __init__(self, *a, exc=KeyboardInterrupt, at_erase=3, **kw):
+        super().__init__(*a, **kw)
+        self.exc, self.at_erase, self.erases = exc, at_erase, 0
+
+    def write(self, pkt):
+        if pkt[1] == 7:
+            self.erases += 1
+            if self.erases == self.at_erase:
+                raise self.exc()
+        return super().write(pkt)
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit, RuntimeError])
+def test_an_interrupted_write_ends_the_keyboards_session(exc, tmp_path):
+    kb = Dying(STOCK, exc=exc)
+    with pytest.raises(exc):
+        run(kb, backup_dir=str(tmp_path))
+    assert kb.sent[-1] == 3 and kb.step == F.DONE and 5 not in kb.sent                   # aborted, the module was not started
+    run(kb)                                                                                # and the next write is not refused
+    assert bytes(kb.flash) == IMAGE
+
+
+def test_a_cleanup_that_fails_is_swallowed():
+    kb = Dying(STOCK)
+    orig = kb.write
+    kb.write = lambda pkt: (_ for _ in ()).throw(OSError("gone")) if pkt[1] == 3 else orig(pkt)
+    with pytest.raises(KeyboardInterrupt):                                                  # the original exception, not the cleanup's
+        run(kb)
+    kb2 = Keyboard(STOCK)
+    kb2.write = lambda pkt: False
+    assert F.abort_session(F.Rom(kb2)) is False
+
+
+def test_a_normal_write_sends_no_abort(tmp_path):
+    kb = Keyboard(STOCK)
+    run(kb, backup_dir=str(tmp_path))
+    assert 3 not in kb.sent and kb.sent[-1] == 5
+
+
+def test_a_session_left_open_by_a_killed_run_is_aborted_once():
+    kb = Keyboard(STOCK)
+    kb.step = F.WAIT_WRITE                                  # what a killed write leaves behind
+    run(kb)
+    assert bytes(kb.flash) == IMAGE and kb.sent.count(3) == 1
+
+
+def test_a_session_that_stays_stuck_is_still_refused():
+    kb = Keyboard(STOCK)
+    kb.step = F.WAIT_WRITE
+    orig = kb.write
+    kb.write = lambda pkt: True if pkt[1] == 3 and not kb.sent.append(3) else orig(pkt)     # the abort does not take
+    with pytest.raises(F.FlashError, match="busy with another screen session"):
+        run(kb)
+    assert kb.sent.count(3) == 1 and not kb.writes
+
+
+def test_a_stuck_session_is_never_aborted_for_the_user():
+    kb = Keyboard(STOCK)
+    kb.step = F.STUCK                                       # an abort would claim "the module was power-cycled"
+    with pytest.raises(F.FlashError, match="busy with another screen session"):
+        run(kb)
+    assert 3 not in kb.sent
+
+
+def test_the_transport_guard_closes_what_is_left_open():
+    from openzoom_app import hid_guard as G
+
+    class T:
+        closed = 0
+
+        def close(self):
+            self.closed += 1
+    a, b, bad = T(), T(), T()
+    bad.close = lambda: (_ for _ in ()).throw(OSError("x"))
+    for t in (a, bad, b):
+        G.track(t)
+    G.untrack(b)
+    G.close_all()
+    assert a.closed == 1 and b.closed == 0                  # an error in one close does not stop the others
+    G.close_all()
+    assert a.closed == 1
+
+
+def test_the_lock_file_of_the_command_line_tool(tmp_path):
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
+    import screenwrite as S
+    lock = str(tmp_path / "l.lock")
+    assert S.acquire_lock(lock, alive=lambda p: True, pid=100) == lock
+    with pytest.raises(RuntimeError, match="Another screen write"):
+        S.acquire_lock(lock, alive=lambda p: True, pid=200)               # held by a live process
+    assert S.acquire_lock(lock, alive=lambda p: False, pid=200) == lock    # stale: the holder is dead
+    assert open(lock).read() == "200"
+    open(lock, "w").write("garbage")
+    assert S.acquire_lock(lock, alive=lambda p: True, pid=300) == lock      # unreadable lock is stale too
+    assert S.pid_alive(os.getpid()) and not S.pid_alive(0)
+    S.release_lock(lock)                                                    # not ours (pid 300): stays
+    assert os.path.exists(lock)

@@ -64,6 +64,13 @@ class Transport:
                 pass
             self.fd = None
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
     def _drain(self, max_reports=16):
         """Discard reports the keyboard sent on its own, so the next one read answers our request."""
         for _ in range(max_reports):

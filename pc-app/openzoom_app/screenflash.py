@@ -230,12 +230,48 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
     rom = Rom(transport, clock, sleep)
     cancelled = lambda: cancel is not None and cancel.is_set()
     stale = rom.ask(1)
+    if stale[2] not in (IDLE, DONE, FAILED, STUCK):      # a session of an earlier, interrupted run: one clean abort, then look again
+        abort_session(rom)
+        stale = rom.ask(1)
     if stale[2] not in (IDLE, DONE, FAILED):
         raise FlashError("The keyboard is busy with another screen session. Unplug and re-plug the keyboard's USB cable, then try again.")
     if rom.ask(0, (0).to_bytes(4, "little") + PAGE.to_bytes(2, "little") + bytes([1, 0x5A, 0xA5]))[2] != 1:
         raise FlashError("The keyboard is busy with another screen session. Unplug and re-plug its USB cable, then try again.")
+    ended = [False]                                       # True once the keyboard's session is over (left, or aborted)
+    try:                                                  # from here on ANY exit (error, cancel, Ctrl+C, SystemExit) ends the session
+        return _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended)
+    finally:
+        if not ended[0]:
+            abort_session(rom)
+
+
+def abort_session(rom):
+    """Best effort: tell the keyboard to leave the screen session (HID 0x2C sub 3). Never raises. The keyboard only listens to the
+    abort between two module commands, so a running one is waited for first (at most ~1.5 s). A STUCK session is left alone:
+    for the keyboard an abort there means 'the module was power-cycled', which only the user can confirm."""
+    try:
+        for _ in range(30):
+            step = rom.step()[0]
+            if step not in BUSY:
+                break
+            rom.sleep(0.05)
+        if step == STUCK:
+            return False
+        rom.ask(3)
+        return True
+    except Exception:
+        return False
+
+
+def _leave(rom, ended):
+    rom.leave()
+    ended[0] = True
+
+
+def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
     if not rom.step()[1] & 0x40:
         rom.ask(3)
+        ended[0] = True
         raise NotSupported("This keyboard's firmware cannot write the screen module. Update the keyboard firmware first "
                            "(Settings > Update firmware), then try again.")
     start = clock()
@@ -248,6 +284,7 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
             raise FlashError(ERRORS[err & 0x3F] if (err & 0x3F) < len(ERRORS) and err & 0x3F else "The keyboard ended the session (step %d)." % step)
         if cancelled():
             rom.ask(3)
+            ended[0] = True
             raise Cancelled("Cancelled. Nothing was written.")
         left = max(0, int(ARM_WAIT_S - (clock() - start)))
         progress(0.0, "Waiting for the module: put the top half of the keyboard back on (%d s left)" % left)
@@ -263,7 +300,7 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
             progress(0.02 + 0.2 * (a + BLOCK) / FW_END, "Reading the firmware on the module")
         current = bytes(current)
         if current == bytes(image):
-            rom.leave()
+            _leave(rom, ended)
             return "The screen already has this firmware. Nothing was written."
         saved = ""
         if TAG not in current and current != b"\xff" * FW_END and backup_dir:
@@ -299,13 +336,13 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
             progress(0.25 + 0.72 * (n + 1) / len(order), "Writing the screen firmware (%d of %d)" % (n + 1, len(order)))
         rom.protect(True)
         progress(0.98, "Starting the screen")
-        rom.leave()
+        _leave(rom, ended)
     except FlashError as e:
         if modified:
             raise FlashError("%s\n\nThe module stays in its boot loader and the screen stays dark. Nothing is broken for good: take the "
                              "top half of the keyboard off, start the update again and put it back on." % e)
         try:
-            rom.leave()
+            _leave(rom, ended)
         except FlashError:
             pass
         raise

@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from . import oza, screenflash as F, settings, updater as U
+from . import hid_guard, oza, screenflash as F, settings, updater as U
 
 TITLE = "Update screen firmware"
 
@@ -139,7 +139,19 @@ class ScreenUpdate:
         cancel = threading.Event()
         btn = ttk.Button(frame, text="Cancel", command=lambda: (cancel.set(), btn.config(state="disabled")))
         btn.pack(anchor="e")
-        top.protocol("WM_DELETE_WINDOW", lambda: None)               # closing it mid-write would help nobody
+        state = {"text": "", "frac": 0.0, "done": False, "step": -1, "close": False}
+
+        def on_close():
+            """Closing the window mid-write: ask first. Yes asks the write to stop (it only can until the module is being written),
+            hides the window and lets the work end properly in the background (the keyboard's session is ended there)."""
+            if state["done"]:
+                top.destroy()
+            elif messagebox.askyesno(TITLE, "A screen write is running; stopping now leaves the screen unfinished until you write again.\n\n"
+                                     "Stop and close the window?", icon="warning", parent=top):
+                cancel.set()
+                state["close"] = True
+                top.withdraw()
+        top.protocol("WM_DELETE_WINDOW", on_close)
         top.update_idletasks()
         top.geometry("+%d+%d" % (tab.winfo_rootx() + max(20, (tab.winfo_width() - top.winfo_reqwidth()) // 2),
                                  tab.winfo_rooty() + max(20, (tab.winfo_height() - top.winfo_reqheight()) // 3)))
@@ -151,7 +163,6 @@ class ScreenUpdate:
         except tk.TclError:
             pass                                                      # a window that is not shown yet: not needed
         t0 = time.monotonic()
-        state = {"text": "", "frac": 0.0, "done": False, "step": -1}
         tab._busy = True
         if tab.feeder:
             tab.feeder.paused.set()
@@ -166,11 +177,11 @@ class ScreenUpdate:
                 p = hid.find_raw_path()
                 if not p:
                     raise F.FlashError("Keyboard not found (USB cable).")
-                t = hid.Transport(p)
+                t = hid_guard.open_transport(p)                  # also closed at exit if the program is killed
                 try:
                     return F.flash(t, image, progress, cancel, F.backup_dir())
                 finally:
-                    t.close()
+                    hid_guard.close_transport(t)
 
         def show_step(n):
             for i, m in enumerate(marks):
@@ -209,6 +220,10 @@ class ScreenUpdate:
             bar.stop()
             bar.configure(mode="determinate")
             top.protocol("WM_DELETE_WINDOW", top.destroy)
+            if state["close"]:                                                # the user closed the window meanwhile
+                tab.set_status("Error" if err else "Done", "Screen update stopped" if err else "Screen firmware %s written" % tag)
+                top.destroy()
+                return
             btn.config(text="Close", state="normal", command=top.destroy)
             if err:
                 bar["value"] = 0

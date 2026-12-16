@@ -140,6 +140,13 @@ class Transport:
                 k32.CloseHandle(W.HANDLE(h))
         self.rh = self.wh = self.ev = None
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
     def _drain(self, max_reports: int = 16):
         """Discard reports the keyboard sent on its own (screen status, late replies) so the
         next reply we read is really the answer to our request."""

@@ -43,7 +43,7 @@ def _texts(top):
     return out
 
 
-def _run(monkeypatch, fake_flash, tmp_path=None):
+def _run(monkeypatch, fake_flash, tmp_path=None, closed=None):
     from openzoom_app import settings
     monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "settings.json"))       # never the user's real settings
     root = _root()
@@ -55,7 +55,7 @@ def _run(monkeypatch, fake_flash, tmp_path=None):
     open(path, "wb").write(b"\0" * 16)
     from openzoom_app import hid
     monkeypatch.setattr(hid, "find_raw_path", lambda: "x")
-    monkeypatch.setattr(hid, "Transport", lambda p: type("T", (), {"close": lambda self: None})())
+    monkeypatch.setattr(hid, "Transport", lambda p: type("T", (), {"close": lambda self: closed.append(1) if closed is not None else None})())
     monkeypatch.setattr(F, "flash", fake_flash)
     D.ScreenUpdate(tab)._run("v9", path, "d" * 64)
     tops = [w for w in tab.winfo_children() if isinstance(w, tk.Toplevel)]
@@ -110,5 +110,30 @@ def test_an_error_stays_in_the_window(monkeypatch, tmp_path):
         from openzoom_app import settings
         assert "screen_fw_sha" not in settings.load()                                     # a failed update records nothing
         assert "did not answer" in t and "Failed" in t and "Close" in t and tab.status[-1][0] == "Error" and not tab._busy
+    finally:
+        root.destroy()
+
+
+def test_the_transport_is_closed_after_an_error_and_the_window_close_asks(monkeypatch, tmp_path):
+    from tkinter import messagebox
+    closed, asked = [], []
+    stop = {}
+
+    def fake(t, image, progress, cancel, backup):
+        stop["cancel"] = cancel
+        progress(0.5, "Writing")
+        cancel.wait(5)
+        raise F.FlashError("stopped")
+    root, tab, top = _run(monkeypatch, fake, tmp_path, closed)
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: asked.append(a[1]) or False)
+    try:
+        _pump(root, 0.3)
+        top.tk.call(top.protocol("WM_DELETE_WINDOW"))                      # the user closes the window mid-write: asked, answered no
+        assert "stopping now leaves the screen unfinished" in asked[0] and not stop["cancel"].is_set() and top.winfo_viewable() is not None
+        monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+        top.tk.call(top.protocol("WM_DELETE_WINDOW"))                      # yes: the write is asked to stop, the window goes away
+        assert stop["cancel"].is_set()
+        _pump(root, 1.0)
+        assert not top.winfo_exists() and not tab._busy and closed == [1]  # transport closed in the thread's finally
     finally:
         root.destroy()
