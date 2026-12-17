@@ -112,6 +112,15 @@ Presets with their own fonts use fonts installed on the PC (none are shipped); w
 - **Moving dots**, widget 23: kind (fall, rise, twinkle, drift, rain), number (up to 32), size, speed, area and two colours.
   The positions follow from the time, so nothing is kept in RAM. Dots pass behind text. Only the dots are redrawn; a whole
   picture takes about 0.15 s, so full-screen video behind live text is not possible this way.
+- **Moving pictures**, widget 25: small own pictures (up to 32 x 32 pixels, 15 colours plus see-through, up to 8 frames that play in
+  turn) that travel inside a box: right or left (a light cycle, with a trail of light that fades behind it, up to 96 pixels),
+  fall or rise (they sway as they go), a shooting star that crosses now and then, a bob in place, or a bird drifting across.
+  Up to 8 copies per widget. Fields: flags = path | 16 for a trail, fg and bg = the picture's width and height, alt + alt2 << 16 =
+  the offset of its data in the theme (32 byte palette, little endian RGB565, entry 0 see-through and entry 15 the trail colour,
+  then 4 bits a pixel, frames stacked, rows padded to whole bytes), dec = copies, warn = frames | trail row << 8, crit = trail
+  length, aperiod = speed. A page is drawn in layers: background, all dots, then the pictures; so on a page the dots come
+  before the pictures (the screen refuses a theme that does otherwise). Moving things never cut holes in each other and pass
+  behind live text. Positions follow from the time, so nothing is kept in RAM.
 - **Battery symbol** with flag 1: 29 x 14 pixels, see-through, instead of 44 x 24.
 
 ## The PC app

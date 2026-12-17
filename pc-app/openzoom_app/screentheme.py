@@ -26,14 +26,21 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON, T_MOTION, T_PARA) = range(1, 25)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON, T_MOTION, T_PARA, T_SPRITE) = range(1, 26)
 BANDS_MAX = 24                    # spectrum bands the screen can show (command 0x75)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
            T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon",
-           T_MOTION: "moving dots", T_PARA: "rows of text"}
+           T_MOTION: "moving dots", T_PARA: "rows of text", T_SPRITE: "moving pictures"}
 (M_FALL, M_RISE, M_TWINKLE, M_DRIFT, M_RAIN) = range(5)     # what the dots of a T_MOTION widget do (its flags)
+# A T_SPRITE moves a small picture (up to 32 x 32, 15 colours + see-through, up to 8 frames) inside a box x y w h. Its flags: the path
+# (S_*) and S_TRAIL; fg and bg = the picture's width and height; dec = how many (1 to 8); warn = frames | trail row << 8 (the row of the
+# picture, counted from its top, where a 2 pixel high trail starts); crit = trail length in pixels (the light that is left behind a
+# S_RIGHT or S_LEFT picture, in colour 15 of its palette, fading); aperiod = speed (1 to 100; 1/16 pixel a step per unit). The picture
+# is the 32 byte palette (RGB565, little endian; entry 0 is see-through) and 4 bits a pixel, frames stacked, rows padded to whole bytes.
+(S_RIGHT, S_LEFT, S_FALL, S_RISE, S_STREAK, S_BOB, S_FLOAT) = range(7)
+S_KINDS, S_TRAIL, SPRITES_MAX, SPRITE_SIZE, SPRITE_FRAMES, TRAIL_MAX = 7, 16, 8, 32, 8, 96
 DOTS_MAX = 32
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
 (B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL, B_PICTURE) = range(9)
@@ -177,6 +184,37 @@ class Widget:
             struct.pack("<BBhhBB", self.slot, self.dec, self.warn, self.crit, self.anim, self.aperiod)
 
 
+def sprite_bytes(w: int, h: int, frames: int) -> int:
+    return 32 + frames * h * ((w + 1) // 2)
+
+
+def sprite_data(frames, key=(255, 0, 255)) -> "tuple[bytes, int, int, int]":
+    """PIL RGBA images of one size (the frames of a moving picture) -> (data, width, height, frame count): at most 15 colours
+    chosen from the frames plus see-through (alpha below half). The caller makes palette entry 15 the trail colour if it wants one."""
+    from PIL import Image
+    w, h = frames[0].size
+    if not (1 <= w <= SPRITE_SIZE and 1 <= h <= SPRITE_SIZE and 1 <= len(frames) <= SPRITE_FRAMES) or any(f.size != (w, h) for f in frames):
+        raise ThemeError("A moving picture is 1 to %d pixels wide and high with 1 to %d frames of one size." % (SPRITE_SIZE, SPRITE_FRAMES))
+    sheet = Image.new("RGB", (w, h * len(frames)), key)
+    mask = Image.new("L", (w, h * len(frames)), 0)
+    for k, f in enumerate(frames):
+        f = f.convert("RGBA")
+        sheet.paste(f.convert("RGB"), (0, k * h))
+        mask.paste(f.getchannel("A").point(lambda v: 255 if v >= 128 else 0), (0, k * h))
+    opaque = Image.new("RGB", sheet.size, (0, 0, 0))
+    opaque.paste(sheet, (0, 0), mask)
+    pal_img = opaque.quantize(15, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    raw = pal_img.getpalette()[:45] + [0] * 45
+    cols = [0] + [rgb565(*raw[i:i + 3]) for i in range(0, 45, 3)]
+    px, m = pal_img.tobytes(), mask.tobytes()
+    out = bytearray(struct.pack("<16H", *cols))
+    rowb = (w + 1) // 2
+    for y in range(h * len(frames)):
+        row = [0 if not m[y * w + x] else px[y * w + x] + 1 for x in range(w)] + [0]
+        out += bytes(row[x] << 4 | row[x + 1] for x in range(0, rowb * 2, 2))
+    return bytes(out), w, h, len(frames)
+
+
 PICTURE_BYTES = 512 + WIDTH * HEIGHT      # a backdrop picture: 256 colours (RGB565, high byte first), then a byte a pixel
 
 
@@ -278,13 +316,19 @@ class Theme:
                 raise ThemeError("An item has a font, scale, alignment or text the screen cannot use.")
         if sum(1 for w in self.widgets if w.type == T_PAGE) >= MAX_PAGES:
             raise ThemeError(f"At most {MAX_PAGES} pages.")
+        late = False
         for w in self.widgets:
+            late = False if w.type == T_PAGE else late or w.type == T_SPRITE
+            if w.type == T_MOTION and late:
+                raise ThemeError("On a page, moving dots come before moving pictures.")
             if w.type in (T_VALUE, T_BAR) and not 0 <= w.slot < VALUES or w.type == T_STRING and not 0 <= w.slot < STRINGS:
                 raise ThemeError("An item reads a value slot the screen does not have.")
             if w.type == T_MOTION and not (1 <= w.dec <= DOTS_MAX and w.flags <= M_RAIN and w.w and w.h and w.x + w.w <= WIDTH and w.y + w.h <= HEIGHT):
                 raise ThemeError("Moving dots need a box on the screen and 1 to %d dots." % DOTS_MAX)
             if w.type == T_SPECTRUM and not 1 <= w.dec <= BANDS_MAX:
                 raise ThemeError("A spectrum has 1 to %d bars." % BANDS_MAX)
+            if w.type == T_SPRITE and not _sprite_ok(w.flags, w.dec, w.warn, w.crit, w.fg, w.bg, w.x, w.y, w.w, w.h, w.pic and len(w.pic)):
+                raise ThemeError("A moving picture needs a box on the screen, 1 to %d copies and a picture of at most %d x %d pixels." % (SPRITES_MAX, SPRITE_SIZE, SPRITE_SIZE))
         out = bytearray(HEADER)
         woff = len(out)
         out += bytes(32 * len(self.widgets))
@@ -304,6 +348,14 @@ class Theme:
                     pics[w.pic] = len(out)
                     out += w.pic
                 w.x, w.y = pics[w.pic] & 0xFFFF, pics[w.pic] >> 16
+        sprites = {}
+        for w in self.widgets:
+            if w.type == T_SPRITE:
+                out += bytes(-len(out) % 4)
+                if w.pic not in sprites:
+                    sprites[w.pic] = len(out)
+                    out += w.pic
+                w.alt, w.alt2 = sprites[w.pic] & 0xFFFF, sprites[w.pic] >> 16
         for i, w in enumerate(self.widgets):
             out[woff + 32 * i:woff + 32 * i + 32] = w.pack(text_offs[i])
         font_offs = []
@@ -343,6 +395,14 @@ def system_of(img: bytes) -> "sysfont.SystemFont":
     return sysfont.default() if at == 0 else sysfont.PIXELS if at == sysfont.PIXEL else sysfont.unpack(img[at:])
 
 
+def _sprite_ok(flags, dec, warn, crit, sw, sh, x, y, w, h, size) -> bool:
+    """The checks on a moving picture's fields (th_valid in the firmware); size = the bytes of its picture data or None."""
+    frames, kind = warn & 255, flags & 15
+    return (1 <= dec <= SPRITES_MAX and kind < S_KINDS and not flags & ~(15 | S_TRAIL) and 1 <= sw <= SPRITE_SIZE and 1 <= sh <= SPRITE_SIZE
+            and 1 <= frames <= SPRITE_FRAMES and (not crit or (warn >> 8) + 2 <= sh) and 0 <= crit <= TRAIL_MAX and (not crit or kind in (S_RIGHT, S_LEFT))
+            and w and h and x + w <= WIDTH and y + h <= HEIGHT and (size is None or size == sprite_bytes(sw, sh, frames)))
+
+
 def parse(img: bytes):
     """-> (bg, start_page, widgets, fonts) for a valid OZT1 image; ThemeError otherwise (the checks th_valid makes)."""
     def bad():
@@ -374,15 +434,18 @@ def parse(img: bytes):
         fonts.append(Font(height, bpp, first, glyphs, spacing))
     widgets = []
     markers = 0
+    late = False
     for i in range(count):
         t, font, scale, align, x, y, w, h, fg, wbg, alt, alt2, flags, toff = struct.unpack_from("<BBBBHHHHHHHHHH", img, woff + wsize * i)
         slot = dec = warn = crit = anim = aperiod = 0
         if wsize == 32:
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
-        if (t == 0 or t > T_PARA or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
+        late = False if t == T_PAGE else late or t == T_SPRITE
+        if (t == 0 or t > T_SPRITE or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
-                or t == T_MOTION and (not 1 <= dec <= DOTS_MAX or flags > M_RAIN or not w or not h or x + w > WIDTH or y + h > HEIGHT)
+                or t == T_MOTION and (late or not 1 <= dec <= DOTS_MAX or flags > M_RAIN or not w or not h or x + w > WIDTH or y + h > HEIGHT)
+                or t == T_SPRITE and not (_sprite_ok(flags, dec, warn, crit, fg, wbg, x, y, w, h, None) and (alt | alt2 << 16) >= HEADER and (alt | alt2 << 16) + sprite_bytes(fg, wbg, warn & 255) <= size)
                 or (t in (T_VALUE, T_BAR, T_STRING, T_PET, T_ICON) and slot >= VALUES) or (t == T_SPECTRUM and not 1 <= dec <= BANDS_MAX)):
             bad()
         text = ""
@@ -390,7 +453,8 @@ def parse(img: bytes):
             e = img.index(b"\0", toff) if b"\0" in img[toff:] else size
             text = img[toff:min(e, toff + (255 if t == T_PARA else TEXT_MAX))].decode("latin-1")
         widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit, anim, aperiod,
-                              img[x | y << 16:][:PICTURE_BYTES] if t == T_BACKDROP and flags == B_PICTURE else None))
+                              img[x | y << 16:][:PICTURE_BYTES] if t == T_BACKDROP and flags == B_PICTURE else
+                              img[alt | alt2 << 16:][:sprite_bytes(fg, wbg, warn & 255)] if t == T_SPRITE else None))
     return bg, start, widgets, fonts
 
 
@@ -1229,6 +1293,70 @@ def _dot(w, i, t):
     return (a + (0 if w.flags == M_RAIN else tri >> 2)) % w.w, w.h - p if w.flags == M_RISE else p - dh, dw, dh, 4 + (q >> 4) % 5
 
 
+def _sprite_at(w, i, t):
+    """-> (x, y, frame) of copy i of a moving picture at step t, from the box's corner; x = -10000 while it is not there (the firmware's
+    th_sprite_at)."""
+    m = 0xFFFFFFFF
+    r = (i + 1) * 2654435761 & m
+    r ^= r >> 15
+    q = r * 2246822507 & m
+    q ^= q >> 13
+    a, b = r & 0xFFFF, r >> 16
+    bw, bh, sw, sh, kind = w.w, w.h, w.fg, w.bg, w.flags & 15
+    tl = w.crit if w.flags & S_TRAIL else 0
+    sp, frames = w.aperiod or 1, w.warn & 255
+    ph = ((t >> 2 if kind == S_FLOAT else t) + (q >> 8)) & 63
+    tri = ph if ph < 32 else 64 - ph
+    sway = (tri * 3 >> 3) - 6
+    frame = ((t >> 1) + (q & 7)) % frames
+    lane = a % (bh - sh + 1) if bh >= sh else 0
+    col = a % (bw - sw + 1) if bw >= sw else 0
+
+    def along(span):
+        return ((((b % span) << 4) + t * sp & m) % (span << 4)) >> 4
+    if kind in (S_RIGHT, S_LEFT, S_FLOAT):
+        p = along(bw + sw + tl)
+        return (bw - p if kind == S_LEFT else p - sw), lane + (sway if kind == S_FLOAT else 0), frame
+    if kind in (S_FALL, S_RISE):
+        p = along(bh + sh)
+        return col + sway, (bh - p if kind == S_RISE else p - sh), frame
+    if kind == S_STREAK:
+        run = bw + sw
+        p = along(run * 3)
+        return (bw - p, p * bh // run - sh, frame) if p < run else (-10000, 0, frame)
+    return col, lane + (tri >> 3) - 2, frame
+
+
+def _sprite(cv, w, ms, boxes):
+    """The moving pictures, behind the boxes (x, y, w, h) of the other widgets."""
+    sw, sh, kind, frames = w.fg, w.bg, w.flags & 15, w.warn & 255
+    tl, row = (w.crit if w.flags & S_TRAIL else 0), w.warn >> 8
+    pal = struct.unpack_from("<16H", w.pic)
+    rowb = (sw + 1) // 2
+    for k in range(w.dec):
+        x, y, f = _sprite_at(w, k, ms // 50)
+        if x == -10000:
+            continue
+        pixels, solid = {}, set()
+        for dy in range(sh):
+            for dx in range(sw):
+                sx = sw - 1 - dx if kind == S_LEFT else dx
+                byte = w.pic[32 + (f * sh + dy) * rowb + sx // 2]
+                idx = byte >> 4 if sx % 2 == 0 else byte & 15
+                if idx:
+                    pixels[x + dx, y + dy] = (pal[idx], 8)
+                    solid.add((x + dx, y + dy))
+        for d in range(1, tl + 1):                                       # the light left behind
+            for r in (row, row + 1):
+                px = x - d if kind == S_RIGHT else x + sw - 1 + d
+                pixels.setdefault((px, y + r), (pal[15], 8 - (d - 1) * 8 // tl))
+        for (px, py), (col, lv) in pixels.items():
+            if 0 <= px < w.w and 0 <= py < w.h:
+                sx, sy = w.x + px, w.y + py
+                if not any(bx <= sx < bx + bw and by <= sy < by + bh for bx, by, bw, bh in boxes):
+                    cv.px[sy * WIDTH + sx] = col if lv == 8 and (px, py) in solid else _blend(cv.px[sy * WIDTH + sx], col, lv, 8)
+
+
 def _motion(cv, w, ms, boxes):
     """The moving dots, behind the boxes (x, y, w, h) of the other widgets."""
     for k in range(w.dec):
@@ -1262,7 +1390,7 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
     boxes += [(w.x, w.y, 16 * w.scale, 14 * w.scale) for w in widgets if w.type == T_PET]
     boxes += [(w.x, w.y, 96, 96) for w in widgets if w.type == T_ICON]
     for w in widgets:
-        if w.type in (T_BACKDROP, T_MOTION):
+        if w.type in (T_BACKDROP, T_MOTION, T_SPRITE):
             continue
         if w.type == T_BAR:
             _bar(cv, w, s)
@@ -1312,6 +1440,8 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
     for w in widgets:
         if w.type == T_MOTION:
             _motion(cv, w, s.ms, boxes)
+        elif w.type == T_SPRITE:
+            _sprite(cv, w, s.ms, boxes)
     return cv.px
 
 
@@ -1563,7 +1693,7 @@ def theme_from_options(o: dict) -> Theme:
 
 
 # ---------------------------------------------------------------- the layout editor: single widgets of a finished theme
-_FIXED = (T_PAGE, T_BACKDROP, T_MOTION)         # never listed or moved: page markers and backgrounds
+_FIXED = (T_PAGE, T_BACKDROP, T_MOTION, T_SPRITE)         # never listed or moved: page markers and backgrounds
 
 
 def layout_items(theme: "Theme") -> list:

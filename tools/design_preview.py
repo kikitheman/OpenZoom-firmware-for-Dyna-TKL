@@ -55,7 +55,7 @@ def check(name, case):
     boxes = []
     plain = T.render(T.Theme(0, 0, [back]), st)
     for w in th.widgets[1:]:
-        if w.type == T.T_MOTION:                                # passes behind the live parts by itself
+        if w.type in (T.T_MOTION, T.T_SPRITE):                  # passes behind the live parts by itself
             continue
         label = T.SPOTS and (T.T_NAMES[w.type] + (" slot %d" % w.slot if w.type == T.T_VALUE else ""))
         got = T.render(T.Theme(0, 0, [back, w], th.fonts), st)

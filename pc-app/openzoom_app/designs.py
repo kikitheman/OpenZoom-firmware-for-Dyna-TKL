@@ -139,6 +139,7 @@ def sequoia(k):
     k.paint(im)
     k.motion("drift", "#ffe2a0", 7, 2, 7, box=(0, 70, 320, 90), second="#fff4c8")       # fireflies
     k.motion("drift", "#c8e8d8", 10, 1, 4, box=(0, 36, 320, 100))                          # motes in the mist
+    k.sprite(BIRD, {"w": "#12342f"}, "float", 2, 6, box=(0, 38, 320, 40))                  # birds crossing the valley
     k.rows(SANS, 15, 112, 157, 12, 308, conn="#ffd890", date="#ffffff", value="#ffffff", battery="#f2f6e8", label="#d8e8d0", caps=("#0c2a2a", "#ffd890"))
     k.clock(160, 34, 296, 62, CLOCKF, CENTRE, "#fffaf0", big=(30, 80))
 
@@ -197,6 +198,7 @@ def big_sur_night(k):
     k.paint(im)
     k.motion("twinkle", "#ffffff", 22, 1, box=(0, 0, 320, 110), second="#c8c0ff")
     k.motion("twinkle", "#e8e4ff", 5, 2, box=(0, 0, 320, 90))
+    k.sprite([SHOOTER], {"w": "#ffffff"}, "streak", 1, 26, box=(0, 0, 320, 90))                  # a shooting star now and then
     k.rows(SB, 14, 110, 157, 12, 308, conn="#b8acff", date="#ece9ff", value="#ffffff", battery="#f4f2ff", label="#b8b4ec", caps=("#0c0a2c", "#b8acff"))
     k.clock(160, 34, 296, 62, SEMI, CENTRE, "#ffffff", big=(34, 78))
 
@@ -222,6 +224,7 @@ def northern(k):
     k.paint(im)
     k.motion("drift", "#9dffd8", 8, 2, 8, box=(0, 40, 320, 70))                      # sparks in the aurora
     k.motion("twinkle", "#ffffff", 14, 1, box=(0, 28, 320, 70), second="#b0ffe0")
+    k.sprite([SHOOTER], {"w": "#d8fff0"}, "streak", 1, 22, box=(0, 28, 320, 70))                 # a shooting star now and then
     k.rows(SB, 14, 118, 157, 12, 308, conn="#7dffc4", date="#d8fff0", value="#ffffff", battery="#f4fff9", label="#a8d8cc", caps=("#050b1c", "#7dffc4"))
     k.clock(160, 34, 296, 66, SEMI, CENTRE, "#ffffff", big=(30, 90))
 
@@ -273,6 +276,40 @@ def _skyline(d, seed, colour, lo, hi, widths, windows=None):
         x += w + r.uniform(0, 2)
 
 
+
+# ---- pictures that move (k.sprite): drawn here in letters, one letter a colour
+def _cycle():
+    """A light cycle seen from the side, facing right: glowing wheels and edges (a), a dark body (d) and a white core (w)."""
+    W, H = 30, 10
+    g = [["."] * W for _ in range(H)]
+    for cx in (3.6, 26.4):                                         # two glowing wheels
+        for y in range(H):
+            for x in range(W):
+                if 2.2 <= math.hypot(x + 0.5 - cx, y + 0.5 - 6.0) <= 3.7:
+                    g[y][x] = "a"
+    for x in range(7, 24):                                           # the low body, its top edge lit
+        g[4][x] = "a"
+        g[5][x] = "d"
+        g[6][x] = "d" if 9 < x < 22 else "."
+    for y, (x0, x1) in ((1, (11, 17)), (2, (9, 20)), (3, (8, 22))):  # the rider's canopy leaning forward
+        for x in range(x0, x1 + 1):
+            g[y][x] = "a" if y == 1 or x in (x0, x1) else "d"
+    for x in range(12, 19):
+        g[2][x] = "w"
+    for x in range(22, 27):                                          # the front fork down to the wheel
+        g[4 if x < 25 else 5][x] = "a"
+    for x in range(4, 9):
+        g[5][x] = "a"                                                # the swing arm
+    return "\n".join("".join(r) for r in g)
+
+
+CYCLE = _cycle()
+SHOOTER = "....w\n...ww\n..ww.\n.ww..\nww..."              # a shooting star going down to the left
+PETALS = ("pp...\nppp..\nppq..\n.pp..\n.....", "..pp.\n.ppp.\npqpp.\nppp..\n.p...", ".....\n.ppp.\npqppp\n.ppp.\n.....", ".pp..\n.ppp.\n.qppp\n..ppp\n...p.")
+BIRD = ("w.....w\n.w...w.\n..www..", ".......\nwwwwwww\n...w...", ".w...w.\nw.www.w\n.......")
+PLANE = ("..rr...\nwwwwwww\n..ww...", "..rr...\nwwwwwww\n..ww...")
+
+
 @design("Synthwave", text="#fff2fb", dim="#ffa6dc", back=("#14002a", "#3a0a52"), accent="#2ef2ff", caps="#ff3ea5")
 def synthwave(k):
     im = k.gradient([(0, "#12002a"), (0.5, "#3a0b52"), (0.63, "#8a1a66"), (0.64, "#1a0630"), (1, "#0a0118")], 90)
@@ -298,6 +335,10 @@ def synthwave(k):
     k.paint(im)
     k.motion("rise", "#2ef2ff", 8, 2, 14, box=(0, 100, 320, 70), second="#ff3ea5")  # sparks off the road
     k.motion("twinkle", "#ffd8ff", 16, 1, box=(0, 0, 320, 62))
+    k.sprite([CYCLE], {"a": "#2ef2ff", "d": "#123a8a", "w": "#ffffff"}, "right", 1, 34, box=(0, 114, 320, 10), trail=70,
+             trail_colour="#2ef2ff", trail_row=5)                                    # light cycles, one blue and one orange, with their light walls
+    k.sprite([CYCLE], {"a": "#ff8a2a", "d": "#6a2a0a", "w": "#fff0d0"}, "left", 1, 26, box=(0, 159, 320, 10), trail=70,
+             trail_colour="#ff8a2a", trail_row=5)
     k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 15, 128, 154, 12, 308, conn="#2ef2ff", date="#ffd0ec", value="#ffffff", battery="#fff2fb", label="#ffa6dc",
            caps=("#fff2fb", "#d02080"))
     k.clock(160, 27, 300, 38, "consola.ttf,consolas.ttf,arial.ttf", CENTRE, "#fff2fb")
@@ -322,6 +363,8 @@ def city_night(k):
     k.motion("drift", "#ffd27a", 8, 2, 6, box=(0, 90, 320, 60))                   # lit windows and lamps drifting by
     k.motion("twinkle", "#ffffff", 16, 1, box=(0, 0, 320, 64))
     k.motion("rain", "#c8b8ff", 14, 1, 26, box=(0, 0, 320, 130))
+    k.sprite([SHOOTER], {"w": "#ffffff"}, "streak", 1, 30, box=(0, 0, 320, 70))                          # a shooting star now and then
+    k.sprite(PLANE, {"w": "#d8d0f0", "r": "#ff4a4a"}, "right", 1, 12, box=(0, 12, 320, 3))                # a plane with a blinking light
     k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 98, 156, 14, 306, conn="#ffd890", date="#fff0e8", value="#ffffff", battery="#fff7ee", label="#d8ccf0",
            caps=("#07061a", "#ffd27a"))
     k.clock(160, 28, 292, 60, "segoeuisl.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff", big=(28, 78))
@@ -352,9 +395,9 @@ def sakura(k):
         d.ellipse([(x - q) * SS, (y - q) * SS, (x + q) * SS, (y + q) * SS], fill=r.choice(("#ffc0d4", "#ffd8e0", "#f090b0")))
     im = k.panel(im, 0, 148, 320, 24, 0, "#3a1538", alpha=0.45)
     k.paint(im)
-    k.motion("fall", "#ffc4d6", 8, 4, 9, second="#fff0f4")                        # big petals, slow and near
-    k.motion("fall", "#ffb0c8", 12, 3, 15, second="#fff0f4")
     k.motion("fall", "#ffd8e4", 10, 2, 24)                                         # small petals, quicker and far
+    k.sprite(PETALS, {"p": "#ffb0c8", "q": "#fff0f4"}, "fall", 6, 13)                # petals that turn and sway as they fall
+    k.sprite(PETALS, {"p": "#ffd0dc", "q": "#ffffff"}, "fall", 4, 9)
     k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 94, 157, 12, 308, conn="#ffd0dc", date="#fff0f2", value="#ffffff", battery="#fff6f6", label="#ffd0dc",
            caps=("#3a1538", "#ffc0d0"), mid_at=RIGHT)
     k.clock(160, 28, 292, 56, "candaral.ttf,segoeuil.ttf,arial.ttf", CENTRE, "#ffffff")

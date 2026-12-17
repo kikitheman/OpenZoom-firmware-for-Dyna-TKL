@@ -12,6 +12,8 @@ fit and keeps the theme within the screen's limits.
         k.weekday(12, 120, small, LEFT, "#c0d0ff")
 
 All colours are "#rrggbb", all places are screen pixels (320 x 172)."""
+import struct
+
 from . import screentheme as T
 from .screentheme import CENTRE, HEIGHT, LEFT, RIGHT, WIDTH     # noqa: F401  (for the designs)
 
@@ -113,6 +115,33 @@ class Kit:
             x, y, w, h = box
             self.widgets.append(T.Widget(T.T_MOTION, x, y, 0, size, LEFT, w=w, h=h, fg=T.hex565(colour), alt=T.hex565(second) if second else 0,
                                          flags=kinds[kind], dec=count, aperiod=speed))
+
+    def sprite(self, frames, legend, kind, count=1, speed=20, box=(0, 0, WIDTH, HEIGHT), trail=0, trail_colour=None, trail_row=0):
+        """Small pictures that move along a path and pass behind the live parts, like motion() but drawn by you. frames = one or
+        more pictures of rows of letters (all the same size, at most 32 x 32, at most 8 frames; they play in turn), legend = the colour
+        of each letter ("." or " " = see-through; at most 15 colours), kind: "right", "left" (a light cycle with a fading trail of
+        `trail` pixels in trail_colour at row trail_row), "fall", "rise" (they sway as they go), "streak" (a shooting star that
+        crosses now and then), "bob" (stays put and bobs) or "float" (a bird drifting across). count 1 to 8, speed 1 to 100
+        (about 1/16 pixel per step of 50 ms for each unit), box = x, y, w, h where they live."""
+        if not self.o.get("motion", True):
+            return
+        from PIL import Image
+        kinds = {"right": T.S_RIGHT, "left": T.S_LEFT, "fall": T.S_FALL, "rise": T.S_RISE, "streak": T.S_STREAK, "bob": T.S_BOB, "float": T.S_FLOAT}
+        ims = []
+        for art in frames:
+            rows = art.strip("\n").split("\n")
+            im = Image.new("RGBA", (max(len(r) for r in rows), len(rows)), (0, 0, 0, 0))
+            for y, r in enumerate(rows):
+                for x, ch in enumerate(r):
+                    if ch not in ". ":
+                        im.putpixel((x, y), tuple(int(legend[ch][i:i + 2], 16) for i in (1, 3, 5)) + (255,))
+            ims.append(im)
+        data, sw, sh, n = T.sprite_data(ims)
+        if trail:                                     # palette entry 15 is the trail's colour
+            data = struct.pack("<16H", *(list(struct.unpack("<16H", data[:32]))[:15] + [T.hex565(trail_colour)])) + data[32:]
+        x, y, w, h = box
+        self.widgets.append(T.Widget(T.T_SPRITE, x, y, 0, 1, LEFT, w=w, h=h, fg=sw, bg=sh, flags=kinds[kind] | (T.S_TRAIL if trail else 0),
+                                     dec=count, warn=n | trail_row << 8, crit=trail, aperiod=speed, pic=data))
 
     # ---- letters
     def font(self, names, px):

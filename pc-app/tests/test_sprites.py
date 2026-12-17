@@ -1,0 +1,100 @@
+"""Moving pictures (T_SPRITE / TW_SPRITE): the app and the firmware draw them alike, they move without leaving a trace, and bad ones are refused."""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from openzoom_app import screentheme as T  # noqa: E402
+from test_screentheme import _picture_theme, c_picture, c_renderer, own_font  # noqa: E402,F401
+
+
+def bike_frames(frames=2, w=18, h=9):
+    from PIL import Image, ImageDraw
+    out = []
+    for f in range(frames):
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.rectangle([3, 2, w - 5, h - 4], fill=(255, 90, 40, 255))
+        d.rectangle([w - 4, 3, w - 1, h - 5], fill=(60, 240, 255, 255))
+        d.ellipse([0, h - 4, 4, h - 1], fill=(240, 240, 240, 255))
+        d.ellipse([w - 6, h - 4, w - 2, h - 1], fill=(240, 240, 240, 255))
+        d.point([6 + f, 1], fill=(255, 255, 255, 255))
+        out.append(im)
+    return out
+
+
+def sprite(kind, trail=0, count=3, frames=2, box=(10, 5, 300, 160), speed=30, **kw):
+    data, w, h, n = T.sprite_data(bike_frames(frames))
+    pal = list(__import__("struct").unpack("<16H", data[:32]))
+    pal[15] = T.hex565("#40f0ff")                                  # the trail colour
+    data = __import__("struct").pack("<16H", *pal) + data[32:]
+    flags = kind | (T.S_TRAIL if trail else 0)
+    return T.Widget(T.T_SPRITE, box[0], box[1], 0, 1, T.LEFT, w=box[2], h=box[3], fg=w, bg=h, flags=flags, dec=count, warn=n | 6 << 8,
+                    crit=trail, aperiod=speed, pic=data, **kw)
+
+
+TEXT = [T.Widget(T.T_TIME, 160, 60, 1, 3, T.CENTRE, fg=T.WHITE, flags=T.F_TRANS), T.Widget(T.T_BATTERY_ICON, 260, 8, fg=T.WHITE, bg=T.BLACK)]
+
+
+def test_roundtrip_and_data():
+    w = sprite(T.S_RIGHT, trail=40)
+    img = T.Theme(0, 0, [w]).build()
+    back = T.parse(img)[2][0]
+    assert (back.type, back.fg, back.bg, back.dec, back.crit, back.flags, back.warn, back.pic) == (T.T_SPRITE, w.fg, w.bg, 3, 40, w.flags, w.warn, w.pic)
+    assert T.sprite_bytes(18, 9, 2) == len(w.pic) == 32 + 2 * 9 * 9
+
+
+@pytest.mark.parametrize("kind", range(T.S_KINDS))
+def test_sprites_match_the_firmware_and_leave_no_trace(c_renderer, tmp_path, kind):
+    trail = 36 if kind in (T.S_RIGHT, T.S_LEFT) else 0
+    for count, box in ((3, (10, 5, 300, 160)), (8, (100, 30, 90, 60))):             # the second is crowded: copies overlap
+        w = sprite(kind, trail, count, box=box)
+        img, plain = _picture_theme([w] + TEXT, [own_font()]).build(), _picture_theme(TEXT, [own_font()]).build()
+        a, b = T.State(ms=1000), T.State(ms=9000)
+        first, last = T.render(img, a), T.render(img, b)
+        assert list(first) == c_picture(c_renderer, tmp_path, img, a) and first != last
+        assert list(last) == c_picture(c_renderer, tmp_path, img, a, extra_env={"TH_MOTION_TO": "9000"})
+        still = T.render(plain, b)
+        assert any(T.render(img, T.State(ms=m)) != T.render(plain, T.State(ms=m)) for m in range(0, 12000, 500))      # it shows up (a shooting star is away most of the time)
+        assert all(last[y * 320 + x] == still[y * 320 + x] for y in range(8, 32) for x in range(260, 304))      # the battery is untouched
+
+
+@pytest.mark.parametrize("change", ["dec0", "dec9", "kind7", "frames0", "frames9", "size33", "trail97", "trail_on_fall", "box_off", "data_cut"])
+def test_bad_moving_pictures_are_refused(c_renderer, tmp_path, change):
+    w = sprite(T.S_RIGHT, 20)
+    img = bytearray(T.Theme(0, 0, [w]).build())
+    woff = int.from_bytes(img[16:20], "little")
+    p = woff
+    edit = {"dec0": (p + 25, 1, 0), "dec9": (p + 25, 1, 9), "kind7": (p + 20, 2, 7 | T.S_TRAIL), "frames0": (p + 26, 1, 0), "frames9": (p + 26, 1, 9),
+            "size33": (p + 12, 2, 33), "trail97": (p + 28, 2, 97), "trail_on_fall": (p + 20, 2, T.S_FALL | T.S_TRAIL), "box_off": (p + 4, 2, 310)}
+    if change == "data_cut":
+        img = img[:len(img) - 20]
+        img[4:8] = len(img).to_bytes(4, "little")
+    else:
+        at, n, v = edit[change]
+        img[at:at + n] = v.to_bytes(n, "little")
+    with pytest.raises(T.ThemeError):
+        T.parse(bytes(img))
+    default = T.theme_from_options(T.options()).build()              # the firmware shows its own page instead
+    st = T.State(ms=1000)
+    assert c_picture(c_renderer, tmp_path, bytes(img), st) == list(T.render(default, st))
+
+
+def test_dots_after_pictures_on_a_page_are_refused():
+    dots = T.Widget(T.T_MOTION, 0, 0, 0, 2, w=100, h=100, fg=T.WHITE, flags=T.M_FALL, dec=4, aperiod=20)
+    with pytest.raises(T.ThemeError):
+        T.Theme(0, 0, [sprite(T.S_RIGHT), dots]).build()
+    T.Theme(0, 0, [dots, sprite(T.S_RIGHT), T.Widget(T.T_PAGE), dots]).build()      # a new page starts again
+
+
+@pytest.mark.parametrize("kind", [T.S_RIGHT, T.S_LEFT, T.S_FALL])
+def test_dots_and_pictures_together_match_the_firmware(c_renderer, tmp_path, kind):
+    """Both kinds of moving things on one page, crossing each other: drawn fresh and moved step by step they agree."""
+    for dots_kind in (T.M_FALL, T.M_DRIFT):
+        dots = T.Widget(T.T_MOTION, 10, 5, 0, 2, w=300, h=160, fg=T.WHITE, alt=T.YELLOW, flags=dots_kind, dec=20, aperiod=25)
+        w = sprite(kind, 40 if kind != T.S_FALL else 0, 5, box=(10, 5, 300, 160))
+        img = _picture_theme([dots, w] + TEXT, [own_font()]).build()
+        a, b = T.State(ms=1000), T.State(ms=7350)
+        assert list(T.render(img, b)) == c_picture(c_renderer, tmp_path, img, a, extra_env={"TH_MOTION_TO": "7350"})
+        assert list(T.render(img, a)) == c_picture(c_renderer, tmp_path, img, a)
