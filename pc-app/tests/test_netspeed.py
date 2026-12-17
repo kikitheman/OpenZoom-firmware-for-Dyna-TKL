@@ -87,3 +87,12 @@ def test_system_page_colours_are_options():
     assert any(w.type == T.T_BAR and (w.fg, w.bg, w.alt, w.alt2) == tuple(T.hex565(c) for c in ("#00aa00", "#303030", "#aaaa00", "#aa0000")) for w in ws)
     d = T.system_page(T.options(), 0)                       # the defaults keep the look the firmware's built-in page has
     assert (d[0].fg, ) == (0, ) and any(w.type == T.T_BAR and w.bg == T.rgb565(32, 36, 40) for w in d)
+
+
+def test_system_page_colour_sets():
+    from openzoom_app import sysmon_colour_sets as D
+    assert D.SETS["Classic"] == tuple(T.DEFAULT_OPTIONS[k] for k in D.KEYS)         # the first set is the default look
+    for name, cols in D.SETS.items():
+        assert len(cols) == len(D.KEYS) and all(len(c) == 7 and c[0] == "#" and int(c[1:], 16) >= 0 for c in cols), name
+        assert D.which(dict(zip(D.KEYS, cols))) == name
+    assert D.which({"sys_bg": "#123456"}) == "Custom"

@@ -10,6 +10,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+- **Screen Theme: colour sets for the system monitor page** **[built]**: a Colour set dropdown (Classic, Ocean, Fire, Purple, Mint, Terminal, Amber, Mono, or Custom when you change a single colour) fills the seven colours at once, like the spectrum page's sets.
+
 - **Qt interface: Screen Theme follows the window size** **[built]**: two equal columns that grow and shrink with the window (one column below 900 px, preview first), and the preview picture fills its card instead of stopping at 640 px.
 
 - **Screen Theme: colours of the system monitor page** **[built]**: a new card with the background, row names, numbers, normal / getting high / too high colours and the empty part of the bars (options `sys_*`). The defaults are the old look; they apply to the system page of a PC theme sent to the screen (the firmware's own built-in page keeps its fixed colours).

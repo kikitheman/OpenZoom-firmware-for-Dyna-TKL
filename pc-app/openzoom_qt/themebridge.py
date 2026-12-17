@@ -454,6 +454,24 @@ class ThemeBridge(QObject):
         from openzoom_app import spectrum_card_data as D
         return list(D.SETS) + ["Custom"]
 
+    @Property("QStringList", constant=True)
+    def sysSets(self):
+        from openzoom_app import sysmon_colour_sets as D
+        return list(D.SETS) + ["Custom"]
+
+    @Slot(result=str)
+    def sysSetNow(self):
+        from openzoom_app import sysmon_colour_sets as D
+        return D.which(self.o)
+
+    @Slot(int)
+    def setSysSet(self, i):
+        from openzoom_app import sysmon_colour_sets as D
+        names = list(D.SETS)
+        if 0 <= i < len(names):
+            for key, c in zip(D.KEYS, D.SETS[names[i]]):
+                self.set(key, c)
+
     @Property(str, notify=extrasChanged)
     def extrasMessage(self):
         return getattr(self, "_xmsg", "")
