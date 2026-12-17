@@ -210,6 +210,7 @@ class PaneSource:
         self._tried = -1e9
         self._page = (None, None)
         self._reading = (None, [])
+        self._base = None                   # the notifications there were at the last look (banners tell what is new since)
 
     def show(self) -> int:
         return int(self.options().get("nt_show", T.NOTIF_MESSAGE))
@@ -275,6 +276,27 @@ class PaneSource:
         hide = [h.strip().lower() for h in str(self.options().get("nt_hide", "")).split(",") if h.strip()]
         return [(a, t if show >= T.NOTIF_SENDER else "", x if show >= T.NOTIF_MESSAGE else "") for a, t, x in got
                 if not any(h in a.lower() for h in hide)]
+
+    def banners(self) -> list:
+        """The banner frame for a notification that just came in, when the option x_notif_banner is on: the screen shows it over its
+        page whichever one that is. The notifications already there when this is switched on are not announced."""
+        if not self.options().get("x_notif_banner"):
+            self._base = None
+            return []
+        items = self.items()
+        kind = (self.list is None, self.show(), str(self.options().get("nt_hide", "")))     # a change of any of these: only remember
+        now = {}
+        for it in items:
+            now[it] = now.get(it, 0) + 1
+        base, self._base = self._base, (kind, now)
+        if base is None or base[0] != kind:                  # first look, or the source changed: only remember
+            return []
+        new = [it for it in items if now[it] > base[1].get(it, 0)]
+        if not new:
+            return []
+        app, title, text = new[0]
+        say = "%s: %s" % (title, text) if title and text else (text or title or app)
+        return [toast_frame(say, 5)]
 
     def look(self) -> dict:
         o = self.options()

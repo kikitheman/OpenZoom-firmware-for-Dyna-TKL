@@ -162,3 +162,39 @@ def test_feeder_tells_how_many_are_new():
 def test_notifications_show_sender_and_message_by_default():
     assert T.DEFAULT_OPTIONS["nt_show"] == T.NOTIF_MESSAGE
     assert T.notification_pages({}, ITEMS)                 # with no saved choice, Fn+Enter has pages to read
+
+
+def test_a_new_notification_becomes_a_banner_only_when_asked_for():
+    """x_notif_banner: the notifications already there are not announced; a new one is, with sender and message, once."""
+    from openzoom_app import screenextras as X
+    o = {"nt_show": 2, "nt_hide": "", "x_notif_banner": False}
+    src = X.PaneSource(spawn=lambda: None)
+    src.options = lambda: o
+    src.list = [("Mail", "Ann", "Lunch?")]
+    assert src.banners() == []                                    # option off
+    o["x_notif_banner"] = True
+    assert src.banners() == []                                    # switched on: what is there stays quiet
+    src.list = [("Chat", "Bob", "Hello there")] + src.list
+    got = src.banners()
+    assert got == [X.toast_frame("Bob: Hello there", 5)]
+    assert src.banners() == []                                    # once
+    src.list = [("Chat", "Bob", "Hello there")] + src.list        # the same text arrives again: counts as new
+    assert len(src.banners()) == 1
+    o["nt_show"] = 0                                              # app only: nothing but the app name leaves the PC
+    src.list = [("Files", "Cat", "Secret text")] + src.list
+    assert src.banners() == []                                    # the option changed what an item is: just remembered
+    src.list = [("News", "Dan", "Secret text 2")] + src.list
+    assert src.banners() == [X.toast_frame("News", 5)]
+
+
+def test_the_feeder_sends_banners_at_once():
+    from openzoom_app import screenfeed as F
+    class Collector:
+        def values(self):
+            return {}
+        def banners(self):
+            return [b"BANNER"]
+    sent = []
+    f = F.Feeder(Collector(), lambda frames: sent.append(list(frames)), sleep=lambda s: f.stop())
+    f.run()
+    assert any(b"BANNER" in fr for fr in sent)

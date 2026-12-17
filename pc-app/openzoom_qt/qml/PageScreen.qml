@@ -50,6 +50,7 @@ PageScroll {
                 ThemeRow { key: "x_weather"; label: "Weather" }
                 ThemeRow { kind: "text"; key: "x_city"; label: "Weather city (blank = the Screen page's city)" }
                 ThemeRow { key: "x_notif"; label: "Notifications (the Windows notification pane; starts a small PowerShell helper)"; height: 52 }
+                ThemeRow { key: "x_notif_banner"; label: "Show a new notification as a banner on the screen, whichever page it is on"; height: 52 }
                 ThemeRow { key: "x_media"; label: "Now playing (Windows media session; starts a small PowerShell helper)"; height: 52 }
                 Text { text: "Banners the screen shows by itself"; color: Theme.fg; font.pixelSize: 14 }
                 ThemeRow { key: "toast_layer"; label: "Layer change" }

@@ -247,6 +247,16 @@ class Collector:
                 pass                                 # one broken source must not stop the others
         return out
 
+    def banners(self) -> list:
+        """Banner frames for things that just happened on the PC (a notification came in); sent at once, every second."""
+        out = []
+        for src in self.extras:
+            try:
+                out += getattr(src, "banners", lambda: [])()
+            except Exception:
+                pass
+        return out
+
     def extra_frames(self) -> list:
         """Bulky frames (album art) from the sources; the feeder sends them now and then, not every second."""
         out = []
@@ -409,6 +419,7 @@ class Feeder:
                 if ex and not self._cover_kept and time.monotonic() - self._art_at >= ART_EVERY_S:   # the screen's page redraw wipes the art: send it again
                     self._art_at = time.monotonic()
                     frames += ex()
+                frames += getattr(self.collector, "banners", lambda: [])()
                 periodic = getattr(self.collector, "periodic", None)    # settings the screen forgets at power-off, resent
                 if periodic and time.monotonic() - self._periodic_at >= 30.0:
                     frames += periodic()

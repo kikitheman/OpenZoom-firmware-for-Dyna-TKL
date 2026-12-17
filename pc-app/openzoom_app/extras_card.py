@@ -88,6 +88,7 @@ def build(tab, parent):
     ttk.Entry(row, textvariable=tab._var("x_city", "str"), width=18).pack(side="left", padx=6)
     ttk.Label(row, text="(blank = the Screen tab's city)", foreground="gray").pack(side="left")
     ttk.Checkbutton(c, text="Notifications (the Windows notification pane; starts a small PowerShell helper)", variable=tab._var("x_notif", "bool")).pack(anchor="w", pady=(2, 0))
+    ttk.Checkbutton(c, text="Show a new notification as a banner on the screen, whichever page it is on", variable=tab._var("x_notif_banner", "bool")).pack(anchor="w", padx=(18, 0))
     ttk.Checkbutton(c, text="Now playing (Windows media session; starts a small PowerShell helper)", variable=tab._var("x_media", "bool")).pack(anchor="w")
     ttk.Label(c, text="Banners the screen shows by itself").pack(anchor="w", pady=(6, 0))
     ttk.Checkbutton(c, text="Layer change", variable=tab._var("toast_layer", "bool"), command=lambda: _pages(tab)).pack(anchor="w")
