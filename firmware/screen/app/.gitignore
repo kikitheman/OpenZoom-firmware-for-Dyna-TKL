@@ -1,3 +1,9 @@
 screen.elf
 screen_raw.bin
 screen.bin
+screen_ble.elf
+screen_ble_raw.bin
+screen_ble.bin
+*_local.bin
+ble_key_private.h
+*.key

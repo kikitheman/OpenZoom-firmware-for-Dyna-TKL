@@ -143,7 +143,7 @@ static void bright_task(bool on, uint32_t now) {
     }
 }
 
-// ---- extras for the OpenZoom screen firmware: timer keys, volume banners, keystroke counter. Nothing is sent to a stock screen.
+// ---- extras for the OpenZoom screen firmware: timer keys, mute and media banners, keystroke counter. Nothing is sent to a stock screen.
 #define CMD_VALUES 0x70
 #define CMD_TOAST 0x72
 #define CMD_TIMER 0x73
@@ -191,8 +191,6 @@ void zd_screen_extra_key(uint16_t keycode, bool pressed) {
             if (oz_send(CMD_TIMER, p, 4)) timer_running = true;
             break;
         }
-        case KC_VOLU: toast("VOLUME UP"); break;
-        case KC_VOLD: toast("VOLUME DOWN"); break;
         case KC_MUTE: toast("MUTE"); break;
         case KC_MNXT: toast("NEXT TRACK"); break;
         case KC_MPRV: toast("PREVIOUS TRACK"); break;

@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Link script of the BLE=1 test image (screen_ble.bin, docs/screen-bluetooth.md section 8.13). The normal image uses screen.ld and is not changed by it.
+   Differences to screen.ld:
+   - the radio code and its read-only data run in place from flash (the .xip rules match the names of the radio files: ble_*, oz_*, oza_*, ozw_*; the build
+     uses -ffunction-sections -fdata-sections); a few tiny functions that the radio interrupt could reach while the flash is being written are named bhk_*
+     and stay in RAM with the rest of the RAM code.
+   - the stack moves out of the firmware's window into the radio area (8 KB instead of 2 KB), and the RAM window may use the old stack's space.
+   - the radio area 0x11006000 to 0x1100C000 (the one the beacon images proved) holds: the stack, the radio's variables, then the controller's arrays and
+     heap (what is left). The album cover is therefore in the PSRAM, the PC pages are ordinary variables, and the self-test stops at 0x11006000
+     (screen.c, BLE). The notification store at 0x1100C000 is untouched. */
+MEMORY {
+    FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 0x26000
+    RAM (rwx)  : ORIGIN = 0x11003000, LENGTH = 0x2C00   /* up to 0x11005C00, where the clock code sits */
+    HIRAM (rwx) : ORIGIN = 0x11005C00, LENGTH = 0x400
+    RADIO (rw) : ORIGIN = 0x11006000, LENGTH = 0x6000
+}
+SECTIONS {
+    .header : { KEEP(*(.header)) } > FLASH
+    .boot 0x10000100 : { *(.boot*) } > FLASH
+    .xip : ALIGN(4) {
+        *(.xip.text*) *(.xip.rodata*)
+        *(.text.ble_*) *(.text.br_*) *(.text.oz_*) *(.text.ozl_*) *(.text.ozw_*)
+        *(.rodata.ble_*) *(.rodata.br_*) *(.rodata.oz_*) *(.rodata.ozl_*) *(.rodata.ozw_*)
+    } > FLASH
+    ASSERT(. <= 0x10025F00, "image content reaches the radio-words block at 0x25F00")
+    .vtab (NOLOAD) : ALIGN(256) { *(.vtab) } > RAM
+    .ram : ALIGN(4) {
+        __ram_start = .;
+        *(.text*) *(.rodata*) *(.data*)
+        . = ALIGN(4);
+        __ram_end = .;
+    } > RAM AT > FLASH
+    __ram_load = LOADADDR(.ram);
+    .hi : ALIGN(4) { __hi_start = .; *(.hi.text*) . = ALIGN(4); __hi_end = .; } > HIRAM AT > FLASH
+    __hi_load = LOADADDR(.hi);
+    .ble_stack (NOLOAD) : ALIGN(8) {
+        __ble_stack_low = .;
+        . += 0x2000;
+        __ble_stack_top = .;
+    } > RADIO
+    .ble_bss (NOLOAD) : ALIGN(4) {
+        __ble_bss_start = .;
+        *(.bss.ble_*) *(.bss.oz_*)
+        . = ALIGN(4);
+        __ble_mem_start = .;
+    } > RADIO
+    .bss (NOLOAD) : ALIGN(4) {
+        __bss_start = .;
+        *(.bss*) *(COMMON)
+        . = ALIGN(4);
+        __bss_end = .;
+    } > RAM
+    __ble_mem_end = ORIGIN(RADIO) + LENGTH(RADIO);
+    ASSERT(__ble_stack_top == 0x11008000, "the header's stack top is 0x11008000")
+    ASSERT(__ble_mem_end - __ble_mem_start >= 0x2800, "the controller needs at least 10 KB (arrays and heap)")
+    /DISCARD/ : { *(.ARM.*) *(.comment) }
+}

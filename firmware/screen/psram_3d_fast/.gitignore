@@ -1,0 +1,13 @@
+*.elf
+*.map
+*_raw.bin
+psram_3d_fast_*.bin
+host_new
+host_new.exe
+host_ref*
+host_sim*
+cmp_tmp/
+*.png
+*.ppm
+*.raw
+*.exe

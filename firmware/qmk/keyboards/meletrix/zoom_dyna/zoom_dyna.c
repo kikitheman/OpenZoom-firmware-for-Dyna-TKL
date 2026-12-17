@@ -14,6 +14,7 @@
 #include "zd_extras.h"
 #include "zd_appmap.h"
 #include "zd_layerlight.h"
+#include "zd_provision.h"
 #include "ws2812.h"
 #include <hal.h>
 #include "usb_main.h"
@@ -293,6 +294,7 @@ void housekeeping_task_kb(void) {
         loop_t0              = timer_read32();
     }
     zd_keys_task();
+    zd_prov_task();
     zd_trace_task((zw_usb_power() ? 1 : 0) | (zw_output_is_wireless() ? 2 : 0) | ((get_mods() & MOD_MASK_SHIFT) ? 4 : 0) | (zd_screen_is_on() ? 8 : 0) | (sleeping ? 16 : 0) | (USB_DRIVER.state == USB_SUSPENDED ? 32 : 0));
 #ifdef ZD_STAGGER_START
     static bool screen_started;

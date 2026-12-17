@@ -14,6 +14,7 @@
 #include "zd_perkey.h"
 #include "zd_audio.h"
 #include "zd_screen_rom.h"
+#include "zd_provision.h"
 
 #define HID_ID 0x1C
 #define HID_LEN 32
@@ -76,11 +77,18 @@ static bool host_fragment(const uint8_t *data) {
             tx[payload_len + 4] = zd_screen_checksum(&tx[1], payload_len + 3);
             total               = payload_len + 5;
         }
+        if (!zd_prov_host_frame(tx, total)) { // key provisioning: keyboard-only frames and the physical-presence window (zd_provision.c)
+            zd_prov_wipe(tx, total);
+            tx[0] = 0;
+            return false;
+        }
         zd_screen_link_host_frame(tx, total);
         if (!zd_screen_send_raw(tx, total)) {
             return false;
         }
+        zd_prov_forwarded(tx, total);
         zd_keep_note(tx, total);
+        zd_prov_wipe(tx, total); // a provisioning frame carries the key: nothing of it stays in this buffer
         tx[0] = 0;
     }
     window_open  = true;

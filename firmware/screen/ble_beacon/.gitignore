@@ -1,0 +1,11 @@
+# build outputs of every variant (the _rftable ones contain the private radio table: never commit)
+ble_*.elf
+ble_*.bin
+rf_table_private.h
+*rftable*
+rf_cal_private.h
+rf_mask_cfg.h
+ble_key_private.h
+*.key
+ble_test_key*
+*_local.bin

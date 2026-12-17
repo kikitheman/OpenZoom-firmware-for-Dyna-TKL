@@ -14,6 +14,7 @@ import os
 import re
 import time
 
+from . import radiowords
 from . import updater as U
 
 FW_END = 0x26000                 # the firmware area of the module
@@ -310,9 +311,10 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
             current += rom.read_block(a)
             progress(0.02 + 0.2 * (a + BLOCK) / FW_END, "Reading the firmware on the module")
         current = bytes(current)
+        image, radio_note = radiowords.patch_image(image, current)   # the radio words come from the module itself (docs/screen-bluetooth.md 8.10)
         if current == bytes(image):
             _leave(rom, ended)
-            return "The screen already has this firmware. Nothing was written."
+            return "The screen already has this firmware. Nothing was written. " + radio_note
         saved = ""
         if TAG not in current and current != b"\xff" * FW_END and backup_dir:
             saved = save_backup(current, backup_dir)
@@ -358,5 +360,5 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
             pass
         raise
     progress(1.0, "Done")
-    return "Written and read back identical: %d of %d blocks (the others were already right).%s" % (
-        len(order), FW_END // BLOCK, (" The module's own firmware is saved in " + saved) if saved else "")
+    return "Written and read back identical: %d of %d blocks (the others were already right).%s %s" % (
+        len(order), FW_END // BLOCK, (" The module's own firmware is saved in " + saved) if saved else "", radio_note)

@@ -55,6 +55,10 @@ struct image_header {
 
 static void entry(uint32_t stage);
 
+// The tag the write tools (tools/screenwrite.py, the PC app) require before they write an image. This is a test image, not the
+// normal firmware: it is written only by hand, and restored with the normal screen.bin afterwards.
+__attribute__((used)) static const char fw_tag[] = "OpenZoom screen firmware v5";
+
 __attribute__((section(".header"), used)) static const struct image_header header = {
     .entry         = entry,
     .stack_top     = 0x11005C00UL,

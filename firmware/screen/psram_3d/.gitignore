@@ -1,0 +1,8 @@
+*.elf
+*_raw.bin
+psram_3d*.bin
+host_new
+*.ppm
+*.png
+*.raw
+*.exe

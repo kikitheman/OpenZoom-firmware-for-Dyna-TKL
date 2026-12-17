@@ -121,10 +121,27 @@ static void finish(uint8_t err) {
     rom.restart_due = true;
 }
 
+// Flash offsets 0xFFB000 to 0xFFD000 hold the key and the boot counter of the radio link (ble_key_store.h).
+static bool overlaps_key_store(uint32_t off, uint32_t len) {
+    uint64_t end = (uint64_t)off + len;
+    return len != 0 && off < 0xFFD000UL && end > 0xFFB000UL;
+}
+
 static bool send_cmd(uint8_t cmd, uint32_t addr, uint16_t len, const uint8_t *data, uint16_t data_len) {
     static uint8_t p[7 + ZD_SCREEN_ROM_MAX_READ];
     if (data_len > ZD_SCREEN_ROM_MAX_READ) {
         return false;
+    }
+    // The key store of the module's Bluetooth key (docs/screen-bluetooth.md 8.12) is never readable through this path: a PC program
+    // could otherwise arm a read and fetch the key sectors. Refuses read, MD5 and (already refused) erase/write overlapping them.
+    if (cmd == CMD_READ_FLASH && overlaps_key_store(addr, len)) {
+        return false;
+    }
+    if (cmd == CMD_MD5) {
+        uint32_t md5_len = data_len >= 4 ? (uint32_t)data[0] | (uint32_t)data[1] << 8 | (uint32_t)data[2] << 16 | (uint32_t)data[3] << 24 : 0xFFFFFFFFUL;
+        if (addr < FLASH_XIP_BASE || overlaps_key_store(addr - FLASH_XIP_BASE, md5_len)) {
+            return false;
+        }
     }
     // Last guard for the two commands that change the module: only inside the test window.
     if ((cmd == CMD_ERASE_BLOCK || cmd == CMD_WRITE_FLASH) && !in_test_window(addr, cmd == CMD_ERASE_BLOCK ? 0x1000 : len)) {
@@ -394,6 +411,10 @@ bool zd_screen_rom_hid(uint8_t *data, uint8_t length) {
             }
             if (len > ZD_SCREEN_ROM_MAX_READ) {
                 len = ZD_SCREEN_ROM_MAX_READ;
+            }
+            if (overlaps_key_store(data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24), len)) {
+                r[2] = 0; // the key sectors are not readable through this tool (checked again in send_cmd)
+                break;
             }
             memset(&rom, 0, sizeof(rom));
             rom.addr     = data[2] | ((uint32_t)data[3] << 8) | ((uint32_t)data[4] << 16) | ((uint32_t)data[5] << 24);

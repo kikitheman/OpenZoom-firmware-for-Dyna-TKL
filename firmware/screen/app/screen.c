@@ -71,6 +71,7 @@ static uint32_t clk_mhz = 48; // the CPU clock in use: tick, delays, timings and
 
 // ---------------------------------------------------------------- image header (boot ROM format)
 
+#ifndef BLE // the BLE=1 test image has its own header (ble_radio.h)
 struct image_header {
     uint32_t reserved0[3];
     void (*entry)(uint32_t); // 0x0C
@@ -98,6 +99,7 @@ __attribute__((section(".header"), used)) static const struct image_header heade
     .boot_wait_ms  = 30, // keep the boot-loader window: the keyboard can always restore the module
     .valid_mark   = 0x51525251UL,
 };
+#endif
 
 // ---------------------------------------------------------------- basic hardware
 
@@ -539,8 +541,15 @@ static void uart_speed(uint8_t index) {
     }
 }
 
+#ifdef BLE
+static void bhk_flash_begin(void); // ble_radio.h: the radio interrupt is masked while the flash is busy (the radio code runs from the flash)
+static void bhk_flash_end(void);
+#define FL_BEGIN() (bhk_flash_begin(), ROM_CACHE_OFF(), REG(ROM_FLASH_HOOK) = 0)
+#define FL_DONE() (ROM_CACHE_ON(1), bhk_flash_end())
+#else
 #define FL_BEGIN() (ROM_CACHE_OFF(), REG(ROM_FLASH_HOOK) = 0)
 #define FL_DONE() ROM_CACHE_ON(1)
+#endif
 #define FL_ERASE(offset, size) ROM_FLASH_ERASE((offset), (size))
 #define FL_WRITE(offset, n, buf) ROM_FLASH_WRITE((offset), (n), (buf))
 #define FL_ERASE_BLOCK(offset) flash_erase_block(offset)
@@ -703,11 +712,24 @@ TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
 #define COVER 154u
 #define COVER_X 160u // the page's free box: screentheme.COVER_X, COVER_Y
 #define COVER_Y 9u
+#ifdef BLE // the radio owns the RAM from 0x11006000: the cover lives in the PSRAM (ble_radio.h), the PC's pages in .bss
+#define COVER_RAM 0x22000000UL
+static uint8_t ble_psram_ok;
+#define COVER_OK() ble_psram_ok
+#else
 #define COVER_RAM 0x11005D50UL // after the clock code (screen.ld HIRAM)
+#define COVER_OK() hi_ram_ok()
+#endif
 #define COVER_WORDS (256u + COVER * COVER / 2u)
+#define PC_PAGE_MAX 448u // must fit up_buf. Python: screentheme.PC_PAGE_MAX
+#ifdef BLE
+static uint32_t pc_page_mem[2u * PC_PAGE_MAX / 4u];
+#define PC_PAGE_RAM ((uint32_t)pc_page_mem)
+_Static_assert(!(COVER_WORDS & 1u) && !((COVER * COVER) & 3u), "the cover is summed and drawn in words");
+#else
 #define PC_PAGE_RAM (COVER_RAM + 2u * COVER_WORDS) // two pages from the PC: notifications, now playing (pc_page_command)
-#define PC_PAGE_MAX 448u                           // must fit up_buf. Python: screentheme.PC_PAGE_MAX
 _Static_assert(PC_PAGE_RAM + 2u * PC_PAGE_MAX <= 0x1100C000UL && !(COVER_WORDS & 1u), "cover and pages must fit the tested RAM");
+#endif
 static uint32_t hi_ram_ok(void);
 static uint32_t cover_id;    // sum of the cover in place, 0 = none
 static uint8_t  cover_dirty; // draw it at the next turn of the main loop
@@ -723,10 +745,24 @@ TH_CODE static void cover_paint(void) {
         return;
     }
     lcd_window(COVER_X, COVER_Y, COVER, COVER);
+#ifdef BLE
+    uint16_t colour[256]; // a PSRAM read is slow: the colours once, then one word of numbers for four pixels
+    for (uint32_t i = 0; i < 256u; i++) {
+        colour[i] = ((volatile uint16_t *)COVER_RAM)[i];
+    }
+    uint32_t four = 0;
+#endif
     px_begin();
     for (uint32_t i = 0; i < COVER * COVER; i++) {
+#ifdef BLE
+        if (!(i & 3u)) {
+            four = REG(COVER_RAM + 512u + i);
+        }
+        px_put(colour[(four >> (8u * ((i & 3u) ^ 1u))) & 0xFFu]);
+#else
         uint32_t two = ((volatile uint16_t *)COVER_RAM)[256u + i / 2u];
         px_put(((volatile uint16_t *)COVER_RAM)[i & 1u ? two & 0xFFu : two >> 8]);
+#endif
         if ((i & 63u) == 0) {
             uart_rx_poll(); // keep the keyboard's bytes flowing
         }
@@ -923,6 +959,9 @@ TH_CODE static void handle_values(uint8_t cmd, const uint8_t *p, uint16_t n) {
 }
 
 static void handle_fast(const uint8_t *p, uint16_t n);
+#ifdef BLE
+static uint8_t ble_origin; // 1 while handle_frame runs a command that came over the radio (ble_radio.h)
+#endif
 
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
     if ((cmd >= 0x60 && cmd <= 0x64) || (cmd >= 0x7A && cmd <= 0x7C)) {
@@ -941,7 +980,10 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         return;
     }
     if (cmd == 0x31 || cmd == 0x32 || cmd == 0x35 || cmd == 0x38 || cmd == 0x39) {
-        send_ack(cmd);
+#ifdef BLE
+        if (!ble_origin) // a command from the radio is not a frame of the keyboard: nothing is sent to it
+#endif
+            send_ack(cmd);
     }
     if (cmd == 0x78) {
         handle_fast(p, n);
@@ -951,7 +993,7 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         handle_art(p, n);
     }
     if (cmd == 0x79) {
-        cover_write(p, n, hi_ram_ok());
+        cover_write(p, n, COVER_OK());
     }
     if (cmd >= 0x72 && cmd <= 0x75) {
         handle_ext(cmd, p, n);
@@ -1037,12 +1079,20 @@ static void uart0_isr(void) {
     rxq_fill();
 }
 
+#ifdef BLE
+static void ble_service(void); // ble_radio.h
+static void bhk_irq_restore(void);
+#define BLE_SERVICE() ble_service()
+#else
+#define BLE_SERVICE()
+#endif
 static void uart_rx_poll(void) {
     tick_poll();
     if (!(fast_mode & FM_IRQ)) {
         rxq_fill();
     }
     rxq_dispatch();
+    BLE_SERVICE();
 }
 
 // The interrupt vector table for the receive interrupt, in RAM (flash cannot be read while it is written), at the
@@ -1066,6 +1116,9 @@ TH_CODE static void irq_rx(int on) {
             vtab[i] = fault_stop;
         }
         vtab[16u + UART0_IRQ] = uart0_isr;
+#ifdef BLE
+        vtab[16u] = (void (*)(void))0x0001A6C1UL; // interrupt 0: the radio, the ROM's own handler
+#endif
         REG(SCB_VTOR)         = (uint32_t)vtab;
         REG(NVIC_ICER0)       = 0xFFFFFFFFu; // nothing else the boot ROM may have enabled
         REG(NVIC_ICER0 + 4u)  = 0xFFFFFFFFu;
@@ -1073,6 +1126,9 @@ TH_CODE static void irq_rx(int on) {
         REG(UART0_BASE + 0x08) = 0x81u; // FIFO on, interrupt at half full; the timeout interrupt fetches the rest
         REG(UART0_BASE + 0x04) |= 0x01u; // received data interrupt
         REG(NVIC_ISER0) = 1u << UART0_IRQ;
+#ifdef BLE
+        bhk_irq_restore(); // the lines above cleared every other interrupt, the radio's too
+#endif
         __asm__ volatile("cpsie i" ::: "memory");
     } else {
         REG(UART0_BASE + 0x04) &= ~0x01u;
@@ -1081,6 +1137,10 @@ TH_CODE static void irq_rx(int on) {
         rxq_fill();
     }
 }
+
+#ifdef BLE
+#include "ble_radio.h" // the Bluetooth radio (docs/screen-bluetooth.md 8.13): only in the BLE=1 test image
+#endif
 
 // ---------------------------------------------------------------- DMA for solid fills
 //
@@ -1157,7 +1217,11 @@ static uint16_t draw_last, draw_worst; // full page draws, 0.1 ms
 // at 48 MHz only, and with the display off the CPU goes back to 48 MHz too; afterwards clk_task returns to 96 MHz.
 // 0x78 00 FB keeps 48 MHz until the next start.
 #define HI_RAM 0x11005C00UL
+#ifdef BLE
+#define HI_RAM_END 0x11006000UL // only the clock code's own RAM: the radio's stack and memory start here
+#else
 #define HI_RAM_END 0x1100C000UL
+#endif
 #define HI_CODE __attribute__((section(".hi.text"), noinline))
 #define RT_CODE TH_CODE
 #define RT_WRITE(i, v) (REG(HI_RAM + 4u * (i)) = (v))
@@ -1278,6 +1342,11 @@ TH_CODE static void clk_task(void) {
     if (!clk_auto || clk_mhz != 48u || up.active || !power_on || (int32_t)(ms_now - clk_at) < 0) {
         return;
     }
+#ifdef BLE
+    if (ble_cn_state == 1u) { // a Bluetooth connection runs at 48 MHz only (ble_task goes back to it)
+        return;
+    }
+#endif
     if (!(test_result & 4u)) {
         self_test();
         clk_auto = clk_mhz == 96u; // failed: stay at 48 MHz
@@ -1296,6 +1365,12 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
             send_reply(0x78, 1, test_report()); // not during an upload
             return;
         }
+#ifdef BLE
+        if (p[1] == 0xFC) {
+            send_reply(0x78, 1, test_report()); // refused: the test ran before the radio started, and runs only then
+            return;
+        }
+#endif
         if (p[1] == 0xFC) {
             self_test();
             clk_auto = clk_mhz == 96u;
@@ -1311,7 +1386,11 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
         return;
     }
     if (p[1] == 0xF6 || p[1] == 0xF7) { // the unused RAM: first bad word, or REST_WORDS if all is right
+#ifdef BLE
+        if (up.active || (p[1] == 0xF7 && ble_state == BLE_RUN)) { // F7 writes RAM the ROM's radio code is not proven to leave alone
+#else
         if (up.active) {
+#endif
             send_reply(0x78, 1, 0);
             return;
         }
@@ -1331,7 +1410,7 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
         return;
     }
     if (p[1] >= 0xF8 && p[1] <= 0xFA) { // album cover: F8 remove, F9 sum(4) accept, FA which one
-        if (!hi_ram_ok()) {
+        if (!COVER_OK()) {
             send_reply(0x78, 1, 0);
             return;
         }
@@ -1737,6 +1816,13 @@ static void app(void) {
     } else {
         draw_status(1);
     }
+#ifdef BLE
+    ble_psram_ok = (uint8_t)ble_psram_up();
+    self_test(); // before the radio exists; then the radio starts at 48 MHz and clk_task goes to 96 again
+    clk_auto = clk_mhz == 96u;
+    clk_normal();
+    ble_start(); // the radio: advertises, the authenticated link, SET_TIME and SHOW_TOAST (a failure leaves the screen as it is)
+#endif
 
     clk_at = ms_now + CLK_AUTO_MS;
     for (;;) {
@@ -1818,6 +1904,9 @@ static void app(void) {
 // ---------------------------------------------------------------- start-up (runs from flash)
 
 extern uint32_t __ram_load[], __ram_start[], __ram_end[], __bss_start[], __bss_end[];
+#ifdef BLE
+extern uint32_t __ble_bss_start[], __ble_mem_start[];
+#endif
 
 __attribute__((section(".boot"))) static void entry(uint32_t stage) {
     (void)stage;
@@ -1829,6 +1918,11 @@ __attribute__((section(".boot"))) static void entry(uint32_t stage) {
     for (d = __bss_start; d < __bss_end; d++) {
         *d = 0;
     }
+#ifdef BLE
+    for (d = __ble_bss_start; d < __ble_mem_start; d++) {
+        *d = 0;
+    }
+#endif
     void (*volatile go)(void) = app; // long call into RAM
     go();
 }
