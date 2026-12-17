@@ -63,7 +63,7 @@ Fn+Esc goes back (it also goes back by itself after a minute). This needs "App a
 The Theme tab changes how the screen looks. Pick a look, choose which pages are on, and what the free places on the main page show.
 
 - **Screen font:** Ubuntu (default), each look's own font, the old pixel letters, or a font file of your own. It is stored in the theme **[not yet seen on the screen]**.
-- **Notifications page:** show app names only (default), app and sender, or app, sender and message. You can leave out apps. The texts go to the screen only and are not saved.
+- **Notifications page:** show app, sender and message (default), app and sender, or app names only. The text goes to the keyboard screen over USB and nowhere else. You can leave out apps. The texts go to the screen only and are not saved.
 - **Brightness:** slider for the screen backlight.
 
 Details: [screen-themes.md](screen-themes.md), [screen-features.md](screen-features.md).

@@ -1342,7 +1342,7 @@ DEFAULT_OPTIONS = {
     "np_c5": "#ffffff", "np_c6": "#202428", "np_bg": "#000000",     # time left, empty part of the line, background
     "design": "", "motion": True, "text_size": 1, "big_clock": True,    # a picture design (designs.py) for the status page, "" = none; its moving dots
     "spot_top": "", "spot_mid": "", "spot_low": "",     # extra values on the status page (SPOTS), "" = nothing
-    "nt_show": 0, "nt_hide": "",     # notifications: app only / and sender / and message; apps to leave out, comma separated
+    "nt_show": 2, "nt_hide": "",     # notifications: 0 app only, 1 and sender, 2 and message (the default); apps to leave out, comma separated
     "opt_ver": 2,            # set by versions whose options column scrolls (theme_tab)
     "clock_font": "", "clock_font_px": 56, "text_font": "", "text_font_px": 22, "font_bpp": 4,
     # background of every page: kind (B_*), its two colours and period in pixels; "" = the plain bg colour

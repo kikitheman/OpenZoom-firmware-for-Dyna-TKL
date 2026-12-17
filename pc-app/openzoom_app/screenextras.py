@@ -212,7 +212,7 @@ class PaneSource:
         self._reading = (None, [])
 
     def show(self) -> int:
-        return int(self.options().get("nt_show", 0))
+        return int(self.options().get("nt_show", T.NOTIF_MESSAGE))
 
     def start(self):
         import os

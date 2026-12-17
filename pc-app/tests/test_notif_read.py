@@ -157,3 +157,8 @@ def test_feeder_tells_how_many_are_new():
     for c.now in ([("b", b"1"), ("c", b"2")], [("b", b"1"), ("c", b"2")], [("a", b"0"), ("b", b"1"), ("c", b"2")], [("c", b"2")], []):
         f._read()
     assert calls == [(2, 0), (3, 1), (1, -2), (0, 0)]
+
+
+def test_notifications_show_sender_and_message_by_default():
+    assert T.DEFAULT_OPTIONS["nt_show"] == T.NOTIF_MESSAGE
+    assert T.notification_pages({}, ITEMS)                 # with no saved choice, Fn+Enter has pages to read
