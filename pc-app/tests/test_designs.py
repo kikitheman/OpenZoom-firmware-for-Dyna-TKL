@@ -35,7 +35,7 @@ def test_design_with_the_system_page_matches_the_firmware(name, c_renderer, tmp_
 
 def test_motion_can_be_switched_off_and_other_presets_have_no_design():
     def moving(**o):
-        return [w for w in T.theme_from_options(T.options("Dusk hills", **o)).widgets if w.type == T.T_MOTION]
+        return [w for w in T.theme_from_options(T.options("Northern", **o)).widgets if w.type == T.T_MOTION]
     assert moving() and not moving(motion=False)
     assert T.options("Classic")["design"] == ""
     unknown = T.options("Classic", design="from a newer version")

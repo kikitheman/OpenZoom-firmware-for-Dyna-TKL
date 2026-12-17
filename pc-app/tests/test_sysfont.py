@@ -68,8 +68,8 @@ def test_options_choose_the_letters():
     assert T.theme_from_options(T.options("Classic", screen_font=BOLD)).system.data == sysfont.from_file(BOLD).data
     assert T.look_font({"screen_font": "own"}, "bahnschrift.ttf,arial.ttf") == T.find_font("bahnschrift.ttf,arial.ttf")
     assert T.look_font({}, "segoeuib.ttf").endswith("Ubuntu-M.ttf") and T.look_font({"screen_font": "pixel"}, "x.ttf") == ""
-    a = T.theme_from_options(T.options("Dusk hills", screen_font="pixel")).build()
-    b = T.theme_from_options(T.options("Dusk hills")).build()
+    a = T.theme_from_options(T.options("Northern", screen_font="pixel")).build()
+    b = T.theme_from_options(T.options("Northern")).build()
     assert a != b and len(b) < 200 * 1024
 
 

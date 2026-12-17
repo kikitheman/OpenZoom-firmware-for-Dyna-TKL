@@ -1,5 +1,7 @@
 """The main screen designs: each paints its background picture and places the live parts (designkit.py). All artwork is drawn
-by the code here; check a change with  python tools/design_preview.py OUTDIR"""
+by the code here; check a change with  python tools/design_preview.py OUTDIR
+
+Five designs in a macOS-inspired style: quiet colour, soft depth, frosted glass bars, light type."""
 import math
 import random
 
@@ -7,18 +9,66 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from .designkit import CENTRE, HEIGHT, LEFT, RIGHT, SS, WIDTH, design, mix     # noqa: F401  (for the designs)
 
+SANS = SB = "seguisb.ttf,segoeui.ttf,arial.ttf"
+CLOCKF = SEMI = "segoeuisl.ttf,segoeui.ttf,arial.ttf"
 
-def _grain(im, seed, amp):
-    """Fine even noise, amp levels either way, on a canvas-sized image."""
+
+def solid(im, colour):
+    return Image.new("RGB", im.size, colour)
+
+
+def rrect_mask(im, x, y, w, h, r, fill=255):
+    m = Image.new("L", im.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle([x * SS, y * SS, (x + w) * SS - 1, (y + h) * SS - 1], r * SS, fill=fill)
+    return m
+
+
+def blob(im, cx, cy, rx, ry, colour, alpha=0.6, blur=20):
+    """A soft coloured ellipse (screen px) -> new image."""
+    m = Image.new("L", im.size, 0)
+    ImageDraw.Draw(m).ellipse([(cx - rx) * SS, (cy - ry) * SS, (cx + rx) * SS, (cy + ry) * SS], fill=round(255 * alpha))
+    m = m.filter(ImageFilter.GaussianBlur(blur * SS))
+    return Image.composite(solid(im, colour), im, m)
+
+
+def frost(im, x, y, w, h, r, tint="#ffffff", alpha=0.14, blur=5, edge=0.35, edge_colour="#ffffff", shadow=0.0):
+    """Frosted glass: blurs what is behind the rounded box, tints it, adds a hairline edge and an optional drop shadow."""
+    m = rrect_mask(im, x, y, w, h, r)
+    if shadow:
+        sh = Image.new("L", im.size, 0)
+        sh.paste(m.point(lambda v: round(v * shadow)), (0, 2 * SS))
+        sh = sh.filter(ImageFilter.GaussianBlur(3 * SS))
+        im = Image.composite(solid(im, "#000000"), im, sh)
+    out = Image.composite(im.filter(ImageFilter.GaussianBlur(blur * SS)), im, m)
+    out = Image.composite(solid(im, tint), out, m.point(lambda v: round(v * alpha)))
+    if edge:
+        o = Image.new("L", im.size, 0)
+        ImageDraw.Draw(o).rounded_rectangle([x * SS, y * SS, (x + w) * SS - 1, (y + h) * SS - 1], r * SS, outline=round(255 * edge), width=SS)
+        out = Image.composite(solid(im, edge_colour), out, o)
+    return out
+
+
+def band(k, im, top, bottom, stops, angle=0, alpha=1.0, blur=0.5, step=2):
+    """A shape between two curves top(x) and bottom(x) (screen px), filled with a gradient (stops as k.gradient) -> new image."""
+    xs = list(range(-4, WIDTH + 5, step))
+    pts = [(x * SS, top(x) * SS) for x in xs] + [(x * SS, bottom(x) * SS) for x in reversed(xs)]
+    m = Image.new("L", im.size, 0)
+    ImageDraw.Draw(m).polygon(pts, fill=round(255 * alpha))
+    if blur:
+        m = m.filter(ImageFilter.GaussianBlur(blur * SS))
+    return Image.composite(k.gradient(stops, angle), im, m)
+
+
+def grain(im, seed=1, amp=2):
     rnd = random.Random(seed)
     w, h = im.size
-    tex = Image.new("L", (w, h))
-    tex.putdata([128 + rnd.randint(-amp, amp) for _ in range(w * h)])
+    tex = Image.new("L", (w // 4, h // 4))
+    tex.putdata([128 + rnd.randint(-amp, amp) for _ in range((w // 4) * (h // 4))])
+    tex = tex.resize((w, h), Image.NEAREST)
     return ImageChops.add(im, Image.merge("RGB", (tex, tex, tex)), 1.0, -128)
 
 
-def _brushed(im, seed, amp):
-    """Fine horizontal streaks, like brushed metal, on a canvas-sized image."""
+def brushed(im, seed=7, amp=7):
     rnd = random.Random(seed)
     w, h = im.size
     rows = [128 + rnd.randint(-amp, amp) for _ in range(h)]
@@ -28,8 +78,7 @@ def _brushed(im, seed, amp):
     return ImageChops.add(im, Image.merge("RGB", (tex, tex, tex)), 1.0, -128)
 
 
-def _vignette(im, amount):
-    """Darkens the corners of a canvas-sized image by amount (0 to 1)."""
+def vignette(im, amount=0.3):
     w, h = im.size
     m = Image.new("L", (WIDTH, HEIGHT), round(255 * (1 - amount)))
     ImageDraw.Draw(m).ellipse([-WIDTH * 0.2, -HEIGHT * 0.3, WIDTH * 1.2, HEIGHT * 1.3], fill=255)
@@ -37,305 +86,162 @@ def _vignette(im, amount):
     return Image.composite(im, Image.new("RGB", (w, h), "#000000"), m)
 
 
-def _stars(d, rnd, n, x0, x1, y0, y1, colour):
+def stars(d, seed, n, x0, x1, y0, y1, colour):
+    rnd = random.Random(seed)
     for _ in range(n):
-        x, y = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
-        r = rnd.choice((0.4, 0.5, 0.6, 0.8))
+        x, y, r = rnd.uniform(x0, x1), rnd.uniform(y0, y1), rnd.choice((0.4, 0.5, 0.6, 0.8))
         d.ellipse([(x - r) * SS, (y - r) * SS, (x + r) * SS, (y + r) * SS], fill=colour)
 
 
-def _pine(d, cx, base, h, w, colour):
-    """A pine of three tiers standing on base (screen pixels)."""
-    for top, bottom, half in ((base - h, base - h * 0.35, w * 0.5),
-                              (base - h * 0.72, base - h * 0.12, w * 0.7),
-                              (base - h * 0.42, base, w * 0.95)):
-        d.polygon([(cx * SS, top * SS), ((cx + half) * SS, bottom * SS), ((cx - half) * SS, bottom * SS)], fill=colour)
+def line(im, x0, y0, x1, y1, colour, alpha=0.5, width=1):
+    o = Image.new("L", im.size, 0)
+    ImageDraw.Draw(o).line([(x0 * SS, y0 * SS), (x1 * SS, y1 * SS)], fill=round(255 * alpha), width=max(1, round(width * SS)))
+    return Image.composite(solid(im, colour), im, o)
 
 
-def _skyline(d, seed, colour, lo, hi, widths, windows=None):
-    """Buildings of random widths and heights (screen pixels) down to the bottom edge; windows lit in colour windows."""
-    r = random.Random(seed)
-    x = -4.0
-    while x < WIDTH + 4:
-        w = r.uniform(*widths)
-        top = r.uniform(lo, hi)
-        d.rectangle([x * SS, top * SS, (x + w) * SS - 1, HEIGHT * SS], fill=colour)
-        if windows:
-            for wy in range(int(top) + 5, HEIGHT - 4, 6):
-                for wx in range(int(x) + 3, int(x + w) - 2, 4):
-                    if r.random() < 0.3:
-                        c = mix(colour, windows, r.uniform(0.25, 0.6))
-                        d.rectangle([wx * SS, wy * SS, (wx + 2) * SS - 1, (wy + 3) * SS - 1], fill=c)
-        x += w + r.uniform(0, 2)
+def wv(base, *waves):
+    """curve(x) = base + sum amp*sin(x/len + phase)"""
+    return lambda x: base + sum(a * math.sin(x / l + p) for a, l, p in waves)
 
 
-@design("Dusk hills", text="#fff4e8", dim="#e8b8b0", back=("#1c1238", "#5a2a50"), accent="#ffc890")
-def dusk_hills(k):
-    im = k.gradient([(0, "#1d1446"), (0.45, "#6a2c66"), (0.75, "#d8604e"), (1, "#f2a65a")], 90)
-    im = k.glow(im, 232, 122, 70, "#ffd9a0", 0.75)
-    d = ImageDraw.Draw(im)
-    d.ellipse([(232 - 17) * SS, (116 - 17) * SS, (232 + 17) * SS, (116 + 17) * SS], fill="#ffe9c4")
-    for colour, pts in (("#74305a", [(0, 124), (50, 106), (105, 126), (165, 108), (226, 130), (284, 98), (320, 108)]),
-                        ("#4a2148", [(0, 138), (70, 122), (140, 142), (215, 126), (270, 140), (320, 130)]),
-                        ("#1e1030", [(0, 150), (90, 140), (180, 152), (250, 143), (320, 150)])):
-        d.polygon([(x * SS, y * SS) for x, y in pts] + [(320 * SS, 172 * SS), (0, 172 * SS)], fill=colour)
+def lift(f, dy):
+    return lambda x: f(x) + dy
+
+
+def hill(base, amp, f1, p1, f2=0.0, p2=0.0, a2=0.0):
+    return lambda x: base + amp * math.sin(x / f1 + p1) + a2 * math.sin(x / f2 + p2 if f2 else 0)
+
+
+def rimmed(k, im, top, bottom, stops, rim, rim_alpha=0.55, rim_w=1.4):
+    im = band(k, im, top, bottom, stops, 90, blur=0.4)
+    return band(k, im, top, lambda x: top(x) + rim_w, [(0, rim), (1, rim)], 0, alpha=rim_alpha, blur=0.6)
+
+
+@design("Sequoia", text="#f2f6e8", dim="#b8d0b8", back=("#0e2a28", "#2a5a48"), accent="#ffd890")
+def sequoia(k):
+    im = k.gradient([(0, "#0b2a2e"), (0.4, "#1f5a52"), (0.72, "#5e8e7e"), (0.9, "#b8b890")], 90)
+    im = k.glow(im, 250, 104, 110, "#f0d8a0", 0.5)
+    im = k.glow(im, 250, 104, 34, "#f8e8c0", 0.55)
+    layers = [
+        (wv(104, (10, 38, 0.5), (5, 17, 2.0)), "#285c54", "#1f504c"),
+        (wv(116, (11, 46, 1.9), (4, 19, 0.6)), "#245a52", "#1a4a46"),
+        (wv(130, (10, 40, 3.4), (5, 15, 1.2)), "#1e4e48", "#143a38"),
+        (wv(146, (8, 52, 0.2), (4, 21, 2.7)), "#143a38", "#0c2a2a"),
+    ]
+    for i, (top, c0, c1) in enumerate(layers):
+        im = band(k, im, top, lambda x: 190, [(0, c0), (0.5, c1), (1, c1)], 90, 1.0, 0.6)
+        if i < 3:   # fog bleeding over the layer's foot
+            f = layers[i + 1][0]
+            im = band(k, im, lift(f, -14), lift(f, 6), [(0, "#b8d4c4"), (1, "#b8d4c4")], 90, 0.10, 6)
+    im = frost(im, 0, 0, 320, 30, 0, "#0a2022", 0.38, 6, edge=0)
+    im = line(im, 0, 30, 320, 30, "#ffffff", 0.18)
     k.paint(im)
-    k.motion("twinkle", "#ffe9d0", 14, 1, box=(0, 0, 320, 60))
-    k.motion("drift", "#ffc890", 8, 2, 14, box=(0, 118, 320, 50))
-    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 110, 157, 12, 308, conn="#ffc890", date="#ffe8d8", value="#ffffff", battery="#fff4e8", label="#e4c0cc",
-           caps=("#1e1030", "#ffc890"))
-    k.clock(160, 34, 296, 62, "segoeuisl.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff", big=(26, 80))
+    k.rows(SANS, 15, 112, 157, 12, 308, conn="#ffd890", date="#ffffff", value="#ffffff", battery="#f2f6e8", label="#d8e8d0", caps=("#0c2a2a", "#ffd890"))
+    k.clock(160, 34, 296, 62, CLOCKF, CENTRE, "#fffaf0", big=(30, 80))
 
 
-@design("Graphite", text="#f3f5f8", dim="#9aa3ae", back=("#1f2227", "#2b2f36"), accent="#ff8a3d", caps="#ff8a3d")
-def graphite(k):
-    im = k.gradient([(0, "#50565f"), (0.16, "#2c3037"), (0.8, "#202328"), (1, "#3a3f47")], 90)        # brushed metal
-    im = _brushed(im, 7, 7)
-    glass = k.gradient([(0, "#08090b"), (0.5, "#121418"), (1, "#1b1e23")], 90)                         # sunk behind it: the clock
-    glass = k.glow(glass, 160, 124, 120, "#ff7a2a", 0.22)
-    glass = k.panel(glass, 0, 0, 320, 62, 0, "#ffffff", alpha=0.03)
-    hole = Image.new("L", im.size, 0)
-    ImageDraw.Draw(hole).rounded_rectangle([10 * SS, 32 * SS, 310 * SS, 116 * SS], 10 * SS, fill=255)
-    shade = hole.filter(ImageFilter.GaussianBlur(3 * SS))
-    im = Image.composite(Image.new("RGB", im.size, "#0c0d0f"), im, shade.point(lambda v: v * 6 // 10))
-    im = Image.composite(glass, im, hole)
-    im = k.panel(im, 10, 32, 300, 84, 10, "#000000", alpha=0, line="#8a929e", line_alpha=0.45)
-    d = ImageDraw.Draw(im)
-    for x in range(30, 291, 5):                                                                         # a fine scale under the clock
-        major = (x - 30) % 25 == 0
-        d.line([(x * SS, 112 * SS), (x * SS, (105 if major else 109) * SS)], fill="#ff8a3d" if major else "#5a616b", width=SS)
+@design("Ventura", text="#f4f8ff", dim="#a8c4f0", back=("#050a24", "#1a1450"), accent="#5ad0ff")
+def ventura(k):
+    im = k.gradient([(0, "#040a22"), (0.6, "#0a1244"), (1, "#1a0e48")], 40)
+    im = blob(im, 60, 150, 110, 40, "#1a60d0", 0.35, 20)
+    im = blob(im, 270, 40, 90, 40, "#8a30c8", 0.3, 20)
+    rib = [
+        (wv(96, (22, 70, 0.2), (7, 28, 1.0)), wv(112, (24, 66, 0.6), (7, 30, 1.4)), [(0, "#1a70d0"), (0.5, "#2a60f0"), (1, "#b040d8")], 0.5),
+        (wv(80, (26, 80, 1.6), (6, 24, 0.3)), wv(94, (26, 78, 2.0), (6, 24, 0.9)), [(0, "#18a0d8"), (0.5, "#3a50f0"), (1, "#e050b8")], 0.45),
+        (wv(122, (18, 60, 2.8), (6, 26, 0.5)), wv(138, (20, 58, 3.2), (6, 26, 1.1)), [(0, "#3a60ff"), (0.5, "#9040f0"), (1, "#ff60b0")], 0.5),
+        (wv(60, (20, 90, 3.0), (5, 22, 2.0)), wv(70, (20, 88, 3.3), (5, 22, 2.4)), [(0, "#40a0ff"), (1, "#c050ff")], 0.35),
+    ]
+    for t, b, st, a in rib:
+        im = band(k, im, t, b, st, 0, a, 1.2, 2)
+    # bright edge lines on two ribbons
+    for t, c in ((rib[0][0], "#9ae8ff"), (rib[1][0], "#b0c8ff")):
+        pts = [(x * SS, t(x) * SS) for x in range(-4, 325, 2)]
+        m = Image.new("L", im.size, 0)
+        ImageDraw.Draw(m).line(pts, fill=90, width=SS, joint="curve")
+        im = Image.composite(solid(im, c), im, m.filter(ImageFilter.GaussianBlur(SS * 0.6)))
+    im = frost(im, 0, 0, 320, 30, 0, "#05081c", 0.5, 6, edge=0)
+    im = line(im, 0, 30, 320, 30, "#9ab8ff", 0.2)
+    im = frost(im, 0, 142, 320, 30, 0, "#05081c", 0.5, 6, edge=0)
+    im = line(im, 0, 142, 320, 142, "#9ab8ff", 0.2)
     k.paint(im)
-    k.rows("bahnschrift.ttf,segoeui.ttf,arial.ttf", 16, 132, 156, 14, 306, conn="#ffa060", date="#e4e8ee", value="#ffffff", battery="#f3f5f8", label="#c3cad3",
-           caps=("#121316", "#ff8a3d"))
-    k.clock(160, 34, 280, 68, "bahnschrift.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff", big=(32, 76))
+    k.rows(SANS, 15, 112, 157, 12, 308, conn="#6ae0ff", date="#e8f0ff", value="#ffffff", battery="#f4f8ff", label="#b8d0f8", caps=("#050a24", "#5ad0ff"))
+    k.clock(160, 34, 296, 62, CLOCKF, CENTRE, "#ffffff", big=(30, 80))
 
 
-@design("Glass", text="#ffffff", dim="#cfe0ff", back=("#0a1233", "#2a1656"), accent="#9fe8ff")
-def glass(k):
-    im = k.gradient([(0, "#0a1233"), (1, "#140f2c")], 70)
-    im = k.glow(im, 36, 34, 110, "#2466d6", 0.85)
-    im = k.glow(im, 292, 40, 105, "#7a3fe0", 0.8)
-    im = k.glow(im, 200, 168, 110, "#10a99c", 0.7)
-    im = k.panel(im, 10, 6, 300, 32, 14, "#ffffff", alpha=0.14, line="#ffffff", line_alpha=0.4)
-    im = k.panel(im, 10, 42, 300, 70, 20, "#ffffff", alpha=0.12, line="#ffffff", line_alpha=0.3)
-    im = k.panel(im, 10, 116, 300, 50, 16, "#ffffff", alpha=0.12, line="#ffffff", line_alpha=0.3)
-    k.paint(im)
-    k.motion("drift", "#ffffff", 8, 3, 10, second="#9fe8ff")
-    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 22, 129, 152, 22, 298, conn="#bfe9ff", date="#ffffff", value="#ffffff", battery="#ffffff", label="#dce8ff",
-           caps=("#0a1233", "#9fe8ff"))
-    k.clock(160, 46, 276, 62, "candaral.ttf,candara.ttf,arial.ttf", CENTRE, "#ffffff", big=(42, 70))
-
-
-@design("Aurora", text="#f4fff9", dim="#b4e6d6", back=("#050b1c", "#0d2a3a"), accent="#7dffc4")
-def aurora(k):
-    sky = k.gradient([(0, "#030616"), (0.6, "#0a1c38"), (1, "#123a48")], 90).resize((WIDTH, HEIGHT), Image.BICUBIC)
-    rnd = random.Random(11)
-    rays = [rnd.random() for _ in range(84)]
-    curtains = []                                # each hangs from a wavy lower edge, with rays that fade upwards
-    for low, high, base, amp, ph, tall, power in (("#3dffae", "#5a5cff", 100, 12, 0.4, 34, 0.62), ("#2be0c8", "#a050ff", 74, 10, 2.7, 26, 0.42)):
-        curtains.append((tuple(int(low[i:i + 2], 16) for i in (1, 3, 5)), tuple(int(high[i:i + 2], 16) for i in (1, 3, 5)), base, amp, ph, tall, power))
-    raw = sky.tobytes()
-    px = list(zip(raw[::3], raw[1::3], raw[2::3]))
-    for x in range(WIDTH):
-        n, f = x // 4, (x % 4) / 4
-        ray = rays[n] + (rays[n + 1] - rays[n]) * f
-        for low, high, base, amp, ph, tall, power in curtains:
-            edge = base + amp * math.sin(x / 46 + ph) + 5 * math.sin(x / 19 + 2 * ph)
-            t = tall * (0.65 + 0.7 * ray)
-            for y in range(HEIGHT):
-                up = edge - y
-                a = math.exp(up / 4) if up < 0 else math.exp(-up / t)
-                a *= power * (0.6 + 0.4 * ray)
-                if a > 0.01:
-                    m = min(1, max(0, up / (1.6 * t)))
-                    p = px[y * WIDTH + x]
-                    px[y * WIDTH + x] = tuple(min(255, round(p[i] + (low[i] + (high[i] - low[i]) * m) * a)) for i in range(3))
-    sky.putdata(px)
-    im = sky.resize((WIDTH * SS, HEIGHT * SS), Image.BICUBIC)
-    im = k.panel(im, 0, 28, 320, 62, 0, "#030616", alpha=0.22)
-    im = im.filter(ImageFilter.GaussianBlur(SS))
+@design("Big Sur Night", text="#f4f2ff", dim="#a9a6d8", back=("#0d0a2a", "#2a2060"), accent="#9d8cff")
+def big_sur_night(k):
+    im = k.gradient([(0, "#070622"), (0.45, "#1b1550"), (0.72, "#3b2a7a"), (1, "#5a3f94")], 90)
+    im = k.glow(im, 280, 50, 70, "#8a7ad8", 0.22)
     d = ImageDraw.Draw(im)
-    _stars(d, random.Random(4), 34, 4, 316, 3, 60, "#b8cfe8")
-    d.polygon([(x * SS, y * SS) for x, y in ((0, 140), (60, 126), (120, 138), (190, 122), (260, 137), (320, 125), (320, 172), (0, 172))], fill="#0a2430")
+    stars(d, 3, 46, 4, 316, 34, 100, "#c9c6ff")
+    stars(d, 9, 14, 4, 316, 34, 90, "#ffffff")
+    # moon with a soft halo and a crescent shade
+    im = k.glow(im, 288, 46, 34, "#d8d4ff", 0.30)
+    d = ImageDraw.Draw(im)
+    d.ellipse([(288 - 7) * SS, (46 - 7) * SS, (288 + 7) * SS, (46 + 7) * SS], fill="#f2f0ff")
+    d.ellipse([(288 - 3) * SS, (46 - 9) * SS, (288 + 11) * SS, (46 + 5) * SS], fill="#251c60")
+    im = im.filter(ImageFilter.GaussianBlur(0.5 * SS))
+    far = lambda x: 100 + 9 * math.sin(x / 38 + 0.6) + 4 * math.sin(x / 17 + 2)
+    mid = lambda x: 121 + 10 * math.sin(x / 47 + 2.4) + 3 * math.sin(x / 21)
+    near = lambda x: 141 + 7 * math.sin(x / 55 + 4.1) + 2 * math.sin(x / 23 + 1)
+    im = rimmed(k, im, far, lambda x: 180, [(0, "#4a3b92"), (1, "#2a2068")], "#a79bff", 0.5)
+    im = rimmed(k, im, mid, lambda x: 180, [(0, "#322a78"), (1, "#1a1550")], "#8272e0", 0.5)
+    im = rimmed(k, im, near, lambda x: 180, [(0, "#1b1650"), (1, "#0c0a2c")], "#5f52bb", 0.55)
+    im = frost(im, 0, 0, 320, 28, 0, "#0a0828", 0.45, blur=4, edge=0)
+    im = line(im, 0, 28, 320, 28, "#ffffff", 0.14, 0.7)
+    k.paint(im)
+    k.rows(SB, 14, 110, 157, 12, 308, conn="#b8acff", date="#ece9ff", value="#ffffff", battery="#f4f2ff", label="#b8b4ec", caps=("#0c0a2c", "#b8acff"))
+    k.clock(160, 34, 296, 62, SEMI, CENTRE, "#ffffff", big=(34, 78))
+
+
+@design("Northern", text="#f4fff9", dim="#a8dccb", back=("#050b1c", "#0d2a3a"), accent="#7dffc4")
+def northern(k):
+    sky = k.gradient([(0, "#030616"), (0.6, "#0a1c38"), (1, "#123a48")], 90)
+    for cx, cy, rx, ry, c, a in ((70, 70, 90, 24, "#2bd9a0", 0.55), (170, 56, 110, 20, "#3a7dff", 0.5), (260, 74, 80, 22, "#a060ff", 0.5)):
+        sky = blob(sky, cx, cy, rx, ry, c, a, 16)
+    sky = blob(sky, 120, 80, 140, 16, "#7dffc4", 0.28, 10)
+    im = frost(sky, 0, 0, 320, 28, 0, "#030616", 0.35, blur=5, edge=0)
+    d = ImageDraw.Draw(im)
+    stars(d, 4, 40, 4, 316, 30, 92, "#c9dcf0")
+    d.polygon([(x * SS, y * SS) for x, y in ((0, 142), (60, 128), (125, 140), (195, 124), (262, 139), (320, 127), (320, 172), (0, 172))], fill="#0a2430")
     r2 = random.Random(5)
     for colour, base, tall, step in (("#061820", 162, (22, 34), (9, 14)), ("#020a10", 174, (26, 42), (12, 19))):
         x = -4.0
         while x < 330:
-            _pine(d, x, base, r2.uniform(*tall), r2.uniform(9, 13), colour)
+            for top, bottom, half in ((base - tall[0] * 1.0, base - tall[0] * 0.3, 5), (base - tall[0] * 0.7, base - tall[0] * 0.1, 7), (base - tall[0] * 0.4, base, 9)):
+                d.polygon([(x * SS, top * SS), ((x + half) * SS, bottom * SS), ((x - half) * SS, bottom * SS)], fill=colour)
             x += r2.uniform(*step)
         d.rectangle([0, min(171, base - 4) * SS, 320 * SS, 172 * SS], fill=colour)
     k.paint(im)
-    k.motion("twinkle", "#ffffff", 18, 1, box=(0, 0, 320, 70), second="#b0ffe0")
-    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 16, 122, 157, 12, 308, conn="#8dffcc", date="#d8fff0", value="#ffffff", battery="#f4fff9", label="#a8d8cc",
-           caps=("#050b1c", "#7dffc4"))
-    k.clock(160, 30, 296, 66, "segoeuisl.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff", big=(28, 90))
+    k.motion("twinkle", "#ffffff", 14, 1, box=(0, 28, 320, 70), second="#b0ffe0")
+    k.rows(SB, 14, 118, 157, 12, 308, conn="#7dffc4", date="#d8fff0", value="#ffffff", battery="#f4fff9", label="#a8d8cc", caps=("#050b1c", "#7dffc4"))
+    k.clock(160, 34, 296, 66, SEMI, CENTRE, "#ffffff", big=(30, 90))
 
 
-@design("Synthwave", text="#fff2fb", dim="#ffa6dc", back=("#14002a", "#3a0a52"), accent="#2ef2ff", caps="#ff3ea5")
-def synthwave(k):
-    im = k.gradient([(0, "#12002a"), (0.5, "#3a0b52"), (0.63, "#8a1a66"), (0.64, "#1a0630"), (1, "#0a0118")], 90)
-    im = k.glow(im, 160, 108, 80, "#ff3d8b", 0.45)
+@design("Terminal window", text="#e8ecef", dim="#8a949e", back=("#1d1f23", "#26292e"), accent="#5af78e", caps="#5af78e")
+def terminal_window(k):
+    im = k.gradient([(0, "#2c2f6a"), (1, "#6a2f70")], 40)                         # a desktop behind the window
+    im = blob(im, 40, 20, 80, 50, "#3aa0ff", 0.4, 18)
+    im = blob(im, 290, 150, 90, 50, "#ff6a8a", 0.4, 18)
+    win = rrect_mask(im, 6, 4, 308, 164, 11)
+    sh = Image.new("L", im.size, 0)
+    sh.paste(win.point(lambda v: v * 6 // 10), (0, 3 * SS))
+    im = Image.composite(solid(im, "#000000"), im, sh.filter(ImageFilter.GaussianBlur(4 * SS)))
+    body = k.gradient([(0, "#1a1c20"), (1, "#14161a")], 90)
+    im = Image.composite(body, im, win)
+    bar = rrect_mask(im, 6, 4, 308, 28, 11)
+    bar.paste(rrect_mask(im, 6, 18, 308, 14, 0), (0, 0), rrect_mask(im, 6, 18, 308, 14, 0))
+    tb = k.gradient([(0, "#4a4d54"), (1, "#34363c")], 90)
+    im = Image.composite(tb, im, bar)
     d = ImageDraw.Draw(im)
-    cx, cy, r = 160, 108, 45
-    for y in range(64, 108):
-        if y >= 84 and y % 5 in (0, 1):             # slits in the lower half of the sun
-            continue
-        half = math.sqrt(r * r - (y + 0.5 - cy) ** 2)
-        d.rectangle([(cx - half) * SS, y * SS, (cx + half) * SS - 1, (y + 1) * SS - 1],
-                    fill=mix("#ffd27a", "#ff3d8b", (y - 64) / 44))
-    mask = Image.new("L", im.size, 0)
-    md = ImageDraw.Draw(mask)
-    for j in range(-6, 7):
-        md.line([(160 * SS, 108 * SS), ((160 + j * 46) * SS, 172 * SS)], fill=120, width=SS)
-    for i in range(1, 9):
-        y = 108 + 64 * (i / 8) ** 1.8
-        md.line([(0, y * SS), (320 * SS, y * SS)], fill=140, width=SS)
-    mask = mask.filter(ImageFilter.GaussianBlur(SS * 0.6))
-    im = Image.composite(Image.new("RGB", im.size, "#2ef2ff"), im, mask)
-    im = k.panel(im, 0, 112, 320, 60, 2, "#12002a", alpha=0.5)
+    d.line([(6 * SS, 32 * SS), (314 * SS, 32 * SS)], fill="#0c0d10", width=SS)
+    for i, c in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+        cx = 22 + i * 15
+        d.ellipse([(cx - 4.5) * SS, 14 * SS, (cx + 4.5) * SS, 23 * SS], fill=c)
+    o = Image.new("L", im.size, 0)
+    ImageDraw.Draw(o).rounded_rectangle([6 * SS, 4 * SS, 314 * SS - 1, 168 * SS - 1], 11 * SS, outline=90, width=SS)
+    im = Image.composite(solid(im, "#8a8f98"), im, o)
     k.paint(im)
-    k.motion("twinkle", "#ffd8ff", 16, 1, box=(0, 0, 320, 62))
-    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 15, 128, 154, 12, 308, conn="#2ef2ff", date="#ffd0ec", value="#ffffff", battery="#fff2fb", label="#ffa6dc",
-           caps=("#fff2fb", "#d02080"))
-    k.clock(160, 27, 300, 38, "consola.ttf,consolas.ttf,arial.ttf", CENTRE, "#fff2fb")
-
-
-@design("Paper", text="#2a2420", dim="#7a6d60", back=("#f4efe6", "#e6dccb"), accent="#b8583a", caps="#b8583a")
-def paper(k):
-    im = k.gradient([(0, "#f8f4ec"), (1, "#eae1d1")], 110)
-    im = _grain(im, 3, 2)
-    im = _vignette(im, 0.10)
-    d = ImageDraw.Draw(im)
-    d.line([(14 * SS, 30 * SS), (306 * SS, 30 * SS)], fill="#b8583a", width=SS)
-    d.line([(14 * SS, 117 * SS), (306 * SS, 117 * SS)], fill="#cbbda8", width=SS)
-    k.paint(im)
-    k.rows("corbel.ttf,calibri.ttf,arial.ttf", 16, 131, 156, 14, 306, conn="#8f3f25", date="#2a2420", value="#2a2420", battery="#2a2420", label="#6a5e52",
-           caps=("#f8f4ec", "#b8583a"))
-    k.clock(160, 36, 292, 76, "georgia.ttf,cambria.ttf,arial.ttf", CENTRE, "#2a2420", big=(31, 86))
-
-
-@design("Cockpit", text="#f4f1e8", dim="#9aa6ad", back=("#0a0f14", "#1a222a"), accent="#ffb020", caps="#ffb020")
-def cockpit(k):
-    im = k.gradient([(0, "#1c242c"), (0.4, "#0c1116"), (1, "#040608")], 90)
-    im = k.glow(im, 160, 30, 150, "#1f5a78", 0.35)
-    lit, d = Image.new("RGB", im.size, "#000000"), None
-    d = ImageDraw.Draw(lit)                       # a rev counter over the whole width: bars that rise and turn from blue to red
-    n = 62
-    for i in range(n):
-        t = i / (n - 1)
-        x = 12 + i * 296 / n
-        top = 31 - 11 * t ** 1.7 + 11
-        colour = mix("#2aa8e0", "#ffb020", min(1, t / 0.62)) if t < 0.62 else mix("#ffb020", "#ff3a30", min(1, (t - 0.62) / 0.3))
-        d.polygon([((x + 1.5) * SS, top * SS), ((x + 4.5) * SS, top * SS), ((x + 3) * SS, 50 * SS), (x * SS, 50 * SS)], fill=colour)
-    im = ImageChops.screen(im, lit.filter(ImageFilter.GaussianBlur(4 * SS)).point(lambda v: v * 8 // 10))
-    im = ImageChops.screen(im, lit)
-    d = ImageDraw.Draw(im)
-    d.line([(12 * SS, 53 * SS), (308 * SS, 53 * SS)], fill="#5a6872", width=SS)
-    im = k.panel(im, 8, 118, 304, 48, 9, "#8fb8d0", alpha=0.08, line="#8fb8d0", line_alpha=0.28)
-    k.paint(im)
-    k.rows("bahnschrift.ttf,segoeui.ttf,arial.ttf", 15, 130, 154, 16, 304, conn="#ffc050", date="#e8e6dc", value="#ffffff", battery="#f4f1e8", label="#b8c6cf",
-           caps=("#0a0f14", "#ffb020"))
-    k.clock(160, 55, 296, 62, "bahnschrift.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff")
-
-
-@design("City night", text="#fff7ee", dim="#c9c2ff", back=("#07061a", "#3a2256"), accent="#ffd27a", caps="#ffd27a")
-def city_night(k):
-    im = k.gradient([(0, "#0b0a2c"), (0.45, "#2c1c5c"), (0.72, "#8a3a74"), (0.9, "#e07a6a"), (1, "#f0a070")], 90)
-    im = k.glow(im, 92, 128, 110, "#ff9a7a", 0.45)
-    d = ImageDraw.Draw(im)
-    _skyline(d, 3, "#5c2f6c", 104, 128, (12, 22))
-    im = Image.blend(im, k.gradient([(0, "#0b0a2c"), (1, "#c05a78")], 90), 0.18)          # haze between the rows
-    d = ImageDraw.Draw(im)
-    _skyline(d, 8, "#34204f", 118, 144, (14, 24), "#ffb070")
-    _skyline(d, 13, "#120e2c", 136, 150, (18, 34))
-    r = random.Random(21)
-    for _ in range(46):                                                                    # lit windows above and below the last row of text
-        x, y = r.randrange(2, 316, 5), r.choice((139, 143, 167))
-        if im.getpixel((x * SS, (y - 2) * SS))[0] < 30:
-            d.rectangle([x * SS, y * SS, (x + 2) * SS - 1, (y + 2) * SS - 1], fill=mix("#6a4030", "#ffd890", r.random()))
-    k.paint(im)
-    k.motion("twinkle", "#ffffff", 16, 1, box=(0, 0, 320, 64))
-    k.motion("rain", "#c8b8ff", 14, 1, 26, box=(0, 0, 320, 130))
-    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 98, 156, 14, 306, conn="#ffd890", date="#fff0e8", value="#ffffff", battery="#fff7ee", label="#d8ccf0",
-           caps=("#07061a", "#ffd27a"))
-    k.clock(160, 28, 292, 60, "segoeuisl.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff", big=(28, 78))
-
-
-@design("Mono", text="#f5f5f5", dim="#7c7c7c", back=("#000000", "#000000"), accent="#ff6a2b", caps="#ff6a2b")
-def mono(k):
-    im, d = k.canvas("#000000")
-    d.line([(14 * SS, 29 * SS), (306 * SS, 29 * SS)], fill="#262626", width=SS)
-    d.line([(14 * SS, 126 * SS), (306 * SS, 126 * SS)], fill="#262626", width=SS)
-    k.paint(im)
-    k.rows("segoeui.ttf,arial.ttf", 15, 132, 156, 14, 306, conn="#ff6a2b", date="#f5f5f5", value="#f5f5f5", battery="#f5f5f5", label="#9a9a9a",
-           caps=("#000000", "#ff6a2b"))
-    k.clock(160, 28, 304, 94, "bahnschrift.ttf,arial.ttf", CENTRE, "#f5f5f5", big=(30, 96))
-
-
-@design("Sakura", text="#fff6f6", dim="#ffd0dc", back=("#3a2148", "#a04a70"), accent="#ffd0dc", caps="#ffc0d0")
-def sakura(k):
-    im = k.gradient([(0, "#2e1d4a"), (0.4, "#7a3a6e"), (0.7, "#d8708a"), (1, "#f8b8a8")], 90)
-    im = k.glow(im, 160, 104, 120, "#ffd8c8", 0.55)
-    d = ImageDraw.Draw(im)
-    slope = lambda x: 62 * (1 / (1 + (abs(x - 160) / 62) ** 1.7))                       # a lone volcano with a snow cap
-    d.polygon([(x * SS, (142 - slope(x)) * SS) for x in range(0, 321, 2) if abs(x - 160) > 7 or x % 4 == 0] + [(320 * SS, 172 * SS), (0, 172 * SS)], fill="#6a3f78")
-    cap = [(x, 142 - slope(x)) for x in range(130, 191, 2)]
-    d.polygon([(x * SS, y * SS) for x, y in cap] + [(x * SS, y * SS) for x, y in ((190, 109), (183, 104), (177, 112), (169, 103), (161, 113), (153, 103), (145, 111), (138, 104), (130, 109))], fill="#f6d8dc")
-    mist = Image.new("L", im.size, 0)
-    ImageDraw.Draw(mist).ellipse([-40 * SS, 126 * SS, 360 * SS, 158 * SS], fill=150)
-    im = Image.composite(Image.new("RGB", im.size, "#f0a8b0"), im, mist.filter(ImageFilter.GaussianBlur(7 * SS)))
-    d = ImageDraw.Draw(im)
-    r = random.Random(9)
-    for colours, base, size in ((("#a84c7c", "#b85a88", "#98406f"), 152, (7, 12)), (("#4a1f48", "#552552", "#40193f"), 166, (10, 16))):   # blossoming trees
-        for x in range(-6, 330, 5):
-            q = r.uniform(*size)
-            y = base + 5 * math.sin(x / 23) + r.uniform(-2, 4)
-            d.ellipse([(x - q) * SS, (y - q) * SS, (x + q) * SS, (y + q) * SS], fill=r.choice(colours))
-        d.rectangle([0, (base + 6) * SS, 320 * SS, 172 * SS], fill=colours[0])
-    for _ in range(80):
-        x, y, q = r.uniform(0, 320), r.uniform(140, 150), r.uniform(0.6, 1.3)
-        d.ellipse([(x - q) * SS, (y - q) * SS, (x + q) * SS, (y + q) * SS], fill=r.choice(("#ffc0d4", "#ffd8e0", "#f090b0")))
-    im = k.panel(im, 0, 148, 320, 24, 0, "#3a1538", alpha=0.45)
-    k.paint(im)
-    k.motion("fall", "#ffc4d6", 14, 3, 16, second="#fff0f4")
-    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 94, 157, 12, 308, conn="#ffd0dc", date="#fff0f2", value="#ffffff", battery="#fff6f6", label="#ffd0dc",
-           caps=("#3a1538", "#ffc0d0"), mid_at=RIGHT)
-    k.clock(160, 28, 292, 56, "candaral.ttf,segoeuil.ttf,arial.ttf", CENTRE, "#ffffff")
-
-
-@design("Deep sea", text="#f0fbff", dim="#a8d8e8", back=("#03233c", "#0a5a70"), accent="#8af0e8", caps="#ffd880")
-def deep_sea(k):
-    im = k.gradient([(0, "#127488"), (0.3, "#0a5878"), (0.7, "#052c4c"), (1, "#021226")], 90)
-    rays = Image.new("L", im.size, 0)
-    d = ImageDraw.Draw(rays)
-    for x, w, lean, a in ((60, 16, -46, 70), (118, 30, -30, 60), (182, 18, 6, 75), (236, 34, 34, 60), (292, 14, 58, 55)):
-        d.polygon([(x * SS, -4 * SS), ((x + w) * SS, -4 * SS), ((x + 2.2 * w + lean) * SS, 150 * SS), ((x + lean - w) * SS, 150 * SS)], fill=a)
-    fade = k.gradient([(0, "#ffffff"), (0.85, "#000000"), (1, "#000000")], 90).convert("L")
-    rays = ImageChops.multiply(rays.filter(ImageFilter.GaussianBlur(5 * SS)), fade)
-    im = Image.composite(Image.new("RGB", im.size, "#b8fff4"), im, rays)
-    im = k.panel(im, 0, 0, 320, 92, 0, "#04395a", alpha=0.25).filter(ImageFilter.GaussianBlur(2 * SS))
-    d = ImageDraw.Draw(im)
-
-    def fish(x, y, n, colour):
-        d.ellipse([(x - n) * SS, (y - n * 0.36) * SS, (x + n) * SS, (y + n * 0.36) * SS], fill=colour)
-        d.polygon([((x + n * 0.75) * SS, y * SS), ((x + n * 1.55) * SS, (y - n * 0.45) * SS), ((x + n * 1.35) * SS, y * SS), ((x + n * 1.55) * SS, (y + n * 0.45) * SS)], fill=colour)
-    for x, y, n in ((226, 122, 5), (240, 117, 4.4), (243, 127, 4.6), (256, 121, 4), (259, 131, 3.8), (272, 125, 3.4), (214, 130, 4)):
-        fish(x, y, n, "#0b5a7c")
-    r = random.Random(6)
-    for colour, base, tall, step in (("#053a56", 154, (20, 38), (17, 34)), ("#021828", 166, (16, 32), (22, 44))):   # kelp on two ridges
-        d.polygon([(x * SS, (base + 5 * math.sin(x / 37 + base)) * SS) for x in range(0, 321, 8)] + [(320 * SS, 172 * SS), (0, 172 * SS)], fill=colour)
-        x = r.uniform(4, 14)
-        while x < 320:
-            h, ph = r.uniform(*tall), r.uniform(0, 6)
-            pts = [((x + 3 * math.sin(t / 6 + ph) * t / h) * SS, (base + 4 - t) * SS) for t in range(0, int(h), 2)]
-            d.line(pts, fill=colour, width=round(2.2 * SS), joint="curve")
-            for q, (a, b) in enumerate(pts[2:-1:2]):
-                o = 5 * SS if q % 2 else -5 * SS
-                d.ellipse([min(a, a + o), b - 1.2 * SS, max(a, a + o), b + 1.2 * SS], fill=colour)
-            x += r.uniform(*step)
-    k.paint(im)
-    k.motion("rise", "#a8f0f4", 14, 3, 14, box=(0, 20, 320, 140), second="#e8ffff")
-    k.motion("rise", "#70c8dc", 10, 2, 9, box=(0, 20, 320, 140))
-    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 16, 102, 157, 12, 308, conn="#f0fbff", date="#f0fbff", value="#ffffff", battery="#ffffff", label="#b8e0ec",
-           caps=("#021226", "#ffd880"))
-    k.clock(160, 29, 292, 62, "segoeuisl.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff", big=(28, 88))
+    mono = "consola.ttf,lucon.ttf,cour.ttf"
+    k.rows(mono, 18, 112, 154, 64, 306, conn="#e8ecef", date="#e8ecef", value="#5af78e", battery="#e8ecef", label="#8a949e", caps=("#14161a", "#5af78e"))
+    k.clock(160, 40, 284, 66, "consolab.ttf,consola.ttf,cour.ttf", CENTRE, "#5af78e", big=(38, 82))

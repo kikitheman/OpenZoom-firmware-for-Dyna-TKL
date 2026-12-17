@@ -10,6 +10,8 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+- **Screen Theme: five new picture designs in a macOS-inspired style (replace the twelve old ones)** **[built]**: Sequoia (misty forest dawn), Ventura (navy with flowing ribbons), Big Sur Night (layered hills, stars and a moon), Northern (aurora over pines) and Terminal window (a dark window with the three coloured dots). Quiet colours, soft depth, frosted bars. They use Windows fonts (Segoe UI) drawn on the PC. The plain option presets (Classic, Minimal, Neon ...) are unchanged. Checked with the design checker in 9 option combinations; not yet seen on the physical screen.
+
 - **Notifications show app, sender and message by default** **[built]**: new installs (and anyone who never chose) get the full text, so Fn+Enter reads notifications out of the box. The text goes to the keyboard screen over USB only. A choice you saved earlier is kept; change it in Screen Theme or Screen > Notifications.
 
 - **Screen Theme: colour sets for the system monitor page** **[built]**: a Colour set dropdown (Classic, Ocean, Fire, Purple, Mint, Terminal, Amber, Mono, or Custom when you change a single colour) fills the seven colours at once, like the spectrum page's sets.
