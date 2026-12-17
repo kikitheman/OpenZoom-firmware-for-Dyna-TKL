@@ -170,6 +170,11 @@ def ventura(k):
     k.paint(im)
     k.motion("rise", "#5ad0ff", 10, 2, 8, box=(0, 30, 320, 140), second="#ff6ad0")      # glowing specks rising through the ribbons
     k.motion("twinkle", "#ffffff", 8, 1)
+    k.sprite(list(ORB), {"c": "#3a60ff", "w": "#c8f0ff"}, "bob", 4, 1, box=(0, 34, 320, 100))                       # glowing orbs hanging in the ribbons
+    k.sprite([SHIP], {"a": "#5ad0ff", "b": "#dfe8ff", "w": "#ffffff"}, "right", 1, 30, box=(0, 40, 320, 7), trail=46,
+             trail_colour="#ff6ad0", trail_row=2)                                                             # a small ship with an ion trail
+    k.sprite([SHIP], {"a": "#c050ff", "b": "#e8d8ff", "w": "#ffffff"}, "left", 1, 22, box=(0, 130, 320, 7), trail=40,
+             trail_colour="#5ad0ff", trail_row=2)
     k.rows(SANS, 15, 112, 157, 12, 308, conn="#6ae0ff", date="#e8f0ff", value="#ffffff", battery="#f4f8ff", label="#b8d0f8", caps=("#050a24", "#5ad0ff"))
     k.clock(160, 34, 296, 62, CLOCKF, CENTRE, "#ffffff", big=(30, 80))
 
@@ -254,6 +259,7 @@ def terminal_window(k):
     im = Image.composite(solid(im, "#8a8f98"), im, o)
     k.paint(im)
     k.motion("rain", "#2fbf5e", 12, 1, 22, box=(10, 34, 300, 130))               # code rain behind the text
+    k.sprite(list(INVADER), {"a": "#1f9a4c"}, "fall", 3, 5, box=(12, 34, 296, 130))                   # a few little invaders marching down through the code
     mono = "consola.ttf,lucon.ttf,cour.ttf"
     k.rows(mono, 18, 112, 154, 64, 306, conn="#e8ecef", date="#e8ecef", value="#5af78e", battery="#e8ecef", label="#8a949e", caps=("#14161a", "#5af78e"))
     k.clock(160, 40, 284, 66, "consolab.ttf,consola.ttf,cour.ttf", CENTRE, "#5af78e", big=(38, 82))
@@ -307,6 +313,10 @@ CYCLE = _cycle()
 SHOOTER = "....w\n...ww\n..ww.\n.ww..\nww..."              # a shooting star going down to the left
 PETALS = ("pp...\nppp..\nppq..\n.pp..\n.....", "..pp.\n.ppp.\npqpp.\nppp..\n.p...", ".....\n.ppp.\npqppp\n.ppp.\n.....", ".pp..\n.ppp.\n.qppp\n..ppp\n...p.")
 BIRD = ("w.....w\n.w...w.\n..www..", ".......\nwwwwwww\n...w...", ".w...w.\nw.www.w\n.......")
+SHIP = ".....aa.......\n..aabbbbbw....\naabbbbbbbwwww.\n..aabbbbbw....\n.....aa......."
+ORB = ("..c..\n.cwc.\ncwwwc\n.cwc.\n..c..", ".ccc.\ncwwwc\ncwwwc\ncwwwc\n.ccc.", "..c..\n.cwc.\ncwwwc\n.cwc.\n..c..")
+INVADER = ("..a.....a..\n...a...a...\n..aaaaaaa..\n.aa.aaa.aa.\naaaaaaaaaaa\na.aaaaaaa.a\na.a.....a.a\n...aa.aa...",
+           "..a.....a..\na..a...a..a\na.aaaaaaa.a\naaa.aaa.aaa\naaaaaaaaaaa\n.aaaaaaaaa.\n..a.....a..\n.a.......a.")
 PLANE = ("..rr...\nwwwwwww\n..ww...", "..rr...\nwwwwwww\n..ww...")
 
 
@@ -401,3 +411,7 @@ def sakura(k):
     k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 94, 157, 12, 308, conn="#ffd0dc", date="#fff0f2", value="#ffffff", battery="#fff6f6", label="#ffd0dc",
            caps=("#3a1538", "#ffc0d0"), mid_at=RIGHT)
     k.clock(160, 28, 292, 56, "candaral.ttf,segoeuil.ttf,arial.ttf", CENTRE, "#ffffff")
+
+# More designs, one file each (they use the helpers above).
+from . import (design_deepsea, design_orbit, design_mesa, design_rainstreet, design_koi, design_arcade, design_winter,  # noqa: E402,F401
+                design_hovercity, design_retromac, design_nighttrain, design_piripiri, design_blackhole)

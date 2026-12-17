@@ -1,4 +1,5 @@
 """Moving pictures (T_SPRITE / TW_SPRITE): the app and the firmware draw them alike, they move without leaving a trace, and bad ones are refused."""
+import math
 import os
 import sys
 
@@ -48,25 +49,26 @@ def test_roundtrip_and_data():
 @pytest.mark.parametrize("kind", range(T.S_KINDS))
 def test_sprites_match_the_firmware_and_leave_no_trace(c_renderer, tmp_path, kind):
     trail = 36 if kind in (T.S_RIGHT, T.S_LEFT) else 0
+    frames = 6 if kind == T.S_INFALL else 2
     for count, box in ((3, (10, 5, 300, 160)), (8, (100, 30, 90, 60))):             # the second is crowded: copies overlap
-        w = sprite(kind, trail, count, box=box)
+        w = sprite(kind, trail, count, frames=frames, box=box)
         img, plain = _picture_theme([w] + TEXT, [own_font()]).build(), _picture_theme(TEXT, [own_font()]).build()
-        a, b = T.State(ms=1000), T.State(ms=9000)
+        a, b = T.State(ms=1000), T.State(ms=9350)
         first, last = T.render(img, a), T.render(img, b)
-        assert list(first) == c_picture(c_renderer, tmp_path, img, a) and first != last
-        assert list(last) == c_picture(c_renderer, tmp_path, img, a, extra_env={"TH_MOTION_TO": "9000"})
+        assert list(first) == c_picture(c_renderer, tmp_path, img, a) and (kind == T.S_BLINK or first != last)
+        assert list(last) == c_picture(c_renderer, tmp_path, img, a, extra_env={"TH_MOTION_TO": "9350"})
         still = T.render(plain, b)
-        assert any(T.render(img, T.State(ms=m)) != T.render(plain, T.State(ms=m)) for m in range(0, 12000, 500))      # it shows up (a shooting star is away most of the time)
+        assert any(T.render(img, T.State(ms=m)) != T.render(plain, T.State(ms=m)) for m in range(0, 12000, 450))      # it shows up (a shooting star is away most of the time)
         assert all(last[y * 320 + x] == still[y * 320 + x] for y in range(8, 32) for x in range(260, 304))      # the battery is untouched
 
 
-@pytest.mark.parametrize("change", ["dec0", "dec9", "kind7", "frames0", "frames9", "size33", "trail97", "trail_on_fall", "box_off", "data_cut"])
+@pytest.mark.parametrize("change", ["dec0", "dec9", "kind9", "frames0", "frames9", "size33", "trail97", "trail_on_fall", "box_off", "data_cut"])
 def test_bad_moving_pictures_are_refused(c_renderer, tmp_path, change):
     w = sprite(T.S_RIGHT, 20)
     img = bytearray(T.Theme(0, 0, [w]).build())
     woff = int.from_bytes(img[16:20], "little")
     p = woff
-    edit = {"dec0": (p + 25, 1, 0), "dec9": (p + 25, 1, 9), "kind7": (p + 20, 2, 7 | T.S_TRAIL), "frames0": (p + 26, 1, 0), "frames9": (p + 26, 1, 9),
+    edit = {"dec0": (p + 25, 1, 0), "dec9": (p + 25, 1, 9), "kind9": (p + 20, 2, 9), "frames0": (p + 26, 1, 0), "frames9": (p + 26, 1, 9),
             "size33": (p + 12, 2, 33), "trail97": (p + 28, 2, 97), "trail_on_fall": (p + 20, 2, T.S_FALL | T.S_TRAIL), "box_off": (p + 4, 2, 310)}
     if change == "data_cut":
         img = img[:len(img) - 20]
@@ -98,3 +100,71 @@ def test_dots_and_pictures_together_match_the_firmware(c_renderer, tmp_path, kin
         a, b = T.State(ms=1000), T.State(ms=7350)
         assert list(T.render(img, b)) == c_picture(c_renderer, tmp_path, img, a, extra_env={"TH_MOTION_TO": "7350"})
         assert list(T.render(img, a)) == c_picture(c_renderer, tmp_path, img, a)
+
+
+@pytest.mark.parametrize("kind", [T.S_RIGHT, T.S_LEFT, T.S_FLOAT])
+def test_pictures_pass_behind_the_letters_of_a_see_through_clock(c_renderer, tmp_path, kind):
+    """The lane runs through the clock's box: the picture shows between the letters and the letters stay whole, drawn fresh and step by step."""
+    font = own_font(height=30, bpp=4, first=48, last=90, seed=5)
+    clock = T.Widget(T.T_TIME, 160, 60, 1, 2, T.CENTRE, fg=T.WHITE, flags=T.F_TRANS | 1)
+    w = sprite(kind, 24 if kind != T.S_FLOAT else 0, 1, box=(0, 62, 320, 20), speed=40)
+    img, plain = _picture_theme([w, clock], [font]).build(), _picture_theme([clock], [font]).build()
+    seen = 0
+    for ms in range(500, 9000, 700):
+        st = T.State(ms=ms, sod=12 * 3600 + 34 * 60 + 56)
+        got, still = T.render(img, st), T.render(plain, st)
+        seen += sum(1 for i in range(62 * 320, 82 * 320) if got[i] != still[i])
+        assert list(got) == c_picture(c_renderer, tmp_path, img, st)
+    assert seen > 0                                                     # it shows between and around the letters
+    st = T.State(ms=500, sod=12 * 3600 + 34 * 60 + 56)
+    assert list(T.render(img, T.State(ms=8800, sod=st.sod))) == c_picture(c_renderer, tmp_path, img, st, extra_env={"TH_MOTION_TO": "8800"})
+
+
+def cycling_picture():
+    """A made-up picture: 48 static colours and 4 ramps of 20 colours (a periodic brightness wave each) that swirl around a centre."""
+    pal = []
+    for i in range(256):
+        if i < 48:
+            pal.append(T.rgb565(i * 3, 20 + i, 80))
+        else:
+            g, p = divmod(i - 48, 20)
+            level = 90 + 40 * g
+            wave = 0.75 + 0.25 * math.sin(2 * math.pi * p / 20)
+            pal.append(T.rgb565(min(255, int(level * wave * 1.5)), int(level * wave * 0.8), int(level * wave * 0.3)))
+    out = bytearray()
+    for c in pal:
+        out += bytes((c >> 8, c & 255))
+    for y in range(T.HEIGHT):
+        for x in range(T.WIDTH):
+            dx, dy = x - 160, y - 86
+            r = math.hypot(dx, dy)
+            if 20 < r < 80:
+                ang = math.atan2(dy, dx)
+                out.append(48 + min(3, int(r / 22)) * 20 + int(20 * (ang / (2 * math.pi) * 3 + r * 0.07)) % 20)
+            else:
+                out.append((x + y) % 48)
+    return bytes(out)
+
+
+@pytest.mark.parametrize("with_sprite", [False, True])
+def test_colour_cycling_matches_the_firmware_fresh_and_step_by_step(c_renderer, tmp_path, with_sprite):
+    back = T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=cycling_picture())
+    cycle = T.Widget(T.T_CYCLE, 60, 4, 0, 1, w=200, h=164, fg=48, bg=20, alt=4, aperiod=24)
+    clock = T.Widget(T.T_TIME, 160, 30, 1, 2, T.CENTRE, fg=T.WHITE, flags=T.F_TRANS | 1)
+    items = [back, cycle] + ([sprite(T.S_INFALL, 0, 2, frames=6, box=(60, 4, 200, 164), speed=20)] if with_sprite else []) + [clock]
+    img = T.Theme(0, 0, items, [own_font(height=30, bpp=4, first=48, last=90, seed=5)]).build()
+    for ms in (0, 250, 1000, 4300):
+        st = T.State(ms=ms, sod=3600 * 10 + 61)
+        assert list(T.render(img, st)) == c_picture(c_renderer, tmp_path, img, st), ms
+    assert T.render(img, T.State(ms=0)) != T.render(img, T.State(ms=1000))           # it moves
+    st0 = T.State(ms=0, sod=3600 * 10 + 61)
+    assert list(T.render(img, T.State(ms=3100, sod=st0.sod))) == c_picture(c_renderer, tmp_path, img, st0, extra_env={"TH_MOTION_TO": "3100"})
+
+
+def test_bad_colour_cycling_is_refused():
+    back = T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=cycling_picture())
+    for bad in (dict(fg=48, bg=0, alt=4), dict(fg=48, bg=20, alt=0), dict(fg=200, bg=20, alt=4), dict(fg=48, bg=20, alt=4, w=0)):
+        kw = dict(x=0, y=0, w=100, h=100, aperiod=8)
+        kw.update(bad)
+        with pytest.raises(T.ThemeError):
+            T.Theme(0, 0, [back, T.Widget(T.T_CYCLE, kw.pop("x"), kw.pop("y"), **kw)]).build()

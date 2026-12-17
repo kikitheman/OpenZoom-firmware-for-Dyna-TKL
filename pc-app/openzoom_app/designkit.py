@@ -126,9 +126,12 @@ class Kit:
         if not self.o.get("motion", True):
             return
         from PIL import Image
-        kinds = {"right": T.S_RIGHT, "left": T.S_LEFT, "fall": T.S_FALL, "rise": T.S_RISE, "streak": T.S_STREAK, "bob": T.S_BOB, "float": T.S_FLOAT}
+        kinds = {"right": T.S_RIGHT, "left": T.S_LEFT, "fall": T.S_FALL, "rise": T.S_RISE, "streak": T.S_STREAK, "bob": T.S_BOB, "float": T.S_FLOAT, "infall": T.S_INFALL, "blink": T.S_BLINK}
         ims = []
         for art in frames:
+            if isinstance(art, Image.Image):          # a picture of your own (RGBA) instead of letters
+                ims.append(art)
+                continue
             rows = art.strip("\n").split("\n")
             im = Image.new("RGBA", (max(len(r) for r in rows), len(rows)), (0, 0, 0, 0))
             for y, r in enumerate(rows):

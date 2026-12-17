@@ -121,6 +121,19 @@ Presets with their own fonts use fonts installed on the PC (none are shipped); w
   length, aperiod = speed. A page is drawn in layers: background, all dots, then the pictures; so on a page the dots come
   before the pictures (the screen refuses a theme that does otherwise). Moving things never cut holes in each other and pass
   behind live text. Positions follow from the time, so nothing is kept in RAM.
+- **Spiral fall**, path 7 of a moving picture: the picture spirals in from the edge of its box to the centre, faster and faster, and is gone
+  there (a ship falling into a black hole). Its frames are the picture at each stage of the fall (use shrinking and reddening copies on one
+  canvas); the picture is centred on the path; aperiod sets how long a fall takes (about 2400 / aperiod steps of 50 ms).
+- **Colour cycling**, widget 26: a page with a picture background comes alive by rotating colours. Box x y w h = where it is redrawn each step,
+  fg = the first palette index that cycles, bg = the length n of one ramp, alt = the number of ramps, aperiod = speed. Index first + g * n + p is
+  shown as first + g * n + (p + shift) mod n, with shift = (step * aperiod >> 5) mod n. Every ramp must be periodic. This is how a picture
+  rendered on the PC in any quality (ray traced, 3D) can swirl while the screen needs no maths and no extra RAM for it. (The theme code is linked
+  into only 9 KB of the chip's 56 KB SRAM, a conservative window; more RAM is available but unused, see docs/screen-ram-clock.md. Real-time 3D on
+  the screen is not done yet; pre-rendered 3D is.) At most one a page.
+- **See-through text over moving things.** On a page with moving pictures or colour cycling the letters of see-through text (the clock and
+  rows of the designs) are drawn over whatever moves behind them, so pictures pass behind the digits. Order of the layers: backdrop (with its
+  colour cycling), all dots, all pictures, text. Dots come before pictures on a page. Text with a box of its own still hides what is behind it.
+  At most 10 dots and 10 picture copies are considered for one repainted rectangle.
 - **Battery symbol** with flag 1: 29 x 14 pixels, see-through, instead of 44 x 24.
 
 ## The PC app

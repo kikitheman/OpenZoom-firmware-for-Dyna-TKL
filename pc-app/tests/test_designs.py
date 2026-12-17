@@ -40,3 +40,13 @@ def test_motion_can_be_switched_off_and_other_presets_have_no_design():
     assert T.options("Classic")["design"] == ""
     unknown = T.options("Classic", design="from a newer version")
     assert T.theme_from_options(unknown).build() == T.theme_from_options(T.options("Classic")).build()
+
+
+@pytest.mark.parametrize("name", list(designkit.DESIGNS))
+def test_design_moving_things_match_the_firmware_over_the_live_text(c_renderer, tmp_path, name):
+    """The whole status page of every design, with its dots and pictures behind the see-through text: fresh at a time and moved there step by step."""
+    img = T.theme_from_options(T.options(name, seconds=True)).build()
+    st = T.State(battery=87, conn=5, layer=1, sod=10 * 3600 + 24 * 60 + 36, month=12, day=15, weekday=2, ms=3000)
+    assert list(T.render(img, st)) == c_picture(c_renderer, tmp_path, img, st)
+    late = T.State(battery=87, conn=5, layer=1, sod=10 * 3600 + 24 * 60 + 36, month=12, day=15, weekday=2, ms=6150)
+    assert list(T.render(img, late)) == c_picture(c_renderer, tmp_path, img, st, extra_env={"TH_MOTION_TO": "6150"})

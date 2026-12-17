@@ -26,21 +26,51 @@ MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
 (T_TEXT, T_CONN, T_BATTERY, T_BATTERY_ICON, T_TIME, T_DATE, T_WEEKDAY, T_LAYER, T_OS, T_CAPS, T_RECT,
- T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON, T_MOTION, T_PARA, T_SPRITE) = range(1, 26)
+ T_VALUE, T_BAR, T_STRING, T_PAGE, T_WEEK, T_BACKDROP, T_TIMER, T_LOCK, T_PET, T_SPECTRUM, T_ICON, T_MOTION, T_PARA, T_SPRITE, T_CYCLE) = range(1, 27)
 BANDS_MAX = 24                    # spectrum bands the screen can show (command 0x75)
 T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTERY_ICON: "battery icon", T_TIME: "clock",
            T_DATE: "date", T_WEEKDAY: "weekday", T_LAYER: "layer", T_OS: "system", T_CAPS: "caps lock", T_RECT: "rectangle",
            T_VALUE: "value", T_BAR: "bar", T_STRING: "string", T_PAGE: "page", T_WEEK: "week number",
            T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon",
-           T_MOTION: "moving dots", T_PARA: "rows of text", T_SPRITE: "moving pictures"}
+           T_MOTION: "moving dots", T_PARA: "rows of text", T_SPRITE: "moving pictures", T_CYCLE: "colour cycling"}
 (M_FALL, M_RISE, M_TWINKLE, M_DRIFT, M_RAIN) = range(5)     # what the dots of a T_MOTION widget do (its flags)
 # A T_SPRITE moves a small picture (up to 32 x 32, 15 colours + see-through, up to 8 frames) inside a box x y w h. Its flags: the path
 # (S_*) and S_TRAIL; fg and bg = the picture's width and height; dec = how many (1 to 8); warn = frames | trail row << 8 (the row of the
 # picture, counted from its top, where a 2 pixel high trail starts); crit = trail length in pixels (the light that is left behind a
 # S_RIGHT or S_LEFT picture, in colour 15 of its palette, fading); aperiod = speed (1 to 100; 1/16 pixel a step per unit). The picture
 # is the 32 byte palette (RGB565, little endian; entry 0 is see-through) and 4 bits a pixel, frames stacked, rows padded to whole bytes.
-(S_RIGHT, S_LEFT, S_FALL, S_RISE, S_STREAK, S_BOB, S_FLOAT) = range(7)
-S_KINDS, S_TRAIL, SPRITES_MAX, SPRITE_SIZE, SPRITE_FRAMES, TRAIL_MAX = 7, 16, 8, 32, 8, 96
+(S_RIGHT, S_LEFT, S_FALL, S_RISE, S_STREAK, S_BOB, S_FLOAT, S_INFALL, S_BLINK) = range(9)
+# S_BLINK stays at the box's corner and shows its frames at set times: frame 0 (3 steps) is the closed lid, then each further frame 4 steps (hearts
+# rising), then nothing is shown until the next blink; a blink comes every 4000 / aperiod steps (at least 24). All copies blink together.
+# S_INFALL spirals in from the box's edge to its centre and is gone there (a ship falling into a black hole): its frames are the picture at
+# each stage of the fall (the first is the farthest, the last the smallest), the picture is centred on the path, aperiod sets how long a fall takes.
+_SIN = [0, 3, 6, 9, 12, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49, 51, 54, 57, 60, 63, 65, 68, 71, 73, 76, 78, 81, 83, 85, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 107, 109, 111, 112, 113, 115, 116, 117, 118, 120, 121, 122, 122, 123, 124, 125, 125, 126, 126, 126, 127, 127, 127, 127]
+
+
+def _tdiv(a: int, b: int) -> int:
+    """a / b rounded toward zero, as C does it."""
+    return -(-a // b) if a < 0 else a // b
+
+
+# A T_CYCLE makes a picture background (B_PICTURE) come alive by rotating colours: box x y w h = where it is redrawn each step, fg = the first
+# palette index that cycles, bg = the length n of one ramp, alt = the number of ramps; index first + g * n + p shows as first + g * n + (p + shift) mod n
+# with shift = (step * aperiod >> 5) mod n (step = 50 ms). The firmware draws pictures only from the palette and indices, so a picture rendered on the
+# PC in any quality (ray traced, 3D) can swirl with no RAM and no maths on the screen. At most one a page, every ramp periodic.
+_CYCLE = None            # (first, n, groups, shift) while a page with colour cycling is rendered
+
+
+def _cycle_ok(first, n, g, x, y, w, h):
+    return 1 <= n <= 255 and g >= 1 and first + n * g <= 256 and w and h and x + w <= WIDTH and y + h <= HEIGHT
+
+
+def sin256(a: int) -> int:
+    """127 * sin of a / 256 turns (a table, so the firmware does the same)."""
+    q, i = (a >> 6) & 3, a & 63
+    v = _SIN[i] if q in (0, 2) else _SIN[64 - i]
+    return v if q < 2 else -v
+
+
+S_KINDS, S_TRAIL, SPRITES_MAX, SPRITE_SIZE, SPRITE_FRAMES, TRAIL_MAX = 9, 16, 8, 32, 8, 96
 DOTS_MAX = 32
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
 (B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL, B_PICTURE) = range(9)
@@ -327,6 +357,8 @@ class Theme:
                 raise ThemeError("Moving dots need a box on the screen and 1 to %d dots." % DOTS_MAX)
             if w.type == T_SPECTRUM and not 1 <= w.dec <= BANDS_MAX:
                 raise ThemeError("A spectrum has 1 to %d bars." % BANDS_MAX)
+            if w.type == T_CYCLE and not _cycle_ok(w.fg, w.bg, w.alt, w.x, w.y, w.w, w.h):
+                raise ThemeError("Colour cycling needs a box on the screen and ramps inside the 256 colours.")
             if w.type == T_SPRITE and not _sprite_ok(w.flags, w.dec, w.warn, w.crit, w.fg, w.bg, w.x, w.y, w.w, w.h, w.pic and len(w.pic)):
                 raise ThemeError("A moving picture needs a box on the screen, 1 to %d copies and a picture of at most %d x %d pixels." % (SPRITES_MAX, SPRITE_SIZE, SPRITE_SIZE))
         out = bytearray(HEADER)
@@ -442,9 +474,10 @@ def parse(img: bytes):
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
         late = False if t == T_PAGE else late or t == T_SPRITE
-        if (t == 0 or t > T_SPRITE or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
+        if (t == 0 or t > T_CYCLE or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
                 or t == T_MOTION and (late or not 1 <= dec <= DOTS_MAX or flags > M_RAIN or not w or not h or x + w > WIDTH or y + h > HEIGHT)
+                or t == T_CYCLE and not _cycle_ok(fg, wbg, alt, x, y, w, h)
                 or t == T_SPRITE and not (_sprite_ok(flags, dec, warn, crit, fg, wbg, x, y, w, h, None) and (alt | alt2 << 16) >= HEADER and (alt | alt2 << 16) + sprite_bytes(fg, wbg, warn & 255) <= size)
                 or (t in (T_VALUE, T_BAR, T_STRING, T_PET, T_ICON) and slot >= VALUES) or (t == T_SPECTRUM and not 1 <= dec <= BANDS_MAX)):
             bad()
@@ -568,7 +601,11 @@ def _grad(c1, c2, pos, top, x, y):
 def back_at(kind, c1, c2, p, x, y):
     """The colour of a page background at a pixel (the screen firmware's th_back_at)."""
     if kind == B_PICTURE:                        # c1 is the picture
-        k = 2 * c1[512 + y * WIDTH + x]
+        i = c1[512 + y * WIDTH + x]
+        if _CYCLE and _CYCLE[0] <= i < _CYCLE[0] + _CYCLE[1] * _CYCLE[2]:
+            p = (i - _CYCLE[0]) % _CYCLE[1]
+            i = i - p + (p + _CYCLE[3]) % _CYCLE[1]
+        k = 2 * i
         return c1[k] << 8 | c1[k + 1]
     p = max(2, p)
     if kind == B_VGRADIENT:
@@ -700,6 +737,11 @@ class _Canvas:
             self.px = [back_at(*back, x, y) for y in range(HEIGHT) for x in range(WIDTH)]
         else:
             self.px = [back[1] if back else bg] * (WIDTH * HEIGHT)
+        self.lay = None                      # on a page with moving pictures: the picture before the live parts, which see-through text lies over
+
+    def under(self, x, y):
+        """What lies beneath see-through text at a pixel."""
+        return self.lay[y * WIDTH + x] if self.lay else back_at(*self.back, x, y) if self.back else self.px[y * WIDTH + x]
 
     def back_fill(self, x, y, w, h):
         """Repaint a rectangle with the page background."""
@@ -745,7 +787,7 @@ def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False):
             bits = g[row // scale] if row // scale < 7 else 0
             for col in range(6 * scale):
                 ink = col // scale < 5 and bits & (0x10 >> (col // scale))
-                cv.px[(y + row) * WIDTH + x + col] = fg if ink else (back_at(*cv.back, x + col, y + row) if trans else bg)
+                cv.px[(y + row) * WIDTH + x + col] = fg if ink else (cv.under(x + col, y + row) if trans else bg)
         return
     gw, data = _entry(font, ch)
     bpp = font.bpp
@@ -761,7 +803,7 @@ def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False):
                 bit = px * bpp
                 v = (r[bit >> 3] >> (8 - bpp - (bit & 7))) & top
             if trans and v != top:
-                bk = back_at(*cv.back, x + col, y + row)
+                bk = cv.under(x + col, y + row)
                 cv.px[(y + row) * WIDTH + x + col] = _blend(bk, fg, v, top) if v else bk
             else:
                 cv.px[(y + row) * WIDTH + x + col] = shade[v]
@@ -1314,6 +1356,22 @@ def _sprite_at(w, i, t):
 
     def along(span):
         return ((((b % span) << 4) + t * sp & m) % (span << 4)) >> 4
+    if kind == S_BLINK:
+        ph = (t + (b >> 2)) % max(24, 4000 // sp)
+        if ph >= 3 + 4 * (frames - 1):
+            return -10000, 0, 0
+        return 0, 0, 0 if ph < 3 else 1 + (ph - 3) // 4
+    if kind == S_INFALL:
+        period = max(8, 2400 // sp)
+        p = (((t + (b >> 2)) % period) << 8) // period                  # how far into the fall, 0 to 255
+        if p >= 250:
+            return -10000, 0, 0
+        r = 256 - (p * p >> 8)                                          # the radius shrinks faster and faster
+        ang = (a & 255) + p + (p * p >> 8)                              # and the turning speeds up
+        cx, cy = bw // 2, bh // 2
+        x = cx + _tdiv(((bw // 2) * r >> 8) * sin256(ang + 64), 127) - sw // 2
+        y = cy + _tdiv(((bh // 2) * r >> 8) * sin256(ang), 127) - sh // 2
+        return x, y, p * frames >> 8
     if kind in (S_RIGHT, S_LEFT, S_FLOAT):
         p = along(bw + sw + tl)
         return (bw - p if kind == S_LEFT else p - sw), lane + (sway if kind == S_FLOAT else 0), frame
@@ -1370,6 +1428,25 @@ def _motion(cv, w, ms, boxes):
                     cv.px[sy * WIDTH + sx] = _blend(back_at(*cv.back, sx, sy), col, lv, 8)
 
 
+_NOT_TEXT = (T_RECT, T_BAR, T_BATTERY_ICON, T_ICON, T_PET, T_SPECTRUM, T_PARA, T_PAGE, T_BACKDROP, T_MOTION, T_SPRITE, T_CYCLE)
+
+
+def _text_layout(w, s, fonts, system):
+    """A text widget -> (text, fg, bg, font, scale, left edge, width), or None when it shows nothing."""
+    c = _content(w, s, w.text)
+    if c is None:
+        return None
+    text, fg, tbg = c
+    font, scale = (fonts[w.font - 1], w.scale) if 0 < w.font <= MAX_FONTS else system.face(w.font, w.scale, text)
+    tw = sum(_glyph_width(font, scale, ch) for ch in text)
+    x = w.x
+    if w.align == CENTRE:
+        x = x - tw // 2 if x > tw // 2 else 0
+    elif w.align == RIGHT:
+        x = x - tw if x > tw else 0
+    return text, fg, tbg, font, scale, x, tw
+
+
 def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
     """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page. media,
     notif: the pages from the PC (now_playing_page, notifications_page), instead of the built-in ones."""
@@ -1384,13 +1461,32 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
         pages.append((own[0], own[2]))                     # the firmware's own pages, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
     back = next(((w.flags, w.pic if w.flags == B_PICTURE else w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
+    global _CYCLE
+    cyc = next((w for w in widgets if w.type == T_CYCLE), None)
+    _CYCLE = (cyc.fg, cyc.bg, cyc.alt, ((s.ms // 50) * cyc.aperiod >> 5) % cyc.bg) if cyc else None
     cv = _Canvas(bg, back)
+    layered = any(w.type in (T_SPRITE, T_CYCLE) for w in widgets)       # moving pictures: dots and pictures are drawn first, see-through text over them
     boxes = [(w.x, w.y, w.w, w.h) for w in widgets if w.type in (T_RECT, T_BAR, T_SPECTRUM)]
     boxes += [(w.x, w.y, 29, 14) if w.flags & 1 else (w.x, w.y, 44 * w.scale, 24 * w.scale) for w in widgets if w.type == T_BATTERY_ICON]
     boxes += [(w.x, w.y, 16 * w.scale, 14 * w.scale) for w in widgets if w.type == T_PET]
     boxes += [(w.x, w.y, 96, 96) for w in widgets if w.type == T_ICON]
+    if layered:
+        for w in widgets:
+            if w.type not in _NOT_TEXT and not w.flags & F_TRANS:      # text with a box of its own hides what moves behind it
+                lay = _text_layout(w, s, fonts, system)
+                if lay:
+                    boxes.append((lay[5], w.y, lay[6], (lay[3].height if lay[3] else 8) * lay[4]))
+        for w in widgets:
+            if w.type == T_MOTION:
+                _motion(cv, w, s.ms, boxes)
+            elif w.type == T_SPRITE:
+                _sprite(cv, w, s.ms, boxes)
+        cv.lay = list(cv.px)
+        boxes = [(w.x, w.y, w.w, w.h) for w in widgets if w.type in (T_RECT, T_BAR, T_SPECTRUM)] + \
+                [(w.x, w.y, 29, 14) if w.flags & 1 else (w.x, w.y, 44 * w.scale, 24 * w.scale) for w in widgets if w.type == T_BATTERY_ICON] + \
+                [(w.x, w.y, 16 * w.scale, 14 * w.scale) for w in widgets if w.type == T_PET] + [(w.x, w.y, 96, 96) for w in widgets if w.type == T_ICON]
     for w in widgets:
-        if w.type in (T_BACKDROP, T_MOTION, T_SPRITE):
+        if w.type in (T_BACKDROP, T_MOTION, T_SPRITE, T_CYCLE):
             continue
         if w.type == T_BAR:
             _bar(cv, w, s)
@@ -1422,26 +1518,19 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
         if w.type == T_ICON:
             _icon(cv, w, s)
             continue
-        c = _content(w, s, w.text)
-        if c is None:
+        lay = _text_layout(w, s, fonts, system)
+        if lay is None:
             continue
-        text, fg, tbg = c
-        font, scale = (fonts[w.font - 1], w.scale) if 0 < w.font <= MAX_FONTS else system.face(w.font, w.scale, text)
-        tw = sum(_glyph_width(font, scale, ch) for ch in text)
-        x = w.x
-        if w.align == CENTRE:
-            x = x - tw // 2 if x > tw // 2 else 0
-        elif w.align == RIGHT:
-            x = x - tw if x > tw else 0
+        text, fg, tbg, font, scale, x, tw = lay
         for ch in text:
             _draw_char(cv, font, scale, x, w.y, ch, fg, tbg, bool(w.flags & F_TRANS))
             x += _glyph_width(font, scale, ch)
         boxes.append((x - tw, w.y, tw, (font.height if font else 8) * scale))
-    for w in widgets:
-        if w.type == T_MOTION:
-            _motion(cv, w, s.ms, boxes)
-        elif w.type == T_SPRITE:
-            _sprite(cv, w, s.ms, boxes)
+    if not layered:
+        for w in widgets:
+            if w.type == T_MOTION:
+                _motion(cv, w, s.ms, boxes)
+    _CYCLE = None
     return cv.px
 
 
@@ -1463,7 +1552,7 @@ DEFAULT_OPTIONS = {
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
     "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False, "bp_calendar": False, "bp_layers": False, "bp_links": False,     # built-in screen pages (the spectrum only when asked for)
-    "x_weather": True, "x_notif": True, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
+    "x_weather": True, "x_notif": True, "x_notif_banner": False, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
     "sys_bg": "#000000", "sys_label": "#808080", "sys_text": "#ffffff", "sys_good": "#00ff00", "sys_warn": "#ffff00", "sys_bad": "#ff0000",
     "sys_track": "#202428",      # system monitor page: background, row names, numbers, normal / warning / critical, empty part of the bars
     "sp_c1": "#00ff00", "sp_c2": "#ffff00", "sp_c3": "#ff0000",      # spectrum page: low, middle and top of the bars
@@ -1693,7 +1782,7 @@ def theme_from_options(o: dict) -> Theme:
 
 
 # ---------------------------------------------------------------- the layout editor: single widgets of a finished theme
-_FIXED = (T_PAGE, T_BACKDROP, T_MOTION, T_SPRITE)         # never listed or moved: page markers and backgrounds
+_FIXED = (T_PAGE, T_BACKDROP, T_MOTION, T_SPRITE, T_CYCLE)         # never listed or moved: page markers and backgrounds
 
 
 def layout_items(theme: "Theme") -> list:
