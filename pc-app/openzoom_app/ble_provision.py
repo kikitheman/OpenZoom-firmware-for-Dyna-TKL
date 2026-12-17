@@ -261,6 +261,8 @@ class Provisioner:
         except Exception as e:  # the keyboard refusing a frame comes as an OzaError from the link
             raise ProvisionError(
                 "The keyboard did not pass the key on. Hold Left+Right Ctrl and Left+Right Shift for 3 seconds, then try again (%s)." % e)
+        if ans is None:
+            raise ProvisionError("The screen did not answer. It needs the screen firmware with the radio.")
         return parse_reply(ans)
 
     def status(self) -> Reply:
@@ -312,3 +314,20 @@ class Provisioner:
         except ProvisionError:
             pass
         self.store.discard_pending()
+
+
+CHORD = "Left Ctrl + Right Ctrl + Left Shift + Right Shift"
+
+
+def pair_over_cable(link, store, say=lambda text: None, sleep=time.sleep, clock=time.monotonic) -> str:
+    """The whole pairing: waits for the one hold of the keys on the keyboard, sends a new key. -> its id."""
+    pair = Provisioner(link, store, sleep, clock)
+    say("Hold %s on the keyboard for 3 seconds." % CHORD)
+    end = clock() + 60
+    while not pair.status().window_open:
+        if clock() > end:
+            raise ProvisionError("The keys were not seen. Try again.")
+        sleep(0.5)
+    say("Sending the key...")
+    pair.begin()
+    return pair.wait_commit()

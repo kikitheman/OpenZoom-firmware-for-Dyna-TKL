@@ -9,7 +9,7 @@
 // Boot-loader commands sent, all fixed in this file: read enable (6), read flash (8), leave (0x10), read
 // flash ID (0x23), status register (0x1B) and MD5 of a flash range (0x1F, read only); for the write test only: block erase (12) and write flash (2),
 // refused by this code outside ZD_SCREEN_ROM_TEST_START..END (a range that is blank on the stock module) or,
-// in a restore build and restore session only, 0..ZD_SCREEN_ROM_FW_END (the firmware area),
+// in a restore build and restore session only, 0..ZD_SCREEN_ROM_FW_END (the firmware area; 0x26000..0x30000 was blank in the maker's flash),
 // and a status-register write (0x1D) in its volatile form only (lost at power-off), with exactly two
 // values: protection off (SR1 0x00) or back on (SR1 0x7C as found), SR2 always 0x02 (quad mode kept on).
 // There is no run command, no chip erase and no permanent status-register write here.
@@ -24,7 +24,7 @@
 #define ZD_SCREEN_ROM_TEST_END 0x80000UL   // exclusive
 // Restore build only (ZD_SCREEN_ROM_RESTORE=yes) and only in a session armed for restore: the module's
 // firmware area, the 4 KB blocks in use on the stock module (docs/investigation-screen-firmware.md).
-#define ZD_SCREEN_ROM_FW_END 0x26000UL
+#define ZD_SCREEN_ROM_FW_END 0x30000UL
 #ifndef ZD_SCREEN_ROM_RESTORE
 #    define ZD_SCREEN_ROM_RESTORE 0
 #endif

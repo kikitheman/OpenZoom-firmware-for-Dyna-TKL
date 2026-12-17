@@ -19,7 +19,8 @@ import hashlib
 import struct
 import zlib
 
-FW_END = 0x26000                      # the module's firmware area
+FW_END = 0x26000                      # the module's firmware area (the maker's, and our image without the radio)
+FW_BIG = 0x30000                      # our image with the radio
 BLOCK_OFFSET = 0x25F00                # the last 256 bytes of it: reserved for this block (our images stay below it)
 BLOCK_SIZE = 0x100
 MAGIC = b"OZRW"
@@ -70,10 +71,11 @@ def words_from_stock(data, known=None):
 
 def words_from_module(current, known=None):
     """-> (words, where): where is 'own' (our firmware's block), 'maker' (the maker's firmware) or 'none'."""
-    if len(current) >= FW_END:
-        w = words_from_block(bytes(current[BLOCK_OFFSET:BLOCK_OFFSET + BLOCK_SIZE]))
-        if w is not None:
-            return w, "own"
+    for end in (FW_BIG, FW_END):                    # the block is the last 256 bytes of the image's area
+        if len(current) >= end:
+            w = words_from_block(bytes(current[end - BLOCK_SIZE:end]))
+            if w is not None:
+                return w, "own"
     w = words_from_stock(current, known)
     if w is not None:
         return w, "maker"
@@ -82,7 +84,7 @@ def words_from_module(current, known=None):
 
 def block_is_empty(image):
     """True if the image's block is all 0xFF (what a release image must have)."""
-    return bytes(image[BLOCK_OFFSET:BLOCK_OFFSET + BLOCK_SIZE]) == b"\xff" * BLOCK_SIZE
+    return bytes(image[-BLOCK_SIZE:]) == b"\xff" * BLOCK_SIZE
 
 
 def patch_image(image, current, known=None):
@@ -90,7 +92,7 @@ def patch_image(image, current, known=None):
     If the words can be taken from the module they are put into the image's block (in memory), otherwise the image is returned
     unchanged and the radio stays off. The sentence never contains a word."""
     image = bytes(image)
-    if len(image) != FW_END:
+    if len(image) not in (FW_END, FW_BIG):
         raise ValueError("wrong image size")
     if not block_is_empty(image):                     # a local test image that already carries its words: leave it alone
         return image, "Bluetooth radio data: already in the image."
@@ -99,6 +101,6 @@ def patch_image(image, current, known=None):
         return image, ("Bluetooth radio data: not found on this module (its firmware is a version this app does not know), "
                        "so the radio stays off. Everything else works.")
     out = bytearray(image)
-    out[BLOCK_OFFSET:BLOCK_OFFSET + BLOCK_SIZE] = block_from_words(words)
+    out[len(out) - BLOCK_SIZE:] = block_from_words(words)     # the end of the image: 0x25F00, or 0x2FF00 in the big one
     src = "the module's own firmware" if where == "maker" else "the firmware already on the module"
     return bytes(out), "Bluetooth radio data: taken from %s (it stays on this module)." % src

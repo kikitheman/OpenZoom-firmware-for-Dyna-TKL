@@ -81,3 +81,12 @@ def test_an_image_that_already_carries_words_is_left_alone():
 def test_release_image_never_holds_words():
     assert R.block_is_empty(release_image())
     assert R.BLOCK_OFFSET + R.BLOCK_SIZE == R.FW_END
+
+
+def test_the_big_image_gets_its_block_at_its_own_end():
+    block = R.block_from_words(list(range(100, 100 + len(R.RADIO_INDICES))))
+    current = bytearray(b"\xff" * R.FW_END)
+    current[R.BLOCK_OFFSET:] = block
+    out, _ = R.patch_image(b"\xff" * R.FW_BIG, bytes(current))
+    assert len(out) == R.FW_BIG and out[-R.BLOCK_SIZE:] == block
+    assert out[:-R.BLOCK_SIZE] == b"\xff" * (R.FW_BIG - R.BLOCK_SIZE)

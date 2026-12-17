@@ -56,7 +56,14 @@ def show_stats(label, st):
 
 
 async def probe(a):
-    key = B.load_key(a.key_file)
+    if a.key_file:
+        key = B.load_key(a.key_file)
+    else:  # the key this PC paired with (tools/ble_pair.py)
+        from openzoom_app import ble_provision as P
+        key = P.KeyStore().load_active()
+        if key is None:
+            print("not paired yet: run tools/ble_pair.py, or give --key-file")
+            return 2
     print("key id", B.key_id(key), "(compare with 'KEY xxxx' on the screen)")
     t = B.BleakTransport(a.name, a.address)
     link = B.BleLink(t, key, chunk_delay=a.chunk_delay, chunk_cap=a.mtu - 3)
@@ -141,9 +148,6 @@ def main():
     a = ap.parse_args()
     if a.scan:
         return asyncio.run(scan(a.name, a.scan_seconds))
-    if not a.key_file:
-        print("give --key-file (or set OZ_BLE_KEY_FILE)")
-        return 2
     try:
         return asyncio.run(probe(a))
     except Exception as e:

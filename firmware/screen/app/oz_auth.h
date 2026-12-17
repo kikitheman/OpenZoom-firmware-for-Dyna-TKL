@@ -28,7 +28,10 @@
 #ifndef OZL_FIFO
 #define OZL_FIFO 1024u      // bytes of received chunks waiting for the main loop, each stored with a length byte (a power of two: the indices wrap at 65536)
 #endif
+#ifndef OZL_MSG
 #define OZL_MSG 256u        // largest message of this image (the PC side allows 512)
+#endif
+#define OZL_S_LATER 0xFFu   // the host program sends the result itself, later
 #define OZL_BAD_MAX 3u      // bad frames or chunks per connection before the device hangs up
 #define OZL_LOCK_AFTER 3u   // failed connections (in a row) before a lockout
 #define OZL_LOCK_MS 10000u  // first lockout; doubles with each further one up to OZL_LOCK_MAX_MS
@@ -301,6 +304,12 @@ static void ozl_handle(struct ozl *a, const uint8_t *m, uint32_t n) {
         uint8_t  st = a->real ? (uint8_t)a->real(a, m, n, out, &on) : OZL_S_REFUSED;
         if (st == OZL_S_REFUSED) {
             a->refused++;
+        }
+        if (st == OZL_S_LATER) {
+            return;
+        }
+        if (cmd == 0x75 && st == OZL_S_OK) { // the spectrum is a stream: no answer, the next one replaces it anyway
+            return;
         }
         ozl_result(a, cmd, st, out, on);
     }

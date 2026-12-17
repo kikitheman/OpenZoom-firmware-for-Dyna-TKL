@@ -22,10 +22,10 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "oz_radioblock.h"
 #include "oz_gatt.h"
-#define OZL_FIFO 512u // received chunks waiting (the test image of ble_beacon uses 1024 for its speed tests)
+#define OZL_FIFO 1024u // received chunks waiting
 #include "oz_auth.h"
 #pragma GCC diagnostic pop
-#include "ble_key_private.h" // local-only, git-ignored: the TEST key (static const uint8_t oz_auth_key[32]); the image contains it
+#include "ble_provision_rx.h" // the paired key and the boot counter (ble_key_store.h): no key is built into the image
 
 #define BR_FRSPIM 0x50020000UL // PMU access
 #define BR_RF 0x50024000UL     // the radio's configuration block
@@ -101,9 +101,9 @@ _Static_assert(__builtin_offsetof(struct ble_header, addr) == 0x57, "layout");
 _Static_assert(__builtin_offsetof(struct ble_header, valid_mark) == 0x60, "layout");
 
 #define CFG_CON 1u
-#define CFG_RX_NUM 8u
-#define CFG_TX_NUM 8u
-#define CFG_BUF_SIZE 100u
+#define CFG_RX_NUM 4u
+#define CFG_TX_NUM 4u
+#define CFG_BUF_SIZE 251u // the longest link-layer packet (measured: several times faster than 27 bytes)
 #define CFG_ADV_SIZE 31u
 #define CFG_ACT 6u
 #define CFG_ADV_ACT 3u
@@ -160,7 +160,9 @@ static uint8_t ble_state;           // BLE_*
 static uint8_t ble_stage;           // where it failed (1 PMU, 2 memory, 3 init, 4 reset, 5 advertising)
 static volatile uint8_t ble_held;   // the radio interrupt is masked for a flash operation
 static uint8_t ble_in_svc;
-static uint32_t ble_last_pump, ble_ms_c, ble_ms, ble_seen_conn;
+static uint32_t ble_last_pump, ble_ms_c, ble_ms, ble_seen_conn, ble_speed_t;
+// The 2M PHY is not asked for: tried on hardware, the link stopped working (the radio set-up is only proven at 1M).
+static uint8_t  ble_speed_step; // after a connection: 0 ask for long packets, 1 ask for a short interval, 2 done
 static uint32_t ble_rb_words[OZ_RB_COUNT];
 static uint32_t ble_task_env[CFG_TASK_MAX]; // the kernel's array of task descriptors, indexed by task type; zero = no task
 static uint32_t ble_heap_start, ble_heap_size;
@@ -175,7 +177,7 @@ static uint8_t *ble_rd_buf;
 static uint32_t ble_rd_len;
 static void (*ble_rd_cb)(void *, uint32_t);
 static void *ble_rd_dummy;
-#define BR_TXQ 8u
+#define BR_TXQ 4u
 struct ble_txpdu {
     uint16_t cid, n;
     uint8_t  d[OZ_MTU];
@@ -650,6 +652,7 @@ static void ble_on_rx(void *ctx, const uint8_t *p, uint16_t n) {
     ozl_rx_chunk(&ble_oza, p, n);
 }
 static int ble_real_cmd(struct ozl *a, const uint8_t *m, uint32_t n, uint8_t *out, uint32_t *outn);
+static int ble_upload_queue(uint8_t cmd, const uint8_t *p, uint32_t n); // screen.c
 
 // Returns 0 when the radio runs, else the stage that failed (1 PMU, 2 memory, 3 controller start, 4 reset or masks, 5 advertising).
 static uint32_t ble_bringup(void) {
@@ -736,10 +739,59 @@ static uint32_t ble_bringup(void) {
     return 0;
 }
 
+// ---------------------------------------------------------------- the paired key (docs/screen-bluetooth.md 8.12)
+// The flash functions run from RAM (their names are not matched by the .xip rules): the flash cannot be read while it is written.
+static int ks_read(void *ctx, uint32_t addr, uint8_t *dst, uint32_t n) {
+    (void)ctx;
+    for (uint32_t i = 0; i < n; i++) {
+        dst[i] = FL_PTR(addr)[i];
+    }
+    return 0;
+}
+
+__attribute__((noinline)) static int ks_erase(void *ctx, uint32_t addr) {
+    (void)ctx;
+    if (addr != OKS_ADDR_A && addr != OKS_ADDR_B) {
+        return -1;
+    }
+    flash_protect(0);
+    FL_BEGIN();
+    FL_ERASE(addr, OKS_SECTOR);
+    FL_DONE();
+    flash_protect(1);
+    return 0;
+}
+
+__attribute__((noinline)) static int ks_write(void *ctx, uint32_t addr, const uint8_t *src, uint32_t n) {
+    (void)ctx;
+    uint8_t b[OKS_SLOT];
+    if (!oks_inside(addr, n) || n > sizeof b) {
+        return -1;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        b[i] = src[i]; // the source may be in flash
+    }
+    flash_protect(0);
+    FL_BEGIN();
+    FL_WRITE(addr, n, b);
+    FL_DONE();
+    flash_protect(1);
+    return 0;
+}
+
+static const oks_flash_t ble_flash = {0, ks_read, ks_erase, ks_write};
+static oks_t             ble_keys;
+static oprx_t            ble_pv;
+static uint8_t           ble_keys_ok; // the store opened and this boot is counted: without it the radio stays off
+
 __attribute__((noinline)) static uint32_t ble_start(void) {
     if (!oz_rb_parse((const uint8_t *)OZ_RB_ADDR, ble_rb_words)) { // no radio data in this image: the radio is not started at all
         ble_state = BLE_NODATA;
         BR_NOTICE("BLE: NO RADIO DATA");
+        return 0;
+    }
+    if (!ble_keys_ok || !oks_has_key(&ble_keys)) { // not paired: the radio does not advertise
+        BR_NOTICE("BLE: NOT PAIRED");
         return 0;
     }
     uint32_t r = ble_bringup();
@@ -753,7 +805,7 @@ __attribute__((noinline)) static uint32_t ble_start(void) {
         BR_NOTICE(t);
         return r;
     }
-    ozl_init(&ble_oza, oz_auth_key, ble_notify, 0);
+    ozl_init(&ble_oza, oks_key(&ble_keys), ble_notify, 0); // points into the store: a new key is used at once
     ble_oza.real     = ble_real_cmd;
     ble_gatt.on_rx   = ble_on_rx;
     ble_cn_state     = 0;
@@ -813,6 +865,18 @@ static int ble_real_cmd(struct ozl *a, const uint8_t *m, uint32_t n, uint8_t *ou
         ble_origin = 0;
         return OZL_S_OK;
     }
+    if (cmd == 0x70 || cmd == 0x71 || cmd == 0x74 || cmd == 0x75) { // live values, texts, which pages, spectrum: as over the cable
+        if (pn < 2u) {
+            return OZL_S_ARGS;
+        }
+        ble_origin = 1;
+        handle_frame(cmd, p, (uint16_t)pn);
+        ble_origin = 0;
+        return OZL_S_OK;
+    }
+    if (cmd >= 0x60 && cmd <= 0x63) { // theme and animation upload: the main loop does it and answers (flash is not written from here)
+        return ble_upload_queue(cmd, p, pn);
+    }
     if (cmd == 0x72) { // toast: 00 seconds text (printable ASCII only)
         if (pn < 3u) {
             return OZL_S_ARGS;
@@ -838,24 +902,98 @@ static int ble_real_cmd(struct ozl *a, const uint8_t *m, uint32_t n, uint8_t *ou
 // ---------------------------------------------------------------- the service points
 // The commands and the session logic: only when no pixel stream is open and no frame from the keyboard is being handled.
 static void clk_normal(void); // screen.c
+// A pairing frame from the keyboard, the timeouts, and what follows from a changed key.
+static void ble_pair_task(void) {
+    oprx_tick(&ble_pv, ms_now);
+    if (!pv_cmd || up.active || !ble_keys_ok) {
+        return;
+    }
+    clk_normal(); // the flash is written at 48 MHz only
+    uint8_t  f[4 + OPRX_REPLY + 1] = {0xA5, OPRX_CMD, 0, 0};
+    uint16_t k = oprx_frame(&ble_pv, &ble_keys, ms_now, pv_cmd, pv_buf, pv_len, f + 4);
+    if (ble_pv.state == OPRX_STAGED) { // one hold of the keys pairs: the offer passed the keyboard only inside the window that hold opened
+        oprx_presence(&ble_pv, &ble_keys, ms_now, 1);
+    }
+    for (uint32_t i = 0; i < sizeof pv_buf; i++) {
+        pv_buf[i] = 0; // may hold the key
+    }
+    uint8_t from_keys = pv_cmd == OPRX_PRESENCE;
+    pv_cmd            = 0;
+    if (k) {
+        uint8_t sum = 0;
+        f[3]        = (uint8_t)k;
+        for (uint32_t i = 1; i < 4u + k; i++) {
+            sum += f[i];
+        }
+        f[4 + k] = (uint8_t)~sum;
+        for (uint32_t i = 0; i < 5u + k; i++) {
+            uart_putc((char)f[i]);
+        }
+    }
+    uint8_t changed = oprx_key_changed(&ble_pv);
+    char    t[24];
+    oprx_line(&ble_pv, &ble_keys, t);
+    if (from_keys || changed) { // not for the PC's status questions: the screen would blink
+        BR_NOTICE(t);
+    }
+    if (!changed) {
+        return;
+    }
+    if (ble_state != BLE_RUN) {
+        if (oks_has_key(&ble_keys)) {
+            ble_start(); // first pairing: the radio starts now
+        }
+        return;
+    }
+    uint8_t on = oks_has_key(&ble_keys) ? 1u : 0u;
+    if (ble_oza.connected) {
+        ble_oza.want_disc = 1;
+    }
+    (void)ble_hci_cmd(0x200A, &on, 1); // revoked: stop advertising
+}
+
 static void ble_task(void) {
-    if (ble_cn_state == 1u) {
-        clk_normal(); // connected: 48 MHz, the only clock the radio has been run at with a connection
+    ble_pair_task();
+    if (ble_state != BLE_RUN) {
+        return;
     }
     uint32_t now = ble_ms_now();
     if (ble_cn_conn_n != ble_seen_conn) { // a new connection
-        ble_seen_conn = ble_cn_conn_n;
+        ble_seen_conn  = ble_cn_conn_n;
+        ble_speed_t    = now;
+        ble_speed_step = 0;
         if (ble_oza.connected) {
             ozl_disconnected(&ble_oza);
         }
         (void)ozl_connect(&ble_oza, now);
+        if (!oks_has_key(&ble_keys)) {
+            ble_oza.want_disc = 1;
+        }
     }
     if (ble_cn_state != 1u && ble_oza.connected) {
         ozl_disconnected(&ble_oza);
     }
     if (ble_oza.connected && !ble_oza.hello_sent && !ble_oza.locked && (ble_gatt.ccc_tx & 1u)) {
-        ozl_hello(&ble_oza, now, br_cyc() ^ (ble_cn_conn_n << 8) ^ ble_cn_handle);
+        uint8_t nd[OZW_NONCE]; // the boot counter goes into the nonce: it never repeats over restarts
+        if (oks_nonce(&ble_keys, br_cyc(), nd)) {
+            for (uint32_t i = 0; i < OZW_NONCE; i++) {
+                ble_oza.nd_prev[i] = nd[i];
+            }
+            ozl_hello(&ble_oza, now, br_cyc() ^ (ble_cn_conn_n << 8) ^ ble_cn_handle);
+        }
     }
+    if (ble_cn_state == 1u && ble_speed_step == 0 && now - ble_speed_t > 300u) {
+        uint8_t dl[6]  = {(uint8_t)ble_cn_handle, (uint8_t)(ble_cn_handle >> 8), 251, 0, 0x48, 0x08}; // LE Set Data Length: 251 octets, 2120 us
+        ble_speed_step = 1;
+        (void)ble_hci_cmd(0x2022, dl, 6);
+    }
+    if (ble_cn_state == 1u && ble_speed_step == 1 && now - ble_speed_t > 1500u) {
+        // L2CAP Connection Parameter Update Request: interval 7.5 to 15 ms, no latency, timeout 4 s (the PC decides)
+        static const uint8_t up_req[12] = {0x12, 1, 8, 0, 6, 0, 12, 0, 0, 0, 0x90, 0x01};
+        ble_speed_step = 2;
+        ble_gatt_tx(0, 5, up_req, sizeof up_req);
+    }
+    ble_oza.ch = ble_gatt.mtu > 23u ? (uint16_t)(ble_gatt.mtu - 3u > OZL_CH_MAX ? OZL_CH_MAX : ble_gatt.mtu - 3u) : OZL_CH; // chunks as long as the PC allows
     uint8_t was_open = ble_oza.z.open;
     ozl_poll(&ble_oza, now);
     if (ble_oza.z.open && !was_open) {
@@ -866,7 +1004,7 @@ static void ble_task(void) {
         ble_oza.want_disc = 0;
         (void)ble_hci_cmd(0x0406, dc, 3);
     }
-    if (ble_need_adv) { // after a disconnect (or a failed connection) the controller does not advertise any more
+    if (ble_need_adv && oks_has_key(&ble_keys)) { // after a disconnect (or a failed connection) the controller does not advertise any more
         ble_need_adv = 0;
         if (ble_hci_cmd(0x200A, &ble_one, 1)) {
             if (ble_cn_state == 2u) {
@@ -881,7 +1019,17 @@ static void ble_task(void) {
 
 // Called from uart_rx_poll(). Cheap when nothing is going on: the kernel pass at most every 0.5 ms.
 __attribute__((noinline)) static void ble_service(void) {
-    if (ble_state != BLE_RUN || ble_in_svc || ble_held) {
+    if (ble_in_svc || ble_held) {
+        return;
+    }
+    if (ble_state != BLE_RUN) { // not paired yet: the radio is off, but the pairing frames must still be handled
+        if (pv_cmd && !px_active && !rx_busy) {
+            ble_in_svc = 1;
+            rx_busy    = 1;
+            ble_pair_task();
+            rx_busy    = 0;
+            ble_in_svc = 0;
+        }
         return;
     }
     uint32_t c = br_cyc();

@@ -2,7 +2,7 @@
 // The radio-words block of the screen firmware image: parser only, no data. Pure C, no hardware access (also compiled into
 // test/oz_radioblock_host.c, which checks it against pc-app/openzoom_app/radiowords.py).
 //
-// The 256 bytes at image offset 0x25F00 (address 0x10025F00 when the image runs in place) are EMPTY (all 0xFF) in every image this
+// The 256 bytes at image offset 0x2FF00 (address 0x1002FF00 when the image runs in place) are EMPTY (all 0xFF) in every image this
 // repository builds. The PC app puts the module's own radio words there when it writes the image (docs/screen-bluetooth.md 8.10).
 // Layout, little endian: 'OZRW' | version u8 = 1 | count u8 = 15 | reserved u16 = 0 | 15 words | CRC-32 (IEEE: init 0xFFFFFFFF, reflected,
 // final xor) over the 68 bytes before it | 0xFF to the end. The words belong to the radio block's register indices below, in this order.
@@ -10,7 +10,7 @@
 #define OZ_RADIOBLOCK_H
 #include <stdint.h>
 
-#define OZ_RB_ADDR 0x10025F00UL
+#define OZ_RB_ADDR 0x1002FF00UL // the last 256 bytes of the BLE image's 0x30000 area
 #define OZ_RB_SIZE 0x100u
 #define OZ_RB_COUNT 15u
 #define OZ_RB_BODY (8u + 4u * OZ_RB_COUNT)

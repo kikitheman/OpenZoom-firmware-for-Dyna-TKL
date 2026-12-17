@@ -9,7 +9,7 @@
      heap (what is left). The album cover is therefore in the PSRAM, the PC pages are ordinary variables, and the self-test stops at 0x11006000
      (screen.c, BLE). The notification store at 0x1100C000 is untouched. */
 MEMORY {
-    FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 0x26000
+    FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 0x30000
     RAM (rwx)  : ORIGIN = 0x11003000, LENGTH = 0x2C00   /* up to 0x11005C00, where the clock code sits */
     HIRAM (rwx) : ORIGIN = 0x11005C00, LENGTH = 0x400
     RADIO (rw) : ORIGIN = 0x11006000, LENGTH = 0x6000
@@ -19,10 +19,10 @@ SECTIONS {
     .boot 0x10000100 : { *(.boot*) } > FLASH
     .xip : ALIGN(4) {
         *(.xip.text*) *(.xip.rodata*)
-        *(.text.ble_*) *(.text.br_*) *(.text.oz_*) *(.text.ozl_*) *(.text.ozw_*)
-        *(.rodata.ble_*) *(.rodata.br_*) *(.rodata.oz_*) *(.rodata.ozl_*) *(.rodata.ozw_*)
+        *(.text.ble_*) *(.text.br_*) *(.text.oz_*) *(.text.ozl_*) *(.text.ozw_*) *(.text.oks_*) *(.text.oprx_*)
+        *(.rodata.ble_*) *(.rodata.br_*) *(.rodata.oz_*) *(.rodata.ozl_*) *(.rodata.ozw_*) *(.rodata.oks_*) *(.rodata.oprx_*)
     } > FLASH
-    ASSERT(. <= 0x10025F00, "image content reaches the radio-words block at 0x25F00")
+    ASSERT(. <= 0x1002FF00, "image content reaches the radio-words block at 0x2FF00")
     .vtab (NOLOAD) : ALIGN(256) { *(.vtab) } > RAM
     .ram : ALIGN(4) {
         __ram_start = .;
@@ -38,6 +38,13 @@ SECTIONS {
         . += 0x2000;
         __ble_stack_top = .;
     } > RADIO
+    .ble_hot : ALIGN(4) {
+        __hot_start = .;
+        *(.ble_hot*)
+        . = ALIGN(4);
+        __hot_end = .;
+    } > RADIO AT > FLASH
+    __hot_load = LOADADDR(.ble_hot);
     .ble_bss (NOLOAD) : ALIGN(4) {
         __ble_bss_start = .;
         *(.bss.ble_*) *(.bss.oz_*)

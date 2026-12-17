@@ -60,7 +60,7 @@ class Keyboard:
                 self.step, self.err = F.DONE, 6                  # like the keyboard: not while a module command runs
             r[2] = self.step
         elif sub == 4 and self.step == F.OPEN:
-            self.data, self.data_ok, self.step, r[2] = bytes(self.flash[word(2):word(2) + 256]), False, F.WAIT_DATA, 1
+            self.data, self.data_ok, self.step, r[2] = bytes(self.flash[word(2):word(2) + 256]).ljust(256, b"\xff"), False, F.WAIT_DATA, 1
         elif sub == 5 and self.step == F.OPEN:
             self.step, r[2] = F.DONE, 1
         elif sub == 7 and self.step == F.OPEN and word(2) % 0x1000 == 0:
@@ -338,3 +338,13 @@ def test_the_lock_file_of_the_command_line_tool(tmp_path):
     assert S.pid_alive(os.getpid()) and not S.pid_alive(0)
     S.release_lock(lock)                                                    # not ours (pid 300): stays
     assert os.path.exists(lock)
+
+
+def test_the_bigger_radio_image_is_written_whole(tmp_path):
+    big = bytearray(b"\xff" * F.FW_BIG)
+    big[:len(IMAGE)] = IMAGE
+    big[0x2A000:0x2A100] = bytes(range(256))
+    kb = Keyboard(STOCK + b"\xff" * (F.FW_BIG - F.FW_END))
+    run(kb, bytes(big), backup_dir=str(tmp_path))
+    assert bytes(kb.flash[:F.FW_BIG]) == bytes(big)
+    assert kb.writes[0] >= F.FW_END and kb.writes[-1] < 0x1000      # high blocks first, header last

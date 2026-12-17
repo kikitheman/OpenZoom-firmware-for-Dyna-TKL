@@ -36,6 +36,7 @@ class UpdateBridge(QObject):
         self.platform = sys.platform       # tests change it
         self.backup_dir = F.backup_dir
         self._busy = False
+        self._pair = ""
         # keyboard card
         self._kb = dict(stage="idle", text="", tag="", note="", digest="", file="")
         self._kb_rel = None
@@ -386,6 +387,39 @@ class UpdateBridge(QObject):
             return
         self._sc_rel, self._sc_path = None, None
         self._set("sc", stage="idle", text="", tag="", digest="", frac=0.0, step=-1, saved=False, ok=True)
+
+    @Property(str, notify=changed)
+    def pairText(self):
+        return self._pair
+
+    def _say_pair(self, text):
+        self._pair = text
+        self.changed.emit()
+
+    @Slot()
+    def pairBluetooth(self):
+        """Pairs this PC with the screen's radio. The one hold of the keys on the keyboard is the owner's consent."""
+        if self._busy:
+            return
+        self._set_busy(True)
+        self._say_pair("Connecting to the keyboard...")
+
+        def job():
+            from openzoom_app import ble_provision as P, hid
+            with oza.exclusive_link():
+                p = hid.find_raw_path()
+                if not p:
+                    raise P.ProvisionError("Keyboard not found (USB cable).")
+                t = hid_guard.open_transport(p)
+                try:
+                    return P.pair_over_cable(oza.UsbLink(t), P.KeyStore(), lambda s: self._back.emit(lambda: self._say_pair(s)))
+                finally:
+                    hid_guard.close_transport(t)
+
+        def done(kid, err):
+            self._set_busy(False)
+            self._say_pair(str(err) if err else "Paired over Bluetooth (key %s)." % kid)
+        self._bg(job, done, "oz-qt-pair")
 
     @Slot()
     def kbReset(self):

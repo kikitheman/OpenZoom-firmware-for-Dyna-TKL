@@ -12,6 +12,7 @@ Layers (the same as firmware/screen/ble_beacon/oz_auth.h):
 """
 import asyncio
 import time
+import zlib
 from abc import ABC, abstractmethod
 
 from . import wireless_proto as P
@@ -115,11 +116,12 @@ class BleakTransport(Transport):
         if self.address:
             dev = self.address
         else:
-            found = await BleakScanner.discover(timeout=self.scan_time, return_adv=True)
-            for d, adv in found.values():
-                if (adv.local_name or d.name) == self.name:
-                    dev, self.rssi = d, adv.rssi
-                    break
+            def ours(d, adv):
+                if (adv.local_name or d.name) != self.name:
+                    return False
+                self.rssi = adv.rssi
+                return True
+            dev = await BleakScanner.find_device_by_filter(ours, timeout=self.scan_time)    # stops at the first sighting
             if dev is None:
                 raise LinkError("device %r not found in %.0f s" % (self.name, self.scan_time))
         self.client = BleakClient(dev)
@@ -233,6 +235,7 @@ class BleLink:
         return await self.open(timeout)
 
     async def open(self, timeout: float = 8.0):
+        self._have = {}            # what the screen was given in this connection (update)
         """Handshake. The device sends HELLO when notifications are on (BleakTransport does that when it connects)."""
         self._bind()
         hello = await asyncio.wait_for(self._frames.get(), timeout)
@@ -274,6 +277,49 @@ class BleLink:
         self.chunk = max(CHUNK, min(v["chunk"], getattr(self.t, "max_chunk", CHUNK), self.chunk_cap, CHUNK_MAX))
         self.fifo = v.get("fifo", 1024)
         return v
+
+    async def update(self, message: bytes, key: bytes = None, every: float = 0.0, stream: bool = False) -> bool:
+        """Idempotent send of a state message (cmd + payload): nothing goes out if the screen already has these bytes, or
+        if the last change of this key is younger than `every` seconds (weather: 3600). key: what the message replaces
+        (default: the command byte). -> True if it was sent."""
+        key = message[:1] if key is None else key
+        old = self._have.get(key)
+        now = time.monotonic()
+        if old and (old[0] == message or now - old[1] < every):
+            return False
+        if stream:
+            await self.send_message(message)
+        else:
+            status, _ = await self.request(message[0], message[1:])
+            if status:
+                return False
+        self._have[key] = (bytes(message), now)
+        return True
+
+    async def upload_theme(self, image: bytes, progress=None):
+        """An OZA1 theme image, in blocks of 448 bytes with one answer each (oza.py's upload, over the radio)."""
+        async def cmd(c, payload):
+            st, data = await self.request(c, b"\0" + payload, timeout=8.0)
+            if st or len(data) < 5:
+                raise LinkError("the screen refused the upload (%d)" % st)
+            return data[0], int.from_bytes(data[1:5], "little")
+
+        total = len(image)
+        data = b"\xff\xff\xff\xff" + image[4:]          # the screen writes the magic last
+        status, _ = await cmd(0x60, total.to_bytes(4, "little") + b"\x01")
+        if status:
+            raise LinkError("upload not started (%d)" % status)
+        at = 0
+        while at < total:
+            status, value = await cmd(0x61, at.to_bytes(4, "little") + data[at:at + 448])
+            if status not in (0, 2) or (status == 0 and value <= at):
+                raise LinkError("write at %d failed (%d)" % (at, status))
+            at = value
+            if progress:
+                progress(at / total)
+        status, _ = await cmd(0x62, total.to_bytes(4, "little") + zlib.crc32(image[4:]).to_bytes(4, "little"))
+        if status:
+            raise LinkError("the screen did not accept the theme (%d)" % status)
 
     async def next_message(self, timeout: float = 3.0) -> bytes:
         return await asyncio.wait_for(self._messages.get(), timeout)

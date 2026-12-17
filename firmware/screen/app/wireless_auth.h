@@ -60,6 +60,10 @@ typedef struct {
     uint8_t  buf[64];
 } ozw_sha_t;
 
+#ifndef OZW_HOT // the hash is most of the cost of each radio message: the screen firmware may place it in RAM
+#define OZW_HOT
+#endif
+
 static const uint32_t ozw_k256[64] = {
     0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
     0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
@@ -74,7 +78,7 @@ static uint32_t ozw_ror(uint32_t x, uint32_t n) {
     return x >> n | x << (32u - n);
 }
 
-static void ozw_sha_block(ozw_sha_t *s, const uint8_t *p) {
+OZW_HOT static void ozw_sha_block(ozw_sha_t *s, const uint8_t *p) {
     uint32_t w[16], a, b, c, d, e, f, g, h; // the message schedule as a ring of 16 words
     for (uint32_t i = 0; i < 16u; i++) {
         w[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 | (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];

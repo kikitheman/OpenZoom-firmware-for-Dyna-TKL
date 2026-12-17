@@ -182,7 +182,9 @@ PageScroll {
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 13; text: themeModel.fwMessage }
                     Flow { width: parent.width; spacing: 8
                         MorphButton { text: "Check now"; width: 150; onClicked: themeModel.checkFirmware(true) }
-                        MorphButton { text: "Update screen firmware..."; width: 260; onClicked: { kbd.wantTab = "Firmware update"; Window.window.page = 1 } } }
+                        MorphButton { text: "Update screen firmware..."; width: 260; onClicked: { kbd.wantTab = "Firmware update"; Window.window.page = 1 } }
+                        MorphButton { text: "Pair over Bluetooth"; width: 220; enabled: !updater.busy; onClicked: updater.pairBluetooth() } }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: 13; visible: text !== ""; text: updater.pairText }
                     SettingToggle { text: "Look on GitHub once a day for a newer screen firmware (only a notice)"; height: 52
                         checked: backend.get("screen_update_check"); onToggled: (v) => backend.set("screen_update_check", v) }
                     Row { spacing: 12

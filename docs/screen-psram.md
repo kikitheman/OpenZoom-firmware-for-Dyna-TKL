@@ -510,3 +510,5 @@ Nothing in this image can change what the module keeps in flash; a failed run is
 3. In terminal tab c2: `python tools/screenwrite.py firmware/screen/psram_test/psram_test.bin` (one long-lived process, as in `screen-update.md`).
 4. Reconnect; the screen shows the report after about 3 s. Photograph or read the `RES` and `INFO` values and the rates.
 5. Back to the normal firmware: `python tools/screenwrite.py firmware/screen/app/screen.bin` the same way.
+
+**Owner result (2026-12-17), `psram_3d_fast_all.bin` (96 MHz, all speed-ups):** black hole 60 fps, torus 70 fps (read from the screen; earlier 48 MHz builds: 25 and 30).

@@ -452,7 +452,18 @@ static uint32_t val_at; // ms_now when the PC last sent a value or string
 #include "theme.h"
 static struct th_state ths; // what the theme's widgets show: status, clock, and the values and strings from the PC
 
+#ifdef BLE
+static uint8_t  ble_origin; // 1 while handle_frame runs a command that came over the radio (ble_radio.h)
+static uint8_t  ble_up, ble_rst; // an upload command of the radio that waits for the main loop, and its result
+static uint32_t ble_rval;
+#endif
+
 static void send_ack(uint8_t cmd) {
+#ifdef BLE
+    if (ble_origin) {
+        return;
+    }
+#endif
     const uint8_t f[6] = {0xA5, cmd, 0x00, 0x02, 0xFE, 0x00};
     uint8_t       sum = 0;
     for (int i = 1; i < 6; i++) {
@@ -558,6 +569,13 @@ static void bhk_flash_end(void);
 #define FL_PTR(offset) ((const uint8_t *)(XIP + (offset)))
 
 static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
+#ifdef BLE
+    if (ble_origin) { // a command from the radio: nothing goes to the keyboard
+        ble_rst  = status;
+        ble_rval = value;
+        return;
+    }
+#endif
     uint8_t f[11] = {0xA5, cmd, 0x00, 0x06, 0xFE, status, (uint8_t)value, (uint8_t)(value >> 8),
                      (uint8_t)(value >> 16), (uint8_t)(value >> 24), 0};
     uint8_t sum = 0;
@@ -960,10 +978,23 @@ TH_CODE static void handle_values(uint8_t cmd, const uint8_t *p, uint16_t n) {
 
 static void handle_fast(const uint8_t *p, uint16_t n);
 #ifdef BLE
-static uint8_t ble_origin; // 1 while handle_frame runs a command that came over the radio (ble_radio.h)
+static uint8_t pv_buf[48], pv_cmd; // a key pairing frame from the keyboard, handled by ble_task (never from the radio)
+static uint16_t pv_len;
 #endif
 
 static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
+#ifdef BLE
+    if (cmd == 0x68 || cmd == 0x69) {
+        if (!ble_origin && !pv_cmd && n <= sizeof pv_buf) {
+            for (uint16_t i = 0; i < n; i++) {
+                pv_buf[i] = p[i];
+            }
+            pv_len = n;
+            pv_cmd = cmd;
+        }
+        return;
+    }
+#endif
     if ((cmd >= 0x60 && cmd <= 0x64) || (cmd >= 0x7A && cmd <= 0x7C)) {
         if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
             uint8_t *b = (uint8_t *)up_buf;
@@ -1139,7 +1170,37 @@ TH_CODE static void irq_rx(int on) {
 }
 
 #ifdef BLE
+#define OZW_HOT __attribute__((section(".ble_hot"), noinline, optimize("O2")))
 #include "ble_radio.h" // the Bluetooth radio (docs/screen-bluetooth.md 8.13): only in the BLE=1 test image
+
+// An upload command from the radio: put in the keyboard's buffer (one at a time), run by the main loop.
+static int ble_upload_queue(uint8_t cmd, const uint8_t *p, uint32_t n) {
+    if (up_cmd || n < 1u || n > CHUNK_MAX + 5u || p[0] != 0) {
+        return OZL_S_ARGS;
+    }
+    uint8_t *b = (uint8_t *)up_buf;
+    for (uint32_t i = 0; i < n; i++) {
+        b[i] = p[i];
+    }
+    up_len = (uint16_t)n;
+    ble_up = 1;
+    up_cmd = cmd;
+    return OZL_S_LATER;
+}
+// The main loop's part: run it and send the result (status, value) back over the radio.
+static void ble_up_run(void) {
+    uint8_t cmd = up_cmd;
+    ble_up      = 0;
+    ble_rst     = UP_BAD_REQUEST;
+    ble_rval    = 0;
+    ble_origin  = 1;
+    upload_command();
+    ble_origin = 0;
+    uint8_t out[5] = {ble_rst, (uint8_t)ble_rval, (uint8_t)(ble_rval >> 8), (uint8_t)(ble_rval >> 16), (uint8_t)(ble_rval >> 24)};
+    if (ble_oza.z.open) {
+        ozl_result(&ble_oza, cmd, OZL_S_OK, out, 5);
+    }
+}
 #endif
 
 // ---------------------------------------------------------------- DMA for solid fills
@@ -1342,11 +1403,6 @@ TH_CODE static void clk_task(void) {
     if (!clk_auto || clk_mhz != 48u || up.active || !power_on || (int32_t)(ms_now - clk_at) < 0) {
         return;
     }
-#ifdef BLE
-    if (ble_cn_state == 1u) { // a Bluetooth connection runs at 48 MHz only (ble_task goes back to it)
-        return;
-    }
-#endif
     if (!(test_result & 4u)) {
         self_test();
         clk_auto = clk_mhz == 96u; // failed: stay at 48 MHz
@@ -1821,6 +1877,8 @@ static void app(void) {
     self_test(); // before the radio exists; then the radio starts at 48 MHz and clk_task goes to 96 again
     clk_auto = clk_mhz == 96u;
     clk_normal();
+    ble_keys_ok = oks_open(&ble_keys, &ble_flash) == OKS_OK && oks_boot(&ble_keys) != 0; // before the radio: counts this start
+    oprx_init(&ble_pv);
     ble_start(); // the radio: advertises, the authenticated link, SET_TIME and SHOW_TOAST (a failure leaves the screen as it is)
 #endif
 
@@ -1837,6 +1895,12 @@ static void app(void) {
                 clk_normal(); // flash is erased and written at the proven clock only
                 clk_at = ms_now + 1000u;
             }
+#ifdef BLE
+            if (ble_up) {
+                ble_up_run();
+                continue;
+            }
+#endif
             upload_command();
             continue;
         }
@@ -1905,7 +1969,7 @@ static void app(void) {
 
 extern uint32_t __ram_load[], __ram_start[], __ram_end[], __bss_start[], __bss_end[];
 #ifdef BLE
-extern uint32_t __ble_bss_start[], __ble_mem_start[];
+extern uint32_t __ble_bss_start[], __ble_mem_start[], __hot_load[], __hot_start[], __hot_end[];
 #endif
 
 __attribute__((section(".boot"))) static void entry(uint32_t stage) {
@@ -1919,6 +1983,10 @@ __attribute__((section(".boot"))) static void entry(uint32_t stage) {
         *d = 0;
     }
 #ifdef BLE
+    s = __hot_load;
+    for (d = __hot_start; d < __hot_end; d++) {
+        *d = *s++;
+    }
     for (d = __ble_bss_start; d < __ble_mem_start; d++) {
         *d = 0;
     }

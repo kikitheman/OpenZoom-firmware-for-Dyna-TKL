@@ -117,7 +117,9 @@ def _make(path, height, cell, chars, cap):
         shift = max(0, -bx[0])
         w = min(FONT_MAX, max(1, round(f.getlength(real(c)) / SS), -(-(bx[2] + shift) // SS) if bx[2] > bx[0] else 1))
         big = Image.new("L", (w * SS, height * SS), 0)
-        ImageDraw.Draw(big).text((shift, base), real(c), font=f, fill=255, anchor="ls")
+        # in the big sizes the degree sign reaches higher than the figures: move it down so its top is not cut off
+        drop = -(-max(0, SS - base - bx[1]) // SS) * SS if cap and c == "\x7f" else 0
+        ImageDraw.Draw(big).text((shift, base + drop), real(c), font=f, fill=255, anchor="ls")
         pix = big.resize((w, height), Image.BOX).tobytes()
         bits = bytearray()
         for y in range(height):

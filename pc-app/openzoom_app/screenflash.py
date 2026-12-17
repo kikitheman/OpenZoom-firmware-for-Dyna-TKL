@@ -18,6 +18,7 @@ from . import radiowords
 from . import updater as U
 
 FW_END = 0x26000                 # the firmware area of the module
+FW_BIG = radiowords.FW_BIG       # the area of our image with the radio (needs keyboard firmware that allows it)
 BLOCK, PAGE = 0x1000, 256
 TAG = b"OpenZoom screen firmware v5"     # in every image of ours (firmware/screen/app/screen.c, fw_tag)
 ASSET = re.compile(r"^openzoom_screen_[\w.\-]+\.bin$")
@@ -96,7 +97,7 @@ def update_state(installed_sha, installed_tag, info):
 
 def check_image(data: bytes):
     """Only ever write what is the right size and ours."""
-    if len(data) != FW_END:
+    if len(data) not in (FW_END, FW_BIG):
         raise U.UpdateError("The screen firmware has the wrong size (%d bytes, not %d). Nothing was written." % (len(data), FW_END))
     if data.count(TAG) != 1:
         raise U.UpdateError("This file is not an OpenZoom screen firmware. Nothing was written.")
@@ -232,7 +233,7 @@ def save_backup(data, folder, when=time.strftime):
 
 
 def flash(transport, image, progress=lambda fraction, text: None, cancel=None, backup_dir=None, clock=time.monotonic, sleep=time.sleep):
-    """Writes the image (FW_END bytes, ours) to the module. progress(0..1, text). cancel: threading.Event, honoured until the first
+    """Writes the image (FW_END or FW_BIG bytes, ours) to the module. progress(0..1, text). cancel: threading.Event, honoured until the first
     write. -> a sentence about what happened. Raises FlashError; after a write that did not finish the module stays in its boot
     loader and the same call repairs it."""
     try:
@@ -305,18 +306,23 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
     try:
         progress(0.02, "Reading the firmware on the module")
         current = bytearray()
-        for a in range(0, FW_END, BLOCK):
+        size = len(image)
+        for a in range(0, size, BLOCK):
             if cancelled():
                 raise Cancelled("Cancelled. Nothing was written.")
             current += rom.read_block(a)
-            progress(0.02 + 0.2 * (a + BLOCK) / FW_END, "Reading the firmware on the module")
+            progress(0.02 + 0.2 * (a + BLOCK) / size, "Reading the firmware on the module")
         current = bytes(current)
-        image, radio_note = radiowords.patch_image(image, current)   # the radio words come from the module itself (docs/screen-bluetooth.md 8.10)
+        source = current
+        if size == FW_END and TAG in current and radiowords.words_from_module(current)[1] == "none":
+            # a small image over our big one: the words are at the end of the big area
+            source = current + b"".join(rom.read_block(a) for a in range(FW_END, FW_BIG, BLOCK))
+        image, radio_note = radiowords.patch_image(image, source)   # the radio words come from the module itself (docs/screen-bluetooth.md 8.10)
         if current == bytes(image):
             _leave(rom, ended)
             return "The screen already has this firmware. Nothing was written. " + radio_note
         saved = ""
-        if TAG not in current and current != b"\xff" * FW_END and backup_dir:
+        if TAG not in current and current != b"\xff" * size and backup_dir:
             saved = save_backup(current, backup_dir)
             progress(0.23, "Saved the module's own firmware to " + saved)
         sr1, sr2 = rom.status()
@@ -327,7 +333,8 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
         if sr1 & 0x7C or sr2 != 0x02:
             rom.protect(True)
             raise FlashError("The flash chip did not unlock. Nothing was written.")
-        order = [a for a in list(range(BLOCK, FW_END, BLOCK)) + [0]       # the image header last: a half written image never starts
+        # blocks above FW_END first: older keyboard firmware refuses them, and then nothing has been touched yet
+        order = [a for a in list(range(FW_END, size, BLOCK)) + list(range(BLOCK, FW_END, BLOCK)) + [0]   # header last
                  if current[a:a + BLOCK] != bytes(image[a:a + BLOCK])]                 # blocks that are already right are left alone
         modified = True
         for n, a in enumerate(order):
@@ -337,7 +344,15 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
                 raise Cancelled("Cancelled. Nothing was written.")
             want = bytes(image[a:a + BLOCK])
             for attempt in (1, 2):
-                rom.erase(a)
+                try:
+                    rom.erase(a)
+                except FlashError:
+                    if n == 0 and a >= FW_END:
+                        modified = False
+                        rom.protect(True)
+                        raise FlashError("Update the keyboard firmware first: this screen firmware is bigger than the keyboard allows. "
+                                         "Nothing was written.")
+                    raise
                 for p in range(0, BLOCK, PAGE):
                     page = want[p:p + PAGE]
                     if page != b"\xff" * PAGE:
@@ -361,4 +376,4 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
         raise
     progress(1.0, "Done")
     return "Written and read back identical: %d of %d blocks (the others were already right).%s %s" % (
-        len(order), FW_END // BLOCK, (" The module's own firmware is saved in " + saved) if saved else "", radio_note)
+        len(order), size // BLOCK, (" The module's own firmware is saved in " + saved) if saved else "", radio_note)

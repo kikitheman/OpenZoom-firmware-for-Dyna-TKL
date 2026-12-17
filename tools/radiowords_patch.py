@@ -19,8 +19,8 @@ def main(argv):
         return 2
     image = open(argv[0], "rb").read()
     dump = open(argv[1], "rb").read()
-    if len(image) != R.FW_END:
-        print("The image must be exactly %d bytes." % R.FW_END)
+    if len(image) not in (R.FW_END, R.FW_BIG):
+        print("The image must be %d or %d bytes." % (R.FW_END, R.FW_BIG))
         return 1
     out, note = R.patch_image(image, dump[:R.FW_END])
     print(note)
