@@ -1,7 +1,8 @@
 """The main screen designs: each paints its background picture and places the live parts (designkit.py). All artwork is drawn
 by the code here; check a change with  python tools/design_preview.py OUTDIR
 
-Five designs in a macOS-inspired style: quiet colour, soft depth, frosted glass bars, light type."""
+Five designs in a macOS-inspired style (quiet colour, soft depth, frosted glass bars, light type) and three older ones
+(City night, Sakura, Synthwave). Every design has something moving: dots that fall, rise, drift, twinkle or rain behind the live parts."""
 import math
 import random
 
@@ -136,6 +137,8 @@ def sequoia(k):
     im = frost(im, 0, 0, 320, 30, 0, "#0a2022", 0.38, 6, edge=0)
     im = line(im, 0, 30, 320, 30, "#ffffff", 0.18)
     k.paint(im)
+    k.motion("drift", "#ffe2a0", 7, 2, 7, box=(0, 70, 320, 90), second="#fff4c8")       # fireflies
+    k.motion("drift", "#c8e8d8", 10, 1, 4, box=(0, 36, 320, 100))                          # motes in the mist
     k.rows(SANS, 15, 112, 157, 12, 308, conn="#ffd890", date="#ffffff", value="#ffffff", battery="#f2f6e8", label="#d8e8d0", caps=("#0c2a2a", "#ffd890"))
     k.clock(160, 34, 296, 62, CLOCKF, CENTRE, "#fffaf0", big=(30, 80))
 
@@ -164,6 +167,8 @@ def ventura(k):
     im = frost(im, 0, 142, 320, 30, 0, "#05081c", 0.5, 6, edge=0)
     im = line(im, 0, 142, 320, 142, "#9ab8ff", 0.2)
     k.paint(im)
+    k.motion("rise", "#5ad0ff", 10, 2, 8, box=(0, 30, 320, 140), second="#ff6ad0")      # glowing specks rising through the ribbons
+    k.motion("twinkle", "#ffffff", 8, 1)
     k.rows(SANS, 15, 112, 157, 12, 308, conn="#6ae0ff", date="#e8f0ff", value="#ffffff", battery="#f4f8ff", label="#b8d0f8", caps=("#050a24", "#5ad0ff"))
     k.clock(160, 34, 296, 62, CLOCKF, CENTRE, "#ffffff", big=(30, 80))
 
@@ -190,6 +195,8 @@ def big_sur_night(k):
     im = frost(im, 0, 0, 320, 28, 0, "#0a0828", 0.45, blur=4, edge=0)
     im = line(im, 0, 28, 320, 28, "#ffffff", 0.14, 0.7)
     k.paint(im)
+    k.motion("twinkle", "#ffffff", 22, 1, box=(0, 0, 320, 110), second="#c8c0ff")
+    k.motion("twinkle", "#e8e4ff", 5, 2, box=(0, 0, 320, 90))
     k.rows(SB, 14, 110, 157, 12, 308, conn="#b8acff", date="#ece9ff", value="#ffffff", battery="#f4f2ff", label="#b8b4ec", caps=("#0c0a2c", "#b8acff"))
     k.clock(160, 34, 296, 62, SEMI, CENTRE, "#ffffff", big=(34, 78))
 
@@ -213,6 +220,7 @@ def northern(k):
             x += r2.uniform(*step)
         d.rectangle([0, min(171, base - 4) * SS, 320 * SS, 172 * SS], fill=colour)
     k.paint(im)
+    k.motion("drift", "#9dffd8", 8, 2, 8, box=(0, 40, 320, 70))                      # sparks in the aurora
     k.motion("twinkle", "#ffffff", 14, 1, box=(0, 28, 320, 70), second="#b0ffe0")
     k.rows(SB, 14, 118, 157, 12, 308, conn="#7dffc4", date="#d8fff0", value="#ffffff", battery="#f4fff9", label="#a8d8cc", caps=("#050b1c", "#7dffc4"))
     k.clock(160, 34, 296, 66, SEMI, CENTRE, "#ffffff", big=(30, 90))
@@ -242,6 +250,111 @@ def terminal_window(k):
     ImageDraw.Draw(o).rounded_rectangle([6 * SS, 4 * SS, 314 * SS - 1, 168 * SS - 1], 11 * SS, outline=90, width=SS)
     im = Image.composite(solid(im, "#8a8f98"), im, o)
     k.paint(im)
+    k.motion("rain", "#2fbf5e", 12, 1, 22, box=(10, 34, 300, 130))               # code rain behind the text
     mono = "consola.ttf,lucon.ttf,cour.ttf"
     k.rows(mono, 18, 112, 154, 64, 306, conn="#e8ecef", date="#e8ecef", value="#5af78e", battery="#e8ecef", label="#8a949e", caps=("#14161a", "#5af78e"))
     k.clock(160, 40, 284, 66, "consolab.ttf,consola.ttf,cour.ttf", CENTRE, "#5af78e", big=(38, 82))
+
+
+def _skyline(d, seed, colour, lo, hi, widths, windows=None):
+    """Buildings of random widths and heights (screen pixels) down to the bottom edge; windows lit in colour windows."""
+    r = random.Random(seed)
+    x = -4.0
+    while x < WIDTH + 4:
+        w = r.uniform(*widths)
+        top = r.uniform(lo, hi)
+        d.rectangle([x * SS, top * SS, (x + w) * SS - 1, HEIGHT * SS], fill=colour)
+        if windows:
+            for wy in range(int(top) + 5, HEIGHT - 4, 6):
+                for wx in range(int(x) + 3, int(x + w) - 2, 4):
+                    if r.random() < 0.3:
+                        c = mix(colour, windows, r.uniform(0.25, 0.6))
+                        d.rectangle([wx * SS, wy * SS, (wx + 2) * SS - 1, (wy + 3) * SS - 1], fill=c)
+        x += w + r.uniform(0, 2)
+
+
+@design("Synthwave", text="#fff2fb", dim="#ffa6dc", back=("#14002a", "#3a0a52"), accent="#2ef2ff", caps="#ff3ea5")
+def synthwave(k):
+    im = k.gradient([(0, "#12002a"), (0.5, "#3a0b52"), (0.63, "#8a1a66"), (0.64, "#1a0630"), (1, "#0a0118")], 90)
+    im = k.glow(im, 160, 108, 80, "#ff3d8b", 0.45)
+    d = ImageDraw.Draw(im)
+    cx, cy, r = 160, 108, 45
+    for y in range(64, 108):
+        if y >= 84 and y % 5 in (0, 1):             # slits in the lower half of the sun
+            continue
+        half = math.sqrt(r * r - (y + 0.5 - cy) ** 2)
+        d.rectangle([(cx - half) * SS, y * SS, (cx + half) * SS - 1, (y + 1) * SS - 1],
+                    fill=mix("#ffd27a", "#ff3d8b", (y - 64) / 44))
+    mask = Image.new("L", im.size, 0)
+    md = ImageDraw.Draw(mask)
+    for j in range(-6, 7):
+        md.line([(160 * SS, 108 * SS), ((160 + j * 46) * SS, 172 * SS)], fill=120, width=SS)
+    for i in range(1, 9):
+        y = 108 + 64 * (i / 8) ** 1.8
+        md.line([(0, y * SS), (320 * SS, y * SS)], fill=140, width=SS)
+    mask = mask.filter(ImageFilter.GaussianBlur(SS * 0.6))
+    im = Image.composite(Image.new("RGB", im.size, "#2ef2ff"), im, mask)
+    im = k.panel(im, 0, 112, 320, 60, 2, "#12002a", alpha=0.5)
+    k.paint(im)
+    k.motion("rise", "#2ef2ff", 8, 2, 14, box=(0, 100, 320, 70), second="#ff3ea5")  # sparks off the road
+    k.motion("twinkle", "#ffd8ff", 16, 1, box=(0, 0, 320, 62))
+    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 15, 128, 154, 12, 308, conn="#2ef2ff", date="#ffd0ec", value="#ffffff", battery="#fff2fb", label="#ffa6dc",
+           caps=("#fff2fb", "#d02080"))
+    k.clock(160, 27, 300, 38, "consola.ttf,consolas.ttf,arial.ttf", CENTRE, "#fff2fb")
+
+
+@design("City night", text="#fff7ee", dim="#c9c2ff", back=("#07061a", "#3a2256"), accent="#ffd27a", caps="#ffd27a")
+def city_night(k):
+    im = k.gradient([(0, "#0b0a2c"), (0.45, "#2c1c5c"), (0.72, "#8a3a74"), (0.9, "#e07a6a"), (1, "#f0a070")], 90)
+    im = k.glow(im, 92, 128, 110, "#ff9a7a", 0.45)
+    d = ImageDraw.Draw(im)
+    _skyline(d, 3, "#5c2f6c", 104, 128, (12, 22))
+    im = Image.blend(im, k.gradient([(0, "#0b0a2c"), (1, "#c05a78")], 90), 0.18)          # haze between the rows
+    d = ImageDraw.Draw(im)
+    _skyline(d, 8, "#34204f", 118, 144, (14, 24), "#ffb070")
+    _skyline(d, 13, "#120e2c", 136, 150, (18, 34))
+    r = random.Random(21)
+    for _ in range(46):                                                                    # lit windows above and below the last row of text
+        x, y = r.randrange(2, 316, 5), r.choice((139, 143, 167))
+        if im.getpixel((x * SS, (y - 2) * SS))[0] < 30:
+            d.rectangle([x * SS, y * SS, (x + 2) * SS - 1, (y + 2) * SS - 1], fill=mix("#6a4030", "#ffd890", r.random()))
+    k.paint(im)
+    k.motion("drift", "#ffd27a", 8, 2, 6, box=(0, 90, 320, 60))                   # lit windows and lamps drifting by
+    k.motion("twinkle", "#ffffff", 16, 1, box=(0, 0, 320, 64))
+    k.motion("rain", "#c8b8ff", 14, 1, 26, box=(0, 0, 320, 130))
+    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 98, 156, 14, 306, conn="#ffd890", date="#fff0e8", value="#ffffff", battery="#fff7ee", label="#d8ccf0",
+           caps=("#07061a", "#ffd27a"))
+    k.clock(160, 28, 292, 60, "segoeuisl.ttf,segoeui.ttf,arial.ttf", CENTRE, "#ffffff", big=(28, 78))
+
+
+@design("Sakura", text="#fff6f6", dim="#ffd0dc", back=("#3a2148", "#a04a70"), accent="#ffd0dc", caps="#ffc0d0")
+def sakura(k):
+    im = k.gradient([(0, "#2e1d4a"), (0.4, "#7a3a6e"), (0.7, "#d8708a"), (1, "#f8b8a8")], 90)
+    im = k.glow(im, 160, 104, 120, "#ffd8c8", 0.55)
+    d = ImageDraw.Draw(im)
+    slope = lambda x: 62 * (1 / (1 + (abs(x - 160) / 62) ** 1.7))                       # a lone volcano with a snow cap
+    d.polygon([(x * SS, (142 - slope(x)) * SS) for x in range(0, 321, 2) if abs(x - 160) > 7 or x % 4 == 0] + [(320 * SS, 172 * SS), (0, 172 * SS)], fill="#6a3f78")
+    cap = [(x, 142 - slope(x)) for x in range(130, 191, 2)]
+    d.polygon([(x * SS, y * SS) for x, y in cap] + [(x * SS, y * SS) for x, y in ((190, 109), (183, 104), (177, 112), (169, 103), (161, 113), (153, 103), (145, 111), (138, 104), (130, 109))], fill="#f6d8dc")
+    mist = Image.new("L", im.size, 0)
+    ImageDraw.Draw(mist).ellipse([-40 * SS, 126 * SS, 360 * SS, 158 * SS], fill=150)
+    im = Image.composite(Image.new("RGB", im.size, "#f0a8b0"), im, mist.filter(ImageFilter.GaussianBlur(7 * SS)))
+    d = ImageDraw.Draw(im)
+    r = random.Random(9)
+    for colours, base, size in ((("#a84c7c", "#b85a88", "#98406f"), 152, (7, 12)), (("#4a1f48", "#552552", "#40193f"), 166, (10, 16))):   # blossoming trees
+        for x in range(-6, 330, 5):
+            q = r.uniform(*size)
+            y = base + 5 * math.sin(x / 23) + r.uniform(-2, 4)
+            d.ellipse([(x - q) * SS, (y - q) * SS, (x + q) * SS, (y + q) * SS], fill=r.choice(colours))
+        d.rectangle([0, (base + 6) * SS, 320 * SS, 172 * SS], fill=colours[0])
+    for _ in range(80):
+        x, y, q = r.uniform(0, 320), r.uniform(140, 150), r.uniform(0.6, 1.3)
+        d.ellipse([(x - q) * SS, (y - q) * SS, (x + q) * SS, (y + q) * SS], fill=r.choice(("#ffc0d4", "#ffd8e0", "#f090b0")))
+    im = k.panel(im, 0, 148, 320, 24, 0, "#3a1538", alpha=0.45)
+    k.paint(im)
+    k.motion("fall", "#ffc4d6", 8, 4, 9, second="#fff0f4")                        # big petals, slow and near
+    k.motion("fall", "#ffb0c8", 12, 3, 15, second="#fff0f4")
+    k.motion("fall", "#ffd8e4", 10, 2, 24)                                         # small petals, quicker and far
+    k.rows("seguisb.ttf,segoeui.ttf,arial.ttf", 17, 94, 157, 12, 308, conn="#ffd0dc", date="#fff0f2", value="#ffffff", battery="#fff6f6", label="#ffd0dc",
+           caps=("#3a1538", "#ffc0d0"), mid_at=RIGHT)
+    k.clock(160, 28, 292, 56, "candaral.ttf,segoeuil.ttf,arial.ttf", CENTRE, "#ffffff")
