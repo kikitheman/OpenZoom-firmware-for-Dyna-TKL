@@ -56,10 +56,8 @@ PageScroll {
                     Text { text: "Look"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Row { width: parent.width; spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(220, parent.width - 110 - 190 - 24)); model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
-                            onPicked: (v) => themeModel.applyPreset(v) }
-                        MorphButton { id: send; anchors.verticalCenter: parent.verticalCenter; text: "Send theme to screen"; width: 190; enabled: themeModel.canSend
-                            onClicked: { begin(); themeModel.send() } } }
+                        Dropdown { anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 12)); model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
+                            onPicked: (v) => themeModel.applyPreset(v) } }
                     ThemeRow { key: "motion"; label: "Motion" }
                     ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
                     ThemeRow { key: "big_clock"; label: "Large clock" }
@@ -228,6 +226,8 @@ PageScroll {
                         Text { anchors.verticalCenter: parent.verticalCenter; text: "Connection"; color: Theme.fg; font.pixelSize: 14 }
                         Dropdown { id: cn; anchors.verticalCenter: parent.verticalCenter; width: 160; model: themeModel.connNames; current: "USB"
                             onPicked: (v) => { cn.current = v; themeModel.setState("conn", v) } } }
+                    MorphButton { id: send; text: "Send theme to screen"; width: parent.width; enabled: themeModel.canSend
+                        onClicked: { begin(); themeModel.send() } }
                 } }
         }
     }
