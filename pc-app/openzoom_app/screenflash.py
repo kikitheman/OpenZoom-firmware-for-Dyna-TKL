@@ -312,7 +312,7 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
         if size == FW_END and TAG in current and radiowords.words_from_module(current)[1] == "none":
             # a small image over our big one: the words are at the end of the big area
             source = current + b"".join(rom.read_block(a) for a in range(FW_END, FW_BIG, BLOCK))
-        image, radio_note = radiowords.patch_image(image, source)   # the radio words come from the module itself (docs/screen-bluetooth.md 8.10)
+        image, radio_note = radiowords.patch_image(image, source, backups=backup_dir)   # the radio words come from the module itself (docs/screen-bluetooth.md 8.10)
         if current == bytes(image):
             _leave(rom, ended)
             return "The screen already has this firmware. Nothing was written. " + radio_note

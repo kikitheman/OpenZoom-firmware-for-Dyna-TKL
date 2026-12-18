@@ -7,8 +7,9 @@ OBJCOPY=${OBJCOPY:-arm-none-eabi-objcopy}
 PYTHON=${PYTHON:-python3}
 $PYTHON font_gen.py
 if [ -n "$BLE" ]; then
-    # BLE=1: the test image with the Bluetooth radio inside the real firmware (docs/screen-bluetooth.md 8.13). LOCAL ONLY: it contains the test key of
-    # ble_key_private.h (git-ignored, never printed) and needs the radio words block (tools/radiowords_patch.py). The normal build below is untouched.
+    # BLE=1: the firmware of the releases, with the Bluetooth radio and the fast flash (docs/screen-bluetooth.md 8.13). It holds no key (the PC makes one
+    # when it is paired) and no radio words: their block is empty, and the PC app fills it from the user's own module or backup when it writes the image.
+    # The build below it is the older, smaller one without both.
     $CC -mcpu=cortex-m3 -mthumb -Os -Wall -Wextra -Werror -ffreestanding -nostdlib -fno-common -ffunction-sections -fdata-sections -DBLE -DOZ_MTU=247u -DOZL_MSG=512u -T screen_ble.ld -o screen_ble.elf screen.c
     $OBJCOPY -O binary screen_ble.elf screen_ble_raw.bin
     $PYTHON -c "

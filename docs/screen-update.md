@@ -18,13 +18,15 @@ Theme tab, card "Keyboard screen", **Update screen firmware...**:
 
 1. Looks up the newest release on GitHub (pre-releases count, drafts never) and finds `openzoom_screen_<tag>.bin` with its
    `.sha256`. Nothing else is downloaded.
-2. Downloads both and checks: SHA-256, size (exactly 0x26000 = 155,648 bytes) and that the file holds our tag
+2. Downloads both and checks: SHA-256, size (0x30000 = 196,608 bytes since v1.0.0, 0x26000 = 155,648 before) and that the file holds our tag
    `OpenZoom screen firmware v5` exactly once. Anything else is never written.
 3. Explains what is about to happen and asks for a yes.
 4. Arms the keyboard (HID command 0x2C). **You remove the top half of the keyboard so the screen is disconnected, then put it back on within 2 minutes**: the
    module's boot ROM greets only for a moment after it starts, and the keyboard answers it.
 5. Reads the module's firmware area. If it is not ours (the original firmware, or a blank module) it is **saved first** in
    `OpenZoom\backups` in your user folder. If it is already identical to the new file nothing is written.
+   The radio data of the screen's Bluetooth is put into the new image from what was read, or from a backup in that folder when the module
+   does not have it any more ([screen-bluetooth.md](screen-bluetooth.md) 8.10).
    Only blocks that differ from the new file are written; if none differ nothing is written.
 6. Unlocks the flash chip (volatile, a power loss locks it again), erases and writes the area block by block, reads every block
    back and writes it again once if it differs. The image header (block 0) goes last, so a half written image never starts.

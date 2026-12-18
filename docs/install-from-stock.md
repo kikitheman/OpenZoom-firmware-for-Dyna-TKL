@@ -53,7 +53,9 @@ Read this whole step first: halfway through you take the top half of the keyboar
 5. When the page asks for it, **put the top half back on**, within 2 minutes.
 6. Wait for **Done**, about 3 minutes. Do not unplug the cable and do not close the app.
 
-The app first saves the screen's original firmware in `OpenZoom\backups` in your user folder. **Keep that file too.**
+The app first saves the screen's original firmware in `OpenZoom\backups` in your user folder. **Keep that file too.** The app also takes the
+radio data for the screen's Bluetooth from it; the last line after the write says whether it was found. Without it only the Bluetooth link
+between the app and the screen is missing.
 
 If it fails, the screen may stay dark. The module's own start-up program cannot be overwritten, so do step 5 again.
 
@@ -61,7 +63,9 @@ If it fails, the screen may stay dark. The module's own start-up program cannot 
 1. **Screen Theme**: choose a design under **Preset**, then press **Send theme to screen**. Large animated themes take up to 3.5 minutes.
 2. **Screen Theme, Pages on the screen**: switch on the pages you want (weather, system monitor, now playing, ...).
 3. **Screen**: type your city for the weather, and switch on live PC data, now playing and notifications as you like.
-4. **Settings**: *Start with Windows* keeps the clock, weather and live data up to date. They need the app running and the USB cable.
+4. **Settings**: *Start with Windows* keeps the clock, weather and live data up to date. They need the app running.
+5. Without the cable: **Screen Theme**, card **Keyboard screen**, **Pair over Bluetooth**, with the cable still in. Follow the text there (hold both
+   **Ctrl** and both **Shift** keys for 3 seconds). Then switch on **Use Bluetooth when the cable is not connected**. Your PC needs Bluetooth.
 
 Turn the knob while holding **Ctrl** to change pages. All keys: [quick start](user-guide-quickstart.md).
 

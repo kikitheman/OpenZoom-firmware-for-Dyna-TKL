@@ -55,10 +55,12 @@ jobs:
           sudo apt-get install -y zstd && tar --zstd -xf "$RUNNER_TEMP/tc.tar.zst" -C "$RUNNER_TEMP/tc"
           GCC=$(find "$RUNNER_TEMP/tc" -name arm-none-eabi-gcc -type f | head -1); export PATH="$(dirname "$GCC"):$PATH"
           arm-none-eabi-gcc --version | head -1
-          ( cd firmware/screen/app && PYTHON=python3 sh build.sh )
-          cp firmware/screen/app/screen.bin "out/openzoom_screen_$TAG.bin"
+          ( cd firmware/screen/app && BLE=1 PYTHON=python3 sh build.sh )
+          # no radio words in it: the PC app takes them from the user's own module (docs/screen-bluetooth.md 8.10)
+          python3 -c "import sys; d = open('firmware/screen/app/screen_ble.bin', 'rb').read(); sys.exit(d[-256:] != b'\xff' * 256)"
+          cp firmware/screen/app/screen_ble.bin "out/openzoom_screen_$TAG.bin"
           ( cd out && sha256sum "openzoom_screen_$TAG.bin" | tee "openzoom_screen_$TAG.bin.sha256" )
-          [ "$(stat -c %s "out/openzoom_screen_$TAG.bin")" = 155648 ] && grep -c "OpenZoom screen firmware v5" "out/openzoom_screen_$TAG.bin"
+          [ "$(stat -c %s "out/openzoom_screen_$TAG.bin")" = 196608 ] && grep -c "OpenZoom screen firmware v5" "out/openzoom_screen_$TAG.bin"
       - uses: actions/upload-artifact@v7
         with:
           name: firmware

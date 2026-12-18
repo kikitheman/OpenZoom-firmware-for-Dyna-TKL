@@ -1,4 +1,4 @@
-"""Writes the OpenZoom screen firmware (a 155648 byte openzoom_screen_*.bin) to the screen module, from the command line.
+"""Writes the OpenZoom screen firmware (an openzoom_screen_*.bin) to the screen module, from the command line.
 
     python tools/screenwrite.py path\\to\\openzoom_screen_v5.bin
 

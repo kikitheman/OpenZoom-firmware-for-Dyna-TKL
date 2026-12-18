@@ -49,6 +49,9 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 - The on-screen quick settings menu is gone; the app's Screen page has those settings.
 
 ### Screen firmware
+- **Fast animations:** the screen reads its storage about six times faster. Most themes run at 20 steps a second, Cataclysm at about 17 (it was 4).
+- **Bluetooth link between the app and the screen:** without the cable, the app still sends the time, weather, live data, now playing with its cover, notifications, themes and key settings. Pair once over the cable: Screen Theme, **Pair over Bluetooth**. The link is encrypted with a key made on your PC.
+- The radio data the Bluetooth link needs belongs to the maker of the screen module and is not in the download. The app takes it from your own screen, or from its backup, when it updates the screen.
 - A part of a theme that was not stored correctly is written again, instead of cancelling the upload.
 - The animation continues where it stopped when the display wakes up.
 - Only the parts of the picture that changed are drawn, and a clock tick redraws only the digits that changed. This also stops the clock from flashing over moving backgrounds.
@@ -72,9 +75,10 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 - Groundwork for signed releases. This release is **not signed yet**; downloads are checked by SHA-256.
 
 ### Please know
-- **Large animated themes run slowly with this release's screen firmware.** Cataclysm, for example, moves at about 4 steps a second. Smaller moving parts are faster. A version that reaches about 17 to 20 exists only as a development build.
-- **The screen needs the USB cable for live data and themes.** A direct Bluetooth link between the app and the screen is in development and not part of this release, so "Pair over Bluetooth" in the app does not work with it. Typing over Bluetooth and 2.4 GHz is not affected.
-- **Not yet tested on a keyboard:** this exact screen image (the same source runs on the owner's screen as a development build), replacing the vendor's screen firmware from the app, and the new battery savings over a longer time.
+- **Bluetooth to the screen needs a known screen version.** The app recognises the radio data of one version of the vendor's screen firmware so far. With another version, or without a backup of it, that link stays off; everything else works. Typing over Bluetooth and 2.4 GHz is not affected.
+- **The fast mode tests itself at every start** and stays at the old speed if the test fails. It has run on one screen so far.
+- **Not yet tested on a keyboard:** replacing the vendor's screen firmware from the app, the screen firmware without the radio data, and the new battery savings over a longer time.
+- **Files replaced on 2026-12-18:** the first upload of this release had a slow screen firmware without the Bluetooth link. If you installed it, update the app and then the screen again.
 - Tested on one keyboard with Windows 11. The app is not code-signed, so Windows may warn.
 
 ## Detailed changes in v1.0.0

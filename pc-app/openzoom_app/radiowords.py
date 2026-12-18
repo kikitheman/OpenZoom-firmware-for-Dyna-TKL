@@ -10,12 +10,15 @@ file, or sent anywhere.
 Where the words come from (checked, in this order):
   1. our own firmware already on the module: a block at BLOCK_OFFSET with a magic and a CRC (that is how later updates keep them);
   2. the module maker's firmware: a table of 84 words at STOCK_TABLE_OFFSET, accepted ONLY if its SHA-256 is one of KNOWN_STOCK_TABLES
-     (checksums, not data: they say which firmware versions we have verified). Another version is not guessed at: the radio stays off.
+     (checksums, not data: they say which firmware versions we have verified). Another version is not guessed at: the radio stays off;
+  3. the user's backups of the module (screenflash.save_backup), for a module whose maker's firmware was replaced by an image without the words.
 
 Only the word INDICES needed by the radio are kept (RADIO_INDICES: 15 of the 84; the others are left at the radio's reset value by the
 firmware). Which words matter was found on one module (docs/screen-bluetooth.md section 8.9); whether other units agree is open.
 """
+import glob
 import hashlib
+import os
 import struct
 import zlib
 
@@ -82,13 +85,27 @@ def words_from_module(current, known=None):
     return None, "none"
 
 
+def backup_with_words(folder, known=None):
+    """The newest backup of the module in `folder` that holds the words, or None."""
+    for path in sorted(glob.glob(os.path.join(glob.escape(folder), "screen_firmware_backup_*.bin")), reverse=True):
+        try:
+            with open(path, "rb") as f:
+                data = f.read(FW_BIG)
+        except OSError:
+            continue
+        if words_from_module(data, known)[0] is not None:
+            return data
+    return None
+
+
 def block_is_empty(image):
     """True if the image's block is all 0xFF (what a release image must have)."""
     return bytes(image[-BLOCK_SIZE:]) == b"\xff" * BLOCK_SIZE
 
 
-def patch_image(image, current, known=None):
-    """-> (image', sentence). image: the firmware that will be written (FW_END bytes, block empty). current: what the module holds now.
+def patch_image(image, current, known=None, backups=None):
+    """-> (image', sentence). image: the firmware that will be written (FW_END or FW_BIG bytes, block empty). current: what the module holds now.
+    backups: the folder with the saved firmware of the module, looked at when the module does not have the words any more.
     If the words can be taken from the module they are put into the image's block (in memory), otherwise the image is returned
     unchanged and the radio stays off. The sentence never contains a word."""
     image = bytes(image)
@@ -97,10 +114,14 @@ def patch_image(image, current, known=None):
     if not block_is_empty(image):                     # a local test image that already carries its words: leave it alone
         return image, "Bluetooth radio data: already in the image."
     words, where = words_from_module(current, known)
+    if words is None and backups:
+        saved = backup_with_words(backups, known)
+        if saved is not None:
+            words, where = words_from_module(saved, known)[0], "backup"
     if words is None:
         return image, ("Bluetooth radio data: not found on this module (its firmware is a version this app does not know), "
                        "so the radio stays off. Everything else works.")
     out = bytearray(image)
     out[len(out) - BLOCK_SIZE:] = block_from_words(words)     # the end of the image: 0x25F00, or 0x2FF00 in the big one
-    src = "the module's own firmware" if where == "maker" else "the firmware already on the module"
+    src = {"maker": "the module's own firmware", "own": "the firmware already on the module", "backup": "your backup of the module's own firmware"}[where]
     return bytes(out), "Bluetooth radio data: taken from %s (it stays on this module)." % src

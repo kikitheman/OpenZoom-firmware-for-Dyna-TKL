@@ -65,9 +65,9 @@ python tools/make_theme.py --name "My Moon" --background sky.png --frames render
 | Colours | 254 for each tile. The tool cuts strips 40 pixels wide, so a wide picture gets more colours |
 | Speed | 20 pictures a second at most |
 
-**Large moving parts are slow.** How fast the screen can play depends on how many pixels move. With the screen firmware of release 1.0,
-*Cataclysm* (280 x 128 moving pixels) reaches only about 4 steps a second; the clock keeps the right time. Keep the moving part small, or use
-`--pace 2` and fewer pictures. Judge the speed on the keyboard, not in the preview.
+**Large moving parts are slower.** How fast the screen can play depends on how many pixels move. *Cataclysm* (280 x 128 moving pixels) reaches
+about 17 steps a second, measured on one keyboard; the clock always keeps the right time. If yours is slower than you like, make the moving part
+smaller, or use `--pace 2`. Judge the speed on the keyboard, not in the preview.
 
 ## What makes it look good
 - **Move little, and slowly.** One moving thing on a still background looks better than many, and runs faster.

@@ -90,3 +90,21 @@ def test_the_big_image_gets_its_block_at_its_own_end():
     out, _ = R.patch_image(b"\xff" * R.FW_BIG, bytes(current))
     assert len(out) == R.FW_BIG and out[-R.BLOCK_SIZE:] == block
     assert out[:-R.BLOCK_SIZE] == b"\xff" * (R.FW_BIG - R.BLOCK_SIZE)
+
+
+def test_a_module_that_lost_the_words_gets_them_from_the_users_backup(tmp_path):
+    stock, known = fake_stock()
+    ours = bytes(R.FW_BIG)                                        # an earlier OpenZoom image without the words
+    (tmp_path / "screen_firmware_backup_20261201_000000_aaaaaaaa.bin").write_bytes(stock)
+    (tmp_path / "screen_firmware_backup_20261202_000000_bbbbbbbb.bin").write_bytes(b"\x00" * R.FW_END)    # newer, but not one we know
+    (tmp_path / "notes.bin").write_bytes(stock)
+    out, note = R.patch_image(b"\xff" * R.FW_BIG, ours, known, str(tmp_path))
+    assert R.words_from_module(out) == (R.words_from_stock(stock, known), "own") and "backup" in note
+    assert out[:R.FW_BIG - R.BLOCK_SIZE] == b"\xff" * (R.FW_BIG - R.BLOCK_SIZE)
+
+
+def test_without_a_backup_the_image_stays_as_it_is(tmp_path):
+    image = b"\xff" * R.FW_BIG
+    for folder in (None, str(tmp_path), str(tmp_path / "missing")):
+        out, note = R.patch_image(image, bytes(R.FW_BIG), {"x"}, folder)
+        assert out == image and "stays off" in note
