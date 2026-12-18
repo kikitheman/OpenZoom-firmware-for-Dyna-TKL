@@ -8,8 +8,6 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
-## Unreleased
-
 ## v1.0.0 (Release 1.0, 2026-12-18)
 
 The first full release: a new PC app, animated themes up to 2 MB, and lower power use. This list covers everything new since v1.0.0-rc.9.
@@ -35,6 +33,7 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
   - *Desk and retro:* Ventura, Terminal window, Retro Desk, Pixel Arcade
   - *And:* Piri Piri, a cat with falling hearts
   - City night, Sakura and Synthwave stay, now with moving pictures. The other older picture designs were removed.
+- **Better colours in the 3D themes:** Cataclysm, Black Hole, Lone Black Hole, Shattered World and Shepherd Moon are closer to their original pictures, with less grain, at the same size. Send the theme again to see it.
 - **Things move behind the clock:** stars, snow, embers, ships, trains and planets pass behind the digits.
 - **Share themes:** export a finished theme to one `.ozt` file, and import themes from others. Files are checked and never run any code.
 - **Make your own:** a new tool, `tools/make_theme.py`, turns a background and a folder of rendered pictures into a theme. Guide: [Making complex animated themes](https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/make-complex-themes.md).
@@ -58,6 +57,9 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 - The processor rests between events and runs at 16 MHz while the display is off.
 
 ### Keyboard firmware
+- **Quicker after a break (2.4 GHz and Bluetooth):** on battery the radio now stays connected for 15 minutes after the last key (it was 10), also after Fn+Caps, so the first key is sent at once. Only then do the radio and the processor go to deep sleep.
+- **Faster connection after deep sleep:** the keyboard no longer waits fixed times while the radio starts. On 2.4 GHz that took 3.1 seconds before.
+- A deep sleep time you saved in the app still counts. To get the 15 minutes, set it under Keyboard settings, **Deep sleep after (min)**.
 - **New lighting effect, Theme picture:** the keys show the theme that is on the screen, every key one pixel, with its snow, rain, bats and ships moving over them. Choose it once on the Keyboard page; the lights then change with every theme you send. The keyboard stores it, so it goes on without the PC.
 - **Lower power use on battery:** the processor sleeps between key strokes and wakes at the press, the USB part switches off without a cable, and the lights' power is cut when you switch them off.
 - The screen can be updated from the app with every build.
@@ -78,8 +80,8 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 ### Please know
 - **Bluetooth to the screen needs a known screen version.** The app recognises the radio data of one version of the vendor's screen firmware so far. With another version, or without a backup of it, that link stays off; everything else works. Typing over Bluetooth and 2.4 GHz is not affected.
 - **The fast mode tests itself at every start** and stays at the old speed if the test fails. It has run on one screen so far.
-- **Not yet tested on a keyboard:** the Theme picture effect on battery and with themes sent over Bluetooth, replacing the vendor's screen firmware from the app, the screen firmware without the radio data, and the new battery savings over a longer time.
-- **Files replaced on 2026-12-18:** the first upload of this release had a slow screen firmware without the Bluetooth link, and the second one lacked the Theme picture effect. If you installed one of them, update the app, the keyboard and the screen again.
+- **Not yet tested on a keyboard:** the longer radio time and the faster connection after deep sleep (tested against a simulated radio only), the new colours of the 3D themes, the Theme picture effect on battery and with themes sent over Bluetooth, replacing the vendor's screen firmware from the app, the screen firmware without the radio data, and the new battery savings over a longer time.
+- **Files replaced on 2026-12-18:** the first upload of this release had a slow screen firmware without the Bluetooth link, the second one lacked the Theme picture effect, and the third one connected slowly after deep sleep. If you installed one of them, update the app, the keyboard and the screen again.
 - Tested on one keyboard with Windows 11. The app is not code-signed, so Windows may warn.
 
 ## Detailed changes in v1.0.0

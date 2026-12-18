@@ -27,9 +27,10 @@ Wire details for a driver: [protocol-specs.md](protocol-specs.md) Part A.
   cable in. The wireless choice stays saved. **Hot standby:** with the cable in, the last wireless host stays connected, so
   unplugging switches to wireless almost at once and the 2.4 GHz receiver does not need a replug (owner-tested).
 - Keys pressed before the link is up are dropped, not typed later (counter `dropped_keys` in the reset log).
-- Battery stages (`config.h`): lights off after 1 min on battery (`ZW_LIGHTS_MS`); after 10 min (`ZW_SLEEP_MS`, `ZW_DEEP_MS`) the
-  screen is off and the processor deep-sleeps (`zd_sleep.c`). The radio stays connected and idles itself
-  (`ZW_RADIO_DEEPSLEEP 0`, instant wake). Fn+Caps sleeps now. See [battery-optimizations.md](battery-optimizations.md).
+- Battery stages (`config.h`): lights off after 1 min on battery (`ZW_LIGHTS_MS`); after 10 min (`ZW_SLEEP_MS`) the
+  screen is off; the radio stays connected, so the first key is sent at once. After 15 min (`ZW_DEEP_MS`, or the time set in the PC app)
+  the radio disconnects and deep-sleeps, and so does the processor (`zd_sleep.c`); the next key then has to restart the radio and find
+  the host again. Fn+Caps switches lights and screen off now; the 15 min count from there. See [battery-optimizations.md](battery-optimizations.md).
 - NKRO: with NKRO on, the wireless path sends a 14-byte NKRO report plus a 6-key frame for usages above 0x67. Whether the module
   and hosts deliver more than 6 keys is untested. With NKRO off, every path sends the 6-key report.
 

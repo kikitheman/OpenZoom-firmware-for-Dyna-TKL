@@ -40,21 +40,17 @@
 // also what an unplugged cable looks like, so nothing would run on battery.
 // wireless.c takes over USB remote wakeup.
 #define NO_USB_STARTUP_CHECK
-// On battery only: put the radio into deep sleep after this much idle time (0 = never).
 // Processor deep sleep on battery. Off: after the idle time lights, screen and radio sleep, but the
 // processor keeps scanning keys, so a key press always wakes everything. Costs battery. 1 = old behaviour.
 #ifndef ZD_MCU_SLEEP
 #    define ZD_MCU_SLEEP 1
 #endif
-// Radio deep sleep on idle: 1.3 s lag on the first key. 0 (kept, owner 2026-12-07) = stay connected and let the module idle itself: instant wake.
-#define ZW_RADIO_DEEPSLEEP 0
-#define ZW_IDLE_TIMES "600" // seconds, as stock; the 60 s test worked (instant wake, owner 2026-12-07)
 #ifndef ZW_SLEEP_MS
 #    define ZW_SLEEP_MS (10UL * 60UL * 1000UL)
 #endif
 // Second stage on battery: radio deep sleep and processor sleep after this much idle time (0 = never).
 #ifndef ZW_DEEP_MS
-#    define ZW_DEEP_MS (10UL * 60UL * 1000UL)
+#    define ZW_DEEP_MS (15UL * 60UL * 1000UL) // until then the radio stays connected, so the first key is sent at once
 #endif
 // On battery the lights go off after this much idle time. The screen stays on until the deep sleep above
 // (a dark screen needs a keep-alive flicker, see docs/investigation-sleep-reset.md).

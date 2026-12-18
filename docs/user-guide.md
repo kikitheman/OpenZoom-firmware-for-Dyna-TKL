@@ -15,7 +15,7 @@ keyboard is supported. Licence: GPL-3.0-or-later.
 | 2.4 GHz with the original receiver | Works (basic use). Latency about the same as the original; long-run stability not yet measured |
 | Screen: on / off, menu by knob, status, GIF upload | Works (basic use) |
 | RGB lighting, Caps Lock LED | Works (basic use) |
-| Battery: lights off after 1 minute, deep sleep after 10 minutes | Works with 1-minute test timers; the 10-minute release timers still need a test |
+| Battery: lights off after 1 minute, deep sleep after 15 minutes | Works with 1-minute test timers; the release timers still need a test |
 | Deep sleep time set in the PC app, and the screen clock catching up after deep sleep | Works (owner 2026-12-08); long-sleep accuracy not measured |
 | More timers (lights off, screen off, Bluetooth dim), settings backup and restore, Enter DFU button in the PC app | Built, not yet tested on hardware |
 | Cable plug and unplug switches USB and wireless | Works |
@@ -43,7 +43,7 @@ The complete table, with hold times and test status, is in [keybindings.md](keyb
 | Fn+Win | Windows key lock on/off |
 | Fn+Q / Fn+W held 5 s | Windows / Mac layout (Alt and GUI swapped for Mac). Built, not tested |
 | Fn+Left Shift+R held 5 s | Factory reset (built, not tested; see keybindings.md for what it clears) |
-| Fn+Caps | Sleep now (on battery): lights and screen off at once, processor sleeps after a few seconds |
+| Fn+Caps | Sleep now (on battery): lights and screen off at once; radio and processor go to deep sleep 15 minutes later |
 | Fn+RShift+R | Restart the keyboard (does not enter flash mode) |
 | Fn+RShift+Esc | Restart the keyboard |
 

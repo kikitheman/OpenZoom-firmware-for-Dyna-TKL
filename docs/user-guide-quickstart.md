@@ -77,8 +77,8 @@ within 2 minutes, and wait. If the module runs another firmware, the app saves a
 
 ## Battery and sleep
 
-- On battery the lights go off after 1 minute without typing. After 10 minutes the screen, radio and processor go to deep sleep. Any key wakes the keyboard.
-- Fn+Caps sleeps at once. USB power keeps the keyboard awake.
+- On battery the lights go off after 1 minute without typing. After 10 minutes the screen goes off. After 15 minutes the radio and processor go to deep sleep. Any key wakes the keyboard; after a deep sleep it takes a moment to connect again.
+- Fn+Caps switches the lights and the screen off at once; deep sleep follows 15 minutes later. USB power keeps the keyboard awake.
 - Check the level with Fn+Insert. Charging status on the screen and a low-battery warning are not done yet (a low-battery banner exists on the screen **[not tested on hardware]**).
 - Wake after a long sleep, battery life and Bluetooth battery reporting to the computer are not yet tested.
 

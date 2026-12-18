@@ -102,7 +102,7 @@ def test_rgb():
 def test_tool():
     k = FakeKbd()
     v = V.Via(k)
-    assert v.tool_get() == {"usb_rate": 1, "debounce_ms": 5, "debounce_mode": 2, "deep_sleep_min": 10,
+    assert v.tool_get() == {"usb_rate": 1, "debounce_ms": 5, "debounce_mode": 2, "deep_sleep_min": 15,
                               "lights_s": 60, "screen_min": 0, "dim_s": 20}
     v.tool_set(V.TOOL_LIGHTS, 12)  # 12 x 5 s
     v.tool_set(V.TOOL_SCREEN, 7)

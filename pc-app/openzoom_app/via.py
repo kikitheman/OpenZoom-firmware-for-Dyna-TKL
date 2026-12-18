@@ -25,8 +25,8 @@ KB_UPTIME, KB_FIRMWARE_VERSION, KB_KEYCODES_VERSION = 0x01, 0x04, 0x06
 CH_TOOL, CH_RGB = 0, 3
 TOOL_VALUE_ID = 4  # zd_tune.c TUNE_VALUE_ID
 TOOL_USB_RATE, TOOL_DEBOUNCE_MS, TOOL_DEBOUNCE_MODE = 0, 1, 2
-TOOL_DEEP_SLEEP = 5  # OpenZoom addition: deep sleep minutes on battery (0 = firmware default 10)
-DEEP_SLEEP = {"default": 10, "max": 240}  # minutes (a dict: the test that bans command ids 0x0A/0x0B looks at int constants)
+TOOL_DEEP_SLEEP = 5  # OpenZoom addition: deep sleep minutes on battery (0 = firmware default 15)
+DEEP_SLEEP = {"default": 15, "max": 240}  # minutes (a dict: the test that bans command ids 0x0A/0x0B looks at int constants)
 TOOL_LIGHTS, TOOL_SCREEN, TOOL_DIM = 6, 7, 8  # OpenZoom additions, stored in 5 s steps (lights), minutes (screen), seconds (BT dim)
 TIMERS = {"lights_default_s": 60, "lights_max_s": 1275, "lights_step_s": 5, "screen_max_min": 240, "dim_default_s": 20, "dim_max_s": 255}  # screen 0 = firmware default (3 min on Bluetooth, 10 min otherwise)
 SOCD_VALUE_ID = 5  # zd_tune.c SOCD_VALUE_ID: sub 0 = [mode, enabled], sub 1..4 = pair [key a, key b]

@@ -487,6 +487,10 @@ static uint32_t deep_ms(void) {
     return m ? (uint32_t)m * 60000UL : (uint32_t)ZW_DEEP_MS;
 }
 
+uint32_t zw_deep_seconds(void) {
+    return deep_ms() / 1000UL;
+}
+
 // The screen goes off at the normal time, or at the deep sleep time when that is shorter (the processor only sleeps after the
 // screen is off).
 static uint32_t screen_off_ms(uint32_t normal) {
@@ -518,8 +522,9 @@ bool zw_battery_lights_idle(void) {
 #endif
 }
 
+// Counted from the last input also after Fn+Caps (which switches lights and screen off at once): a radio that was put to sleep
+// has to restart and find its receiver again, and that delay would hit every key press that ends a short sleep.
 bool zw_battery_deep_idle(void) {
-    if (sleep_requested && !vbus && !charging) return true;
     uint32_t d = deep_ms();
     return d > 0 && !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && last_input_activity_elapsed() > d;
 }

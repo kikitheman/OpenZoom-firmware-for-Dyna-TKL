@@ -21,7 +21,7 @@ Status 2026-12-07. The stages below are implemented and tested on hardware (basi
 - The radio module reports the battery level itself (`+BATSTATE`); the MCU does not measure the battery.
 
 ## Owner priorities
-8000 mAh battery. Lights off after 1 min idle on battery (at full set brightness while on). Deep sleep after 10 min. The most
+8000 mAh battery. Lights off after 1 min idle on battery (at full set brightness while on). Deep sleep after 15 min. The most
 used mode is 2.4 GHz for gaming, so latency on 2.4 GHz comes before battery life: no change may add latency or link drops
 there.
 
@@ -31,15 +31,19 @@ there.
 | Idle yield | After 10 s without key or knob input the main loop sleeps 250 us (2.4 GHz) or 1 ms (other modes) per pass; the first key waits for the end of the current sleep. Never on cable | `ZD_IDLE_YIELD`, `ZD_IDLE_FAST_MS`, `ZD_IDLE_SLEEP_US`, `ZD_IDLE_SLEEP_24G_US` | Tested on hardware (first key after idle instant); saving not measured |
 | Lights off | After 1 min the RGB supply is switched off; any key, the knob or the cable wakes it | `ZW_LIGHTS_MS` | Tested on hardware |
 | Screen off | After 10 min (3 min on Bluetooth) the screen is switched off; a key brings it back | `ZW_SLEEP_MS`, `ZW_BT_SCREEN_MS` | Tested on hardware (1-minute timers) |
-| Deep sleep | After 10 min the processor deep-sleeps; wake by key, knob or USB power. The radio stays connected and idles itself | `ZW_DEEP_MS`, `ZD_MCU_SLEEP`, `zd_sleep.c` | Tested on hardware with 1-minute timers; the 10-minute release timers were not re-run |
-| Sleep now | Fn+Caps | `ZD_SLEEP` | Tested before a later fix; the fix is built |
+| Deep sleep | After 15 min (10 min until 2026-12-18) the radio disconnects and deep-sleeps, then the processor; wake by key, knob or USB power. Until then the radio stays connected | `ZW_DEEP_MS`, `ZD_MCU_SLEEP`, `zd_sleep.c` | Tested on hardware with 1-minute timers; the 10-minute release timers were not re-run |
+| Sleep now | Fn+Caps: lights and screen off at once, radio and processor after the deep sleep time | `ZD_SLEEP` | Tested before a later fix; the fix is built |
 | Key-wake wait (2026-12-18) | Whenever no key is down and the radio has nothing to send, the processor sleeps (WFE) up to 1 ms per pass, also between key strokes while typing. All columns are low meanwhile, so a key, the knob, USB power or a byte from the radio or screen ends it at once; before, the processor ran at full speed for the first 10 s (3 s on Bluetooth) and a key then waited for the end of a timed sleep. Uses the pin events of the deep sleep. While a key is held the loop runs as before | `ZD_KEY_WAKE_US`, `zd_key_wait()` | Compiles; scan after the wait checked in the electrical model (`tests/scan`). **Not tested on hardware** |
 | LED data timer off (2026-12-18) | TMR10 and the DMA loop it paces stop while the LED supply is off. The supply is now also cut on battery when the user has switched the lights off (before: LEDs black but powered until the 1 min timer) | `led_power_off()`, `sleep_task()` | Compiles. **Not tested on hardware** |
 | USB off (2026-12-18) | 2 s after the cable left, the USB driver stops and the high-speed transceiver goes to low power (ChibiOS routine `at32_reduce_power_consumption`); it starts afresh when USB power is back, the path already used after a deep sleep | `ZD_USB_OFF_MS`, `usb_off_task()` | Compiles. **Not tested on hardware** |
 | Bluetooth-only savings | Earlier idle yield (3 s), slower scan after 30 s, lights dim to 25 % after 20 s, screen off after 3 min | [bluetooth-battery.md](bluetooth-battery.md) | Built, not measured |
 
-Radio idle time `AT+IDLETIMES=600` is kept; the module wakes instantly. Radio deep sleep on idle (`ZW_RADIO_DEEPSLEEP 1`) costs
-about 1.3 s on the first key and is off.
+The module's own idle time is set to `AT+IDLETIMES=600` and then to one minute more than the deep sleep time (if the module refuses that,
+600 stays in force; the unit is taken to be seconds, not confirmed). Waking the radio from deep sleep took 3.1 s
+to the link on 2.4 GHz (`wake_link_ms`, two wakes, 2026-12-18). The quick start made since (`quick_script`, `wireless_radio.c`) drops our fixed
+waits: it starts at the module's boot line, skips the queries, and takes the connect event at once. Against a simulated module
+(`pc-app/tests/test_radio_wake.py`) 1865 ms became 364 ms; **not measured on hardware**. Earlier versions of this page said the radio stayed connected in deep sleep;
+the firmware did disconnect it.
 
 ## Not done
 - Charging status indicator, low-battery warning, 80 % charge limit (no control path found).

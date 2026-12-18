@@ -57,6 +57,11 @@
 #define PAIRING_GIVE_UP_MS 120000     // spec A.4 ("about 120 s", not measured); GAP: our own timer
 #define SWITCH_EVENT_IGNORE_MS 800    // spec A.5
 #define MISSED_EVENT_CHECK_MS 1500    // spec A.6
+// Wake from the module's deep sleep (DESIGN, 2026-12-18): it took 3.1 s to the link (trace, 2.4 GHz). See g.quick.
+#define QUICK_CHECK_MS 250            // first AT+CONN? after AT+CONN, in case the connect event was missed
+#define QUICK_RECHECK_MS 500          // and again this often while connecting
+#define QUICK_BATTERY_MS 2000         // battery query this long after the start instead of inside it
+#define IDLELONG_DELAY_MS 3000        // longer module idle time, sent this long after the link is up
 #define LEDPAGE_DELAY_MS 150          // spec A.6
 #define BATTERY_REFRESH_MS 60000      // spec A.6
 #define RECONNECT_MIN_INTERVAL_MS 2000 // spec A.6
@@ -118,6 +123,7 @@ typedef enum {
     OP_NAME_BASE,
     OP_AUTOIDLE,
     OP_IDLETIMES,
+    OP_IDLELONG, // the same command with a time longer than our own deep sleep timer
     OP_VIDPID,
     OP_EVENT,
     OP_MODULETYPE,
@@ -132,6 +138,7 @@ typedef enum {
     OP_LEDPAGE,
     OP_DISCONN,
     OP_DEEPSLEEP,
+    OP_QUICK_AT,   // alive check in a quick start: the module may still be booting, so ask often
     OP_WAKE_AT,    // "AT" sent before a frame when the module said it was idle
     OP_COUNT
 } op_t;
@@ -149,6 +156,7 @@ static const op_info_t op_info[OP_COUNT] = {
     [OP_NAME_BASE] = {X_OK, SCRIPT_TRIES, SCRIPT_TIMEOUT_MS, true},
     [OP_AUTOIDLE]  = {X_OK, SCRIPT_TRIES, SCRIPT_TIMEOUT_MS, true},
     [OP_IDLETIMES] = {X_OK, SCRIPT_TRIES, SCRIPT_TIMEOUT_MS, true},
+    [OP_IDLELONG]  = {X_OK, 1, 200, false}, // only 600 is known to be accepted: a refusal leaves that in force
     [OP_VIDPID]    = {X_OK, SCRIPT_TRIES, SCRIPT_TIMEOUT_MS, true},
     [OP_EVENT]     = {X_OK, SCRIPT_TRIES, SCRIPT_TIMEOUT_MS, true},
     [OP_MODULETYPE] = {X_OK, SCRIPT_TRIES, SCRIPT_TIMEOUT_MS, true},
@@ -163,6 +171,7 @@ static const op_info_t op_info[OP_COUNT] = {
     [OP_LEDPAGE]   = {X_LEDPAGE, 1, QUERY_LEDPAGE_TIMEOUT_MS, false},
     [OP_DISCONN]   = {X_OK, 2, 300, false},                                       // spec A.6
     [OP_DEEPSLEEP] = {X_NONE, 1, DEEPSLEEP_HOLD_MS, false},
+    [OP_QUICK_AT]  = {X_OK, 10, 100, true},
     [OP_WAKE_AT]   = {X_OK, 1, WAKE_AT_TIMEOUT_MS, false},
 };
 
@@ -170,6 +179,12 @@ static const op_info_t op_info[OP_COUNT] = {
 static const op_t start_script[] = {
     OP_AT,        OP_VERSION,  OP_NAME_BASE, OP_AUTOIDLE, OP_IDLETIMES, OP_VIDPID,
     OP_EVENT,     OP_MODULETYPE, OP_KEYBOARDQ, OP_BATCHARGE, OP_BATSTATE,
+};
+
+// After a wake: the settings only. Version, channel query and battery level are not needed to send keys; the battery level is
+// asked for later, and a failure falls back to the full script.
+static const op_t quick_script[] = {
+    OP_QUICK_AT, OP_AUTOIDLE, OP_IDLETIMES, OP_VIDPID, OP_EVENT, OP_MODULETYPE, OP_BATCHARGE,
 };
 
 // ---------------------------------------------------------------- state
@@ -205,9 +220,11 @@ static struct {
     uint32_t  link_since;
     uint8_t   fail_count;
     bool      in_script;
+    bool      quick;     // started by a wake from module deep sleep, until the link is up
     bool      sleep_req;
     bool      sleeping; // DISCONN / DEEPSLEEP sequence queued or running
     bool      uart_up;
+    bool      booted;    // "System is up" seen since the reset pulse
     uint32_t  setup_done_ms;
     uint32_t  quiet_until;
 
@@ -222,6 +239,8 @@ static struct {
     uint32_t last_conn_req_ms;
     bool     mod_idle;
     bool     power_dirty;
+    bool     idlelong_pending;
+    uint32_t idlelong_due;
     bool     ledpage_pending;
     uint32_t ledpage_due;
     uint32_t bat_due;
@@ -347,11 +366,17 @@ static void build_cmd(char *b, size_t n) {
     uint8_t ch = cmd.arg;
     switch (cmd.op) {
         case OP_AT:
+        case OP_QUICK_AT:
         case OP_WAKE_AT: snprintf(b, n, "AT"); break;
         case OP_VERSION: snprintf(b, n, "AT+VERSION?"); break;
         case OP_NAME_BASE: snprintf(b, n, "AT+NAME=%s", RADIO_NAME_BASE); break;
         case OP_AUTOIDLE: snprintf(b, n, "AT+AUTOIDLE=%s", (zw_usb_power() || zw_is_charging()) ? "DISABLE" : "ENABLE"); break;
         case OP_IDLETIMES: snprintf(b, n, "AT+IDLETIMES=600"); break;
+        case OP_IDLELONG: { // GUESS: the unit is seconds. One minute more than our own timer, so the module does not idle first
+            uint32_t s = zw_deep_seconds() + 60;
+            snprintf(b, n, "AT+IDLETIMES=%lu", (unsigned long)(s < 600 ? 600 : s));
+            break;
+        }
         case OP_VIDPID: snprintf(b, n, "AT+VIDPID=5542C987"); break;
         case OP_EVENT: snprintf(b, n, "AT+EVENT=00FF"); break;
         case OP_MODULETYPE: snprintf(b, n, "AT+MODULETYPE=09"); break;
@@ -386,7 +411,8 @@ static void on_fatal(uint32_t now);
 
 static void enqueue_select_tail(void) {
     step_push(OP_KEYBOARD, g.channel);
-    step_push(OP_NAME_CH, g.channel);
+    // The name matters to Bluetooth hosts and while pairing, not for going back to the 2.4 GHz receiver.
+    if (!g.quick || g.pair_req || g.channel != ZW_CH_24G) step_push(OP_NAME_CH, g.channel);
     step_push(g.pair_req ? OP_DISCOVER : OP_CONN, 0);
     g.pair_req = false;
 }
@@ -396,7 +422,7 @@ static void script_done(uint32_t now) {
     g.fail_count    = 0;
     g.setup_done_ms = now;
     g.power_dirty   = false; // the script just sent the current power state
-    g.bat_due       = now + BATTERY_REFRESH_MS;
+    g.bat_due       = now + (g.quick ? QUICK_BATTERY_MS : BATTERY_REFRESH_MS);
     g.switch_ms     = now;
     set_link(ZW_LINK_DOWN, now);
     enqueue_select_tail();
@@ -413,7 +439,7 @@ static void cmd_finish(bool ok, uint32_t now) {
             case OP_CONN:
                 set_link(ZW_LINK_CONNECTING, now);
                 g.connq_pending = true;
-                g.connq_due     = now + MISSED_EVENT_CHECK_MS;
+                g.connq_due     = now + (g.quick ? QUICK_CHECK_MS : MISSED_EVENT_CHECK_MS);
                 break;
             case OP_DISCOVER:
                 set_link(ZW_LINK_PAIRING, now);
@@ -482,6 +508,7 @@ static void begin_start(void) {
 }
 
 static void on_fatal(uint32_t now) {
+    g.quick     = false; // next start with the full script
     g.sq_n      = 0;
     g.in_script = false;
     g.fail_count++;
@@ -506,17 +533,22 @@ static void phase_poll(uint32_t now) {
         case PH_RESET_LOW:
             if ((uint32_t)(now - g.phase_t0) >= RST_LOW_MS) {
                 gpio_write_pin_high(RADIO_RESET_PIN);
+                g.booted   = false;
                 g.phase    = PH_RESET_SETTLE;
                 g.phase_t0 = now;
             }
             break;
         case PH_RESET_SETTLE:
-            if ((uint32_t)(now - g.phase_t0) >= RST_SETTLE_MS) {
+            if ((uint32_t)(now - g.phase_t0) >= RST_SETTLE_MS || (g.quick && g.booted)) {
                 g.phase     = PH_RUN;
                 g.line_n    = 0; // discard anything half-received during the reset
                 g.in_script = true;
                 g.power_dirty = false;
-                for (uint8_t i = 0; i < sizeof start_script / sizeof start_script[0]; i++) step_push(start_script[i], 0);
+                if (g.quick) {
+                    for (uint8_t i = 0; i < sizeof quick_script / sizeof quick_script[0]; i++) step_push(quick_script[i], 0);
+                } else {
+                    for (uint8_t i = 0; i < sizeof start_script / sizeof start_script[0]; i++) step_push(start_script[i], 0);
+                }
             }
             break;
         case PH_RETRY_WAIT:
@@ -540,6 +572,7 @@ static bool ensure_awake(void) {
     g.sleep_req = false;
     if (g.sleeping || g.phase == PH_ASLEEP || g.phase == PH_RETRY_WAIT) {
         g.fail_count = 0;
+        g.quick = g.sleeping || g.phase == PH_ASLEEP;
         begin_start();
         g.woke_at = timer_read32() | 1; // begin_start() does not touch it; never 0
         return true;
@@ -679,6 +712,9 @@ static void tx_pump(uint32_t now) {
 
 static void set_up(uint32_t now) {
     g.connq_pending = false;
+    g.quick         = false;
+    g.idlelong_pending = true;
+    g.idlelong_due     = now + IDLELONG_DELAY_MS;
     set_link(ZW_LINK_UP, now);
     g.ledpage_pending = true; // spec A.6: ask for LEDs after link-up
     g.ledpage_due     = now + LEDPAGE_DELAY_MS;
@@ -694,7 +730,10 @@ static void handle_event(uint32_t bits, uint32_t now) {
     // GAP: link events before the start script has finished are ignored; AT+CONN? settles them.
     if (g.phase != PH_RUN || g.in_script || g.sleeping) return;
     if (!(bits & EVT_LINK_MASK)) return;
-    if ((uint32_t)(now - g.switch_ms) < SWITCH_EVENT_IGNORE_MS) return; // spec A.5
+    // Spec A.5: after a host change, events may still be about the old host. After a wake there is no old link (the module was
+    // just reset), so a connect event that follows our AT+CONN counts at once.
+    bool fresh = g.quick && g.link == ZW_LINK_CONNECTING && (bits & EVT_CONNECTED);
+    if (!fresh && (uint32_t)(now - g.switch_ms) < SWITCH_EVENT_IGNORE_MS) return;
 
     // GAP: loss/down bits are acted on only while the link is UP; while CONNECTING or PAIRING
     // the module may report advertising bits (0x02) that must not cancel the attempt.
@@ -744,6 +783,7 @@ static void on_boot_banner(uint32_t now) {
 static void handle_line(const char *l, uint32_t now) {
     zd_rlog_add(1, l);
     if (!strncmp(l, "System is up", 12)) {
+        g.booted = true;
         on_boot_banner(now);
         return;
     }
@@ -851,6 +891,8 @@ static void run_jobs(uint32_t now) {
     if (g.power_dirty) { // spec A.4: resend both after a power change
         g.power_dirty = false;
         step_push(OP_AUTOIDLE, 0);
+        g.idlelong_pending = true; // the sleep time may have been changed over the cable
+        g.idlelong_due     = now + IDLELONG_DELAY_MS;
         step_push(OP_BATCHARGE, 0);
         return;
     }
@@ -862,7 +904,8 @@ static void run_jobs(uint32_t now) {
         return;
     }
     if (g.connq_pending && reached(now, g.connq_due)) {
-        g.connq_pending = false; // GAP: one check only
+        g.connq_pending = g.quick && g.link == ZW_LINK_CONNECTING; // GAP: one check only, except after a wake
+        g.connq_due     = now + QUICK_RECHECK_MS;
         // Not while PAIRING (2026-12-07): on 2.4 GHz the module sat discoverable but the receiver only paired
         // after a replug; the first driver did no query in that state either.
         if (g.link == ZW_LINK_CONNECTING) step_push(OP_CONNQ, 0);
@@ -871,6 +914,11 @@ static void run_jobs(uint32_t now) {
     if (g.ledpage_pending && reached(now, g.ledpage_due) && g.link == ZW_LINK_UP && query_may_start(now, g.ledpage_due)) {
         g.ledpage_pending = false;
         step_push(OP_LEDPAGE, 0);
+        return;
+    }
+    if (g.idlelong_pending && reached(now, g.idlelong_due) && g.link == ZW_LINK_UP && query_may_start(now, g.idlelong_due)) {
+        g.idlelong_pending = false;
+        step_push(OP_IDLELONG, 0);
         return;
     }
     // Hot standby (owner request 2026-12-07): with the cable in, keep the wireless link up so

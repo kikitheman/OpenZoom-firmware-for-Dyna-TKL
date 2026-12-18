@@ -41,9 +41,10 @@ uint8_t   zw_selected_channel(void);   // ZW_CH_USB or the chosen wireless chann
 uint8_t   zw_radio_channel(void);      // wireless channel the radio is set to
 bool      zw_output_is_wireless(void); // where key reports go right now
 zw_link_t zw_link_state(void);
-void      zw_request_sleep(bool on);    // Fn+Caps: sleep now on battery; false cancels
+void      zw_request_sleep(bool on);    // Fn+Caps: lights and screen off now on battery; false cancels
 bool      zw_battery_lights_idle(void); // on battery and untouched for ZW_LIGHTS_MS: lights off
 bool      zw_sleep_requested(void);
+uint32_t  zw_deep_seconds(void);        // the idle time before that, in seconds
 bool      zw_battery_deep_idle(void);   // on battery and untouched for ZW_DEEP_MS: radio and processor sleep
 bool      zw_battery_idle(void);        // on battery and untouched for ZW_SLEEP_MS
 bool zw_on_battery(void);    // no USB power, not charging, no USB host
