@@ -35,6 +35,7 @@ ROLL, BEAM, FALL = 0.0, 2.4, 2.7        # how far the picture is turned; how muc
 HALO = 0.0                              # the light of the arch, repeated below the hole (not physics: there it is only a thin line)
 GLOW = ((2.0, 0.22), (7.0, 0.30))      # the bloom around bright gas: (radius, strength)
 ROUGH = 4.2                             # the contrast of the streaks
+RING = (0.85, 0.0012)                   # the thin ring of light at the shadow: its strength and width (radians)
 THIN = False                            # the outer edge of the disk lets the sky through
 SKY = None                              # a function (x, y) -> (r, g, b) for the sky, instead of the plain haze
 
@@ -94,7 +95,7 @@ def trace(sx, sy, at_x, at_y):
     da = alpha - B.ALPHA_C                                    # the photon ring: light that went around the hole
     if da > -0.0004:
         side = 0.62 + 0.38 * sx / rho
-        v = side * (0.85 * math.exp(-(max(da, 0.0) / 0.0012) ** 2) + 0.10 * math.exp(-(max(da, 0.0) / 0.011) ** 2))
+        v = side * (RING[0] * math.exp(-(max(da, 0.0) / RING[1]) ** 2) + 0.10 * math.exp(-(max(da, 0.0) / 0.011) ** 2))
         light = [p + v * q for p, q in zip(light, (255.0, 226.0, 178.0))]
     return hits, light
 

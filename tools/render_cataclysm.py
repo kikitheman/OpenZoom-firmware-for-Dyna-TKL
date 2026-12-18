@@ -36,6 +36,8 @@ B.ALPHA_IDX = (B.NA - 1) / B.ALPHA_MAX
 B._RAMP[:] = [(0.0, (0, 0, 0)), (0.10, (44, 14, 6)), (0.28, (128, 52, 20)), (0.50, (214, 112, 48)), (0.72, (250, 178, 108)), (0.90, (255, 222, 172)), (1.0, (255, 243, 220))]
 D.ROLL, D.BEAM, D.FALL, D.HALO, D.EXPO, D.TURN = TILT, 1.3, 2.1, 0.80, 3.4, 0.42
 D.THIN = True
+D.K = 6                                                         # 36 samples a pixel, and a softer thin ring of light: it must not break into dots
+D.RING = (0.46, 0.0062)
 D.GLOW = ((1.4, 0.16), (6.0, 0.26), (20.0, 0.46))
 B.build_stars = lambda: ({}, 1.0)                               # its own sky, below
 
@@ -87,7 +89,7 @@ def finish(job):
     """As in render_black_hole_disk.py, but crisper, and the glow stays out of the black middle."""
     raw, shade, cap = job
     im = Image.frombytes("RGB", (W, H), raw)
-    sharp = im.filter(ImageFilter.UnsharpMask(0.8, 40, 0))
+    sharp = im.filter(ImageFilter.UnsharpMask(0.8, 28, 0))
     bright, glow = im.point(lambda v: max(0, v - 80)), Image.new("RGB", (W, H))
     for radius, part in D.GLOW:
         glow = ImageChops.screen(glow, bright.filter(ImageFilter.GaussianBlur(radius)).point(lambda v, part=part: round(v * part)))
@@ -107,11 +109,13 @@ D.finish = finish
 
 
 # ---------------------------------------------------------------- the asteroid
-AX, AY, AR, SIZE, KA = 80.0, 117.0, 25.0, 70, 4
-SUN, FILL = norm((0.70, 0.46, 0.55)), norm((-0.45, 0.72, 0.53))
+AX, AY, AR, SIZE, KA = 80.0, 117.0, 25.0, 70, 5
+SUN, FILL = norm((0.80, 0.46, 0.34)), norm((-0.62, 0.48, 0.45))        # the disk lights it from the right; a faint blue from the nebula
 _r = random.Random(41)
 PLATES = [(norm((_r.gauss(0, 1), _r.gauss(0, 1), _r.gauss(0, 1) + 0.35)), _r.random()) for _ in range(30)]
 FACES = [(norm((_r.gauss(0, 1), _r.gauss(0, 1), _r.gauss(0, 1))), _r.uniform(0.70, 1.0)) for _ in range(30)]
+PITS = [(norm(c), size) for c, size in (((-0.42, 0.50, 0.80), 0.30), ((-0.10, -0.62, 0.80), 0.24), ((-0.75, -0.15, 0.66), 0.22), ((0.12, 0.80, 0.58), 0.20),
+                                        ((-0.30, 0.02, 0.97), 0.17), ((-0.55, -0.60, 0.60), 0.16), ((0.30, -0.80, 0.50), 0.15), ((-0.15, 0.30, 0.95), 0.10))]      # craters: place, radius
 TORN = norm((0.62, 0.22, 0.75))                                     # the middle of the hole in its side
 LAVA = ((0.0, (30, 6, 3)), (0.30, (146, 24, 6)), (0.58, (240, 86, 14)), (0.82, (255, 178, 62)), (1.0, (255, 250, 226)))
 
@@ -151,6 +155,12 @@ def field(p):
             total += math.exp(-30.0 * d / v)
     rad = min(1.06, -math.log(total) / 30.0) + 0.13
     rad += 0.13 * (noise(u[0] * 4.2, u[1] * 4.2, u[2] * 4.2) - 0.5) + 0.08 * (noise(u[0] * 9.5, u[1] * 9.5, u[2] * 9.5) - 0.5)
+    for c, size in PITS:
+        v = dot(u, c)
+        if v > 0.90:
+            d = math.sqrt(max(0.0, 2.0 - 2.0 * v)) / size
+            if d < 1.5:                                                 # a bowl with a raised rim
+                rad += size * (0.16 * math.exp(-((d - 1.05) / 0.17) ** 2) - 0.36 * (1.0 - smooth(0.25, 1.0, d)))
     number, edge, torn = crust(u)
     near = smooth(-0.1, 0.9, dot(u, TORN))
     rad += 0.10 * near * (number - 0.3)
@@ -184,8 +194,15 @@ def rock_row(job):
             p, e = (x, y, lo), 0.025
             f0 = field(p)
             n = [field((x + e, y, lo)) - f0, field((x, y + e, lo)) - f0, field((x, y, lo + e)) - f0]
-            u = norm(p)
-            for scale, depth in ((7.0, 0.008), (15.0, 0.008), (31.0, 0.005)):              # rough stone
+            u, flat = norm(p), norm(n)
+            lit, t = 1.0, 0.05                                          # does something stand between here and the disk? soft at the edge of the shadow
+            while t < 0.75 and lit > 0.02:
+                d = field([a + b * t for a, b in zip(p, SUN)])
+                lit = min(lit, max(0.0, 0.5 + 7.0 * d / t))
+                t += max(0.05, 0.6 * d)
+            lit = min(1.0, lit)
+            open_ = 1.0 - min(1.0, sum(max(0.0, d - field([a + b * d for a, b in zip(p, flat)])) * w for d, w in ((0.05, 5.0), (0.13, 2.6), (0.28, 1.3))))      # narrow places are darker
+            for scale, depth in ((7.0, 0.008), (15.0, 0.007), (31.0, 0.003)):              # rough stone
                 here = noise(u[0] * scale, u[1] * scale, u[2] * scale)
                 for i in range(3):
                     v = [a * scale + 0.35 * (i == j) for j, a in enumerate(u)]
@@ -194,10 +211,14 @@ def rock_row(job):
             number, edge, torn = crust(u)
             near = smooth(-0.25, 0.85, dot(u, TORN))
             tone = (0.62 + 0.5 * noise(u[0] * 5 + 3, u[1] * 5, u[2] * 5)) * (0.82 + 0.3 * number) * (0.8 + 0.4 * noise(u[0] * 19, u[1] * 19, u[2] * 19))
-            day, dim = max(0.0, dot(n, SUN)), max(0.0, dot(n, FILL))
-            c = [b * tone * (1.15 * day ** 1.3 * w + 0.62 * dim ** 1.6 * f) + 3 for b, w, f in zip((106, 97, 91), (1.14, 0.92, 0.74), (0.90, 0.95, 1.06))]
+            day, dim = max(0.0, dot(n, SUN)) ** 0.9 * lit, (0.35 + 0.65 * max(0.0, dot(n, FILL))) * open_
+            c = [b * tone * (day * w + dim * f) * (0.45 + 0.55 * open_) + 2 for b, w, f in zip((122, 113, 107), (2.15, 1.60, 1.18), (0.20, 0.25, 0.36))]
+            to = [1.18 * a - b for a, b in zip(TORN, p)]                # the molten inside lights the edges around it
+            far = math.sqrt(dot(to, to)) or 1e-6
+            warm = 0.75 * max(0.0, dot(n, to) / far + 0.15) / (1.0 + (far / 0.34) ** 2)
+            c = [a + tone * warm * b for a, b in zip(c, (255, 112, 34))]
             rim = max(0.0, 1.0 - n[2]) ** 3 * smooth(0.1, 0.9, n[0] * 0.83 + n[1] * 0.55)       # the light of the disk along the edge
-            c = [a + b * rim for a, b in zip(c, (170, 92, 40))]
+            c = [a + b * rim for a, b in zip(c, (210, 124, 62))]
             crack = 1.0 - smooth(0.0, 0.03 + 0.075 * near, edge)
             heat = max(crack * (0.16 + 0.76 * near) * smooth(-0.45, 0.10, dot(u, TORN)), torn * (0.62 + 0.55 * noise(u[0] * 8, u[1] * 8, u[2] * 8)))
             if heat > 0.04:
@@ -217,8 +238,8 @@ ROCK, TURNS = 40, 48
 
 def stone_job(job):
     seed, i = job
-    S.LIGHT = norm((0.66, 0.44, 0.60))
-    return S.body_frame(ROCK, S.facets(seed, 7), S.craters(seed + 1, 8, 0.10, 0.36, 2), 2 * math.pi / 3 * i / TURNS, (1.2, 0.85, 1.05), 0.5 + seed % 3, (150, 122, 102), 1.05)
+    S.LIGHT = norm((0.80, 0.46, 0.36))
+    return S.body_frame(ROCK, S.facets(seed, 7), S.craters(seed + 1, 8, 0.10, 0.36, 2), 2 * math.pi / 3 * i / TURNS, (1.2, 0.85, 1.05), 0.5 + seed % 3, (150, 134, 122), 1.35)
 
 
 # ---------------------------------------------------------------- the ship: flat pieces in space, lit and painted back to front
@@ -246,7 +267,7 @@ def ship(level, flame):
         faces.append(([(6.4, 0.9 * s, 2.0), (3.2, 1.2 * s, 2.5), (2.4, 0, 3.2), (6.6, 0, 2.4)], (40, 66, 96)))
     im = Image.new("RGBA", (w * k, h * k), (0, 0, 0, 0))
     draw = ImageDraw.Draw(im)
-    at = lambda p: ((w / 2 - 2 + p[0] * 1.18) * k, (h / 2 - p[1] * 1.18) * k)
+    at = lambda p: ((w / 2 - 2 + p[0] * 1.28) * k, (h / 2 - p[1] * 1.28) * k)
     todo = []
     for points, colour in faces:
         v = [view(p) for p in points]
@@ -254,7 +275,7 @@ def ship(level, flame):
         n = norm(S.cross(a, b))
         if n[2] < 0:
             n = tuple(-q for q in n)
-        shade = 1.0 if colour[0] == 255 else 0.10 + 0.72 * max(0.0, dot(n, sun)) + 0.16 * max(0.0, dot(n, fill))
+        shade = 1.0 if colour[0] == 255 else 0.07 + 0.95 * max(0.0, dot(n, sun)) ** 1.2 + 0.14 * max(0.0, dot(n, fill))
         shine = max(0.0, dot(n, norm((sun[0], sun[1], sun[2] + 1.0)))) ** 18 * (colour[0] != 255)
         warm = max(0.0, dot(n, norm((-0.8, 0.45, 0.1)))) * (colour[0] != 255)             # from the disk
         colour_ = tuple(min(255, round(c * (shade + 0.5 * warm * w) + 120 * shine)) for c, w in zip(colour, (1.5, 0.85, 0.4)))
@@ -263,13 +284,13 @@ def ship(level, flame):
         draw.polygon(v, fill=colour + (255,))
         draw.line(v + v[:1], fill=tuple(round(c * 0.62) for c in colour) + (255,), width=2)
     grain, r = im.load(), random.Random(3)                                  # panels: blocks of slightly other grey, with seams
-    tones = [[r.uniform(0.80, 1.14) for _ in range(64)] for _ in range(64)]
+    tones = [[r.uniform(0.93, 1.06) for _ in range(64)] for _ in range(64)]
     for y in range(im.height):
         for x in range(im.width):
             p = grain[x, y]
             if p[3]:
                 a, b = (x + y // 3) // 13, (y - x // 3) // 11 + 20
-                v = tones[a % 64][b % 64] * (0.72 if (x + y // 3) % 13 == 0 or (y - x // 3) % 11 == 0 else 1.0)
+                v = tones[a % 64][b % 64] * (0.86 if (x + y // 3) % 13 == 0 or (y - x // 3) % 11 == 0 else 1.0)
                 grain[x, y] = tuple(min(255, round(q * v)) for q in p[:3]) + (255,)
     hot = Image.new("RGB", im.size)
     d = ImageDraw.Draw(hot)
@@ -284,6 +305,9 @@ def ship(level, flame):
     size = (w, h)
     hot = hot.filter(ImageFilter.GaussianBlur(3)).resize(size, Image.BOX)
     hot = ImageChops.add(hot, hot.filter(ImageFilter.GaussianBlur(2.4)).point(lambda v: min(255, round(v * 1.5))))
+    fade = Image.new("L", size)                                         # the glow ends softly at the edge of this little picture
+    fade.putdata([round(255 * min(1.0, min(x, w - 1 - x, y, h - 1 - y) / 8.0)) for y in range(h) for x in range(w)])
+    hot = ImageChops.multiply(hot, Image.merge("RGB", (fade,) * 3))
     return im.convert("RGBa").resize(size, Image.BOX).convert("RGBA"), hot
 
 

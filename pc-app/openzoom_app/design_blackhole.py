@@ -10,7 +10,7 @@ from .designkit import CENTRE, LEFT, design
 from .designs import SANS, CLOCKF
 
 ASSETS = os.path.join(os.path.dirname(__file__), "assets")
-FRAMES, ROW = 64, 8                                    # the sheet, as tools/render_black_hole_disk.py writes it
+FRAMES, ROW = 64, 8                                    # the sheet, as tools/render_black_hole_disk.py writes it (colours: tools/mix_colours.py)
 BOX = (106, 38, 214, 100)
 WORLD_BOX, WORLD_PARTS = (12, 38, 308, 114), 7      # the same for tools/render_shattered_world.py
 CAT_BOX, CAT_PARTS = (40, 23, 280, 128), 12          # the same for tools/render_cataclysm.py
