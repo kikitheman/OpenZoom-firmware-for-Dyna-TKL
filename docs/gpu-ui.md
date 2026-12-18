@@ -54,6 +54,8 @@ nothing per frame, and controls are described declaratively.
 
 ## Packaged build (checked 2026-12-16)
 
+Since v1.0.0 this is the release app: `tools/OpenZoomToolbox.spec`, built by `tools/make_pcapp_package.sh` and the release workflow.
+
 `pc-app/openzoom_qt_app.py` is the entry point. A PyInstaller folder build (Python, Qt and every package inside; no install needed on the
 PC) was made with `--windowed --exclude-module tkinter`, the unused Qt modules excluded, and `openzoom_qt/qml` added as data. Result: a
 **186 MB** folder, `OpenZoomQt.exe` starts and draws its first frame in **0.45-0.5 s** (1.2 s the first time after a build) on Direct3D 11.

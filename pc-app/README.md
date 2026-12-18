@@ -11,14 +11,13 @@ never sends OTA, reset or factory commands.
 Screen (image / GIF upload), Keyboard (Keymap, Lighting with Effects and Per-key colours), Weather
 (weather, screen time, system monitor values), Settings (app preferences and the Keyboard section). The window has a sidebar with page titles (redesign 2026-12-07).
 
-## Run (no command line)
-Double-click `run_openzoom.bat` (or `run_openzoom.pyw`). On first run, if bleak/pillow
-are missing, a window offers to install them. A prebuilt single-file exe can be built with
-`python -m PyInstaller --noconfirm --onefile --windowed --name OpenZoomTKLToolbox --icon openzoom_app/assets/openzoom.ico --add-data "openzoom_app/assets;openzoom_app/assets" --collect-submodules bleak --collect-all tkinterdnd2 --collect-submodules psutil --add-data "sensors_helper/bin;sensors_helper" --paths . run_openzoom.pyw`
-(output in `dist/`, not committed; build the sensor helper first with `sensors_helper/build.sh`; run the command from `pc-app/`).
-`scripts/make_icon.py` redraws the app icon (`openzoom_app/assets/openzoom.ico`).
+## Run
+Use the zip of a release: unzip the whole folder and start `OpenZoomTKLToolbox.exe`. From source (Python 3.10 or newer):
+`python -m pip install -r requirements-qt.txt`, then `python -m openzoom_qt`. `bash tools/make_pcapp_package.sh <tag>` builds the zip
+(PyInstaller, `tools/OpenZoomToolbox.spec`).
 
-Developer install: `python -m pip install -r requirements.txt`; run `python -m openzoom_app`.
+The older tkinter window (`python -m openzoom_app`, `run_openzoom.bat`) is deprecated and not part of releases; parts of the text below
+still describe it.
 
 Close the phone app first. Select a file, choose Fill (crop) / Fit (black bars) /
 Stretch, check the animated preview (exactly what is uploaded), then Upload to keyboard.

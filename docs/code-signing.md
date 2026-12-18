@@ -21,8 +21,8 @@ Only `OpenZoomTKLToolbox.exe`, produced by PyInstaller from this repository's `p
 libraries (listed in `THIRD_PARTY.md`, texts in `licenses/`). Nothing built elsewhere is signed.
 
 ## Privacy
-The PC app sends no data anywhere on its own. The only network traffic is the weather lookup that the user starts
-(Open-Meteo.com, city name or coordinates). Optional full CPU sensors use a helper that listens on `127.0.0.1` only and needs a
+The PC app uses two internet services: Open-Meteo.com for the weather (city name or coordinates the user entered) and GitHub, to look
+for newer firmware and download it. Optional full CPU sensors use a helper that listens on `127.0.0.1` only and needs a
 one-time Windows administrator prompt that the user must confirm. The app does not collect, store or transmit personal data.
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.

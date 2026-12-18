@@ -40,6 +40,10 @@ screen and radio modules keep their own proprietary firmware; the screen cannot 
 ([docs/lcd.md](docs/lcd.md)).
 
 ## Quick start
+**Just want to use it?** [From the original firmware to OpenZoom](docs/install-from-stock.md), step by step with the released files.
+**Own animated themes:** [Making complex animated themes](docs/make-complex-themes.md).
+
+To build it yourself:
 1. **Build** (Windows, QMK MSYS): [docs/development.md](docs/development.md). Needs QMK with AT32F405 support
    ([qmk/qmk_firmware#25215](https://github.com/qmk/qmk_firmware/pull/25215), unmerged, commit `12c465554b23b20440a55d2932abe67720e6f4fc`).
 2. **Back up your flash, then flash** with `dfu-util` at `0x08000000` after entering DFU (`2E3C:DF11`):
@@ -51,7 +55,7 @@ screen and radio modules keep their own proprietary firmware; the screen cannot 
    sensor helper): [pc-app/README.md](pc-app/README.md).
 
 ## Documentation
-[User guide](docs/user-guide.md) · [Key manual (PDF)](docs/OpenZoom_TKL_Dyna_Key_Manual.pdf) · [Features](docs/features.md) · [Key bindings](docs/keybindings.md) ·
+[Install from stock](docs/install-from-stock.md) · [User guide](docs/user-guide.md) · [Make themes](docs/make-complex-themes.md) · [Key manual (PDF)](docs/OpenZoom_TKL_Dyna_Key_Manual.pdf) · [Features](docs/features.md) · [Key bindings](docs/keybindings.md) ·
 [Architecture](docs/architecture.md) · [Hardware](docs/hardware.md) · [Compatibility](docs/hardware-compatibility.md) ·
 [Screen](docs/lcd.md) · [Wireless](docs/wireless.md) · [Protocols](docs/protocol-specs.md) · [Flashing](docs/flashing.md) ·
 [Development](docs/development.md) · [Battery](docs/battery-optimizations.md) · [Bluetooth battery](docs/bluetooth-battery.md) ·

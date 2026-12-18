@@ -2,13 +2,82 @@
 
 All notable changes to OpenZoom, the open-source firmware for the Meletrix Zoom TKL Dyna.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is
-Current release: **v1.0.0-rc.9** (release candidate). Earlier: v1.0.0-rc.8, v1.0.0-rc.7, v1.0.0-rc.6, v1.0.0-rc.5, v1.0.0-rc.3, v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
+Current release: **v1.0.0**. Earlier: v1.0.0-rc.9, v1.0.0-rc.8, v1.0.0-rc.7, v1.0.0-rc.6, v1.0.0-rc.5, v1.0.0-rc.3, v1.0.0-rc.2, v1.0.0-rc.1, v1.0.0-beta.3, v0.1.0-beta.2 and v0.1.0-beta.1.
 
 Test status tags (from [docs/testing.md](docs/testing.md)):
 - **[HW]** tested on the owner's keyboard (basic use; nothing is fully verified yet)
 - **[built]** compiles and is in the image, but not recorded as tested on hardware
 
 ## Unreleased
+
+## v1.0.0 (Release 1.0, 2026-12-18)
+
+The first full release: a new PC app, animated themes up to 2 MB, and lower power use. This list covers everything new since v1.0.0-rc.9.
+
+**Coming from the vendor's firmware?** Follow [From the original firmware to OpenZoom](https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/install-from-stock.md).
+**Already on OpenZoom?** Update the app, the keyboard firmware and the screen firmware together, then send your theme again.
+
+### New PC app
+- **Rebuilt from the ground up** and drawn by the graphics card. Five pages: GIF Upload, Keyboard, Screen, Screen Theme and Settings.
+- Everything from the old app is in it: keymap, layers, knob, macros, advanced keys, SOCD, lighting, per-key colours, program profiles, backup, firmware updates, tray icon.
+- New dark look with bordered buttons, a light theme, an accent colour of your choice, font size and UI scale. The pages follow the window size.
+- **Per Key RGB:** drag a box anywhere on the card to select keys, including the lights under the keyboard.
+- GIF preview at the clip's real speed, and animated WebP files.
+- Live data, weather and the audio spectrum start by themselves again after a restart.
+- It is now a folder instead of a single file: unzip all of it.
+
+### Screen themes
+- **Up to 2 MB per theme** instead of 256 KB, with full-colour backgrounds and moving pictures of up to 64 frames.
+- **23 new designs, 26 in all:**
+  - *Space:* Black Hole, Lone Black Hole, Shattered World, Cataclysm, Event Horizon, Planetfall, Shepherd Moon, Orbit
+  - *Landscapes:* Sequoia, Big Sur Night, Northern, Mesa Dusk, Winter Cabin, Deep Sea, Koi Pond
+  - *Cities and travel:* Rain Street, Hover City, Night Train
+  - *Desk and retro:* Ventura, Terminal window, Retro Desk, Pixel Arcade
+  - *And:* Piri Piri, a cat with falling hearts
+  - City night, Sakura and Synthwave stay, now with moving pictures. The other older picture designs were removed.
+- **Things move behind the clock:** stars, snow, embers, ships, trains and planets pass behind the digits.
+- **Share themes:** export a finished theme to one `.ozt` file, and import themes from others. Files are checked and never run any code.
+- **Make your own:** a new tool, `tools/make_theme.py`, turns a background and a folder of rendered pictures into a theme. Guide: [Making complex animated themes](https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/make-complex-themes.md).
+- Font lists show every font in its own letters.
+- Colour sets and single colours for the system monitor page.
+- "Show items" switches you set now hold for every design.
+
+### Screen pages and live data
+- **Notification banners** (off by default): a new notification appears for a few seconds over whatever page is shown.
+- Notifications show app, sender and message by default. Change it on the Screen Theme page.
+- The system monitor page shows the **download speed**. It replaces the ping, and nothing is pinged any more.
+- The on-screen quick settings menu is gone; the app's Screen page has those settings.
+
+### Screen firmware
+- A part of a theme that was not stored correctly is written again, instead of cancelling the upload.
+- The animation continues where it stopped when the display wakes up.
+- Only the parts of the picture that changed are drawn, and a clock tick redraws only the digits that changed. This also stops the clock from flashing over moving backgrounds.
+- The processor rests between events and runs at 16 MHz while the display is off.
+
+### Keyboard firmware
+- **Lower power use on battery:** the processor sleeps between key strokes and wakes at the press, the USB part switches off without a cable, and the lights' power is cut when you switch them off.
+- The screen can be updated from the app with every build.
+- The Snow effect uses your colour.
+- No more "VOLUME UP" and "VOLUME DOWN" banners on the screen.
+
+### Fixed
+- **Theme uploads no longer fail** because of a lost packet or a failed write. The app repeats what is needed and writes problems to `screen.log`.
+- SOCD: the second key of pair 4 was overwritten when saving.
+- Keyboard settings and per-program lighting did not accept some values.
+- The degree sign on the screen.
+
+### Safety
+- Theme files from others are checked more strictly, in the app and on the screen.
+- The helper for hardware sensors checks its own libraries before it loads them.
+- Groundwork for signed releases. This release is **not signed yet**; downloads are checked by SHA-256.
+
+### Please know
+- **Large animated themes run slowly with this release's screen firmware.** Cataclysm, for example, moves at about 4 steps a second. Smaller moving parts are faster. A version that reaches about 17 to 20 exists only as a development build.
+- **The screen needs the USB cable for live data and themes.** A direct Bluetooth link between the app and the screen is in development and not part of this release, so "Pair over Bluetooth" in the app does not work with it. Typing over Bluetooth and 2.4 GHz is not affected.
+- **Not yet tested on a keyboard:** this exact screen image (the same source runs on the owner's screen as a development build), replacing the vendor's screen firmware from the app, and the new battery savings over a longer time.
+- Tested on one keyboard with Windows 11. The app is not code-signed, so Windows may warn.
+
+## Detailed changes in v1.0.0
 
 - **Screen module Bluetooth beacon image** **[built]**: `firmware/screen/ble_beacon/` (new, standalone, not the screen firmware, never written to a module): starts the ROM Bluetooth controller with our own start-up code (PMU and efuse-trim set-up, header, hooks, memory, `rwip_init`, HCI) and advertises a non-connectable beacon "OpenZoom-test" for about 60 s, with a stage-by-stage report (status words) on the screen and UART, watchdog and stage marker. The first build deliberately writes no vendor RF table (owner decision pending). Start-up facts and risks in `docs/screen-bluetooth.md` section 8.3. Not run on hardware.
 - **Screen module PSRAM frame-buffer demo image** **[built]**: `firmware/screen/psram_fb/` (new, standalone, not the screen firmware): brings the PSRAM up as the passed `psram_test` does, keeps one 320x172 RGB565 frame buffer in it, draws a lit spinning planet with an orbiting moon with the CPU, and sends the frame to the display by DMA that reads the PSRAM window (7 blocks of at most 4000 words). The screen shows fps, draw and flush times and a PASS/FAIL line for the DMA-from-PSRAM test (checksum before and after each checked flush, pixel read-back, DMA timeouts and errors, CPU reads of the PSRAM while the DMA runs). Compiled with -Werror and the scene drawing looked at on the PC; **not run on any module**. Description and risks: `docs/screen-psram.md` section 7.
