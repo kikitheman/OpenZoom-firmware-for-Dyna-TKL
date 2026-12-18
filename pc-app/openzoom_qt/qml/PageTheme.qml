@@ -32,7 +32,9 @@ PageScroll {
                         text: "Untick a page and the screen skips it at once. The status page and the picture always stay. The app tells the screen again at every start." }
                     Text { text: "Bar colours of the spectrum page"; color: Theme.fg; font.pixelSize: 14 }
                     Row { spacing: 8; height: 38
-                        Dropdown { width: 160; model: themeModel.spectrumSets; current: "Classic"; onPicked: (v) => themeModel.setSpectrumSet(model.indexOf(v)) } }
+                        Dropdown { id: sps; width: 160; model: themeModel.spectrumSets; current: themeModel.spectrumSetNow()
+                            Connections { target: themeModel; function onOptionsChanged() { sps.current = themeModel.spectrumSetNow() } }
+                            onPicked: (v) => { themeModel.setSpectrumSet(model.indexOf(v)); sps.current = themeModel.spectrumSetNow() } } }
                     ThemeRow { kind: "colour"; key: "sp_c1"; label: "Low" }
                     ThemeRow { kind: "colour"; key: "sp_c2"; label: "Middle" }
                     ThemeRow { kind: "colour"; key: "sp_c3"; label: "Top" }

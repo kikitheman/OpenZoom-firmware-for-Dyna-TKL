@@ -102,3 +102,24 @@ def test_an_imported_theme_stays_when_other_settings_change(home, monkeypatch):
     assert b.preset == "My: Mine" and b.get("clock_scale") == scale
     b.set("x_city", "Cluj")
     assert b.preset == "My: Mine" and b.get("x_city") == "Cluj" and app is not None
+
+
+def test_picture_themes_are_listed_from_the_start():
+    """A fresh process: the list must hold them although no design has been drawn yet."""
+    pytest.importorskip("PySide6")
+    import os
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = "import openzoom_qt.themebridge as b; assert 'Piri Piri' in b.designkit.DESIGNS"
+    subprocess.run([sys.executable, "-c", code], cwd=root, check=True)
+
+
+def test_system_page_colours_reach_an_imported_theme():
+    img = T.theme_from_options(T.options("Classic")).build()
+    assert T.with_system_colours(img, T.options()) == img                        # usual colours: the file as it is
+    out = T.with_system_colours(img, T.options(sys_good="#123456"))
+    bg, _, widgets, _ = T.parse(out)
+    assert T.has_live_widgets(widgets)
+    assert any(w.fg == T.hex565("#123456") for w in widgets)
+    assert T.with_system_colours(out, T.options(sys_good="#ff00ff")) == out      # it has one now: not twice

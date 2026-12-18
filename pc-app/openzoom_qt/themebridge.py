@@ -7,7 +7,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
 
 from openzoom_app import hid_guard
-from openzoom_app import layout_card_data as layout_card, designkit, extras_card, oza, screenbright, screenextras as X, screenfeed, screentheme as T, settings
+from openzoom_app import layout_card_data as layout_card, designkit, designs, extras_card, oza, screenbright, screenextras as X, screenfeed, screentheme as T, settings   # designs: fills designkit.DESIGNS, the picture themes of the list
 from openzoom_app import private_themes
 
 CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
@@ -108,7 +108,7 @@ class ThemeBridge(QObject):
             except ValueError:
                 return
         mine = self._preset.startswith(private_themes.PREFIX)
-        beside = key in ("live_feed", "feed_host") or key.startswith(("bp_", "x_", "toast_", "sp_", "np_", "nt_"))   # not part of the theme file
+        beside = key in ("live_feed", "feed_host") or key.startswith(("bp_", "x_", "toast_", "sp_", "np_", "nt_", "sys_"))   # not the file's own look
         if mine and not beside and key not in private_themes.ITEMS:
             self._say("\"%s\" is a finished theme file: its look cannot be changed here. Pick another theme to edit the look." % self._preset)
             self.optionsChanged.emit()                                        # the control goes back to what it was
@@ -397,7 +397,7 @@ class ThemeBridge(QObject):
     def refresh(self):
         try:
             if self._preset.startswith(private_themes.PREFIX):
-                img = private_themes.with_items(private_themes.load(self._preset), self.o["x_items"])
+                img = T.with_system_colours(private_themes.with_items(private_themes.load(self._preset), self.o["x_items"]), self.o)
             else:
                 img = self._theme().build()
             widgets = T.parse(img)[2]
@@ -529,6 +529,12 @@ class ThemeBridge(QObject):
     def spectrumSets(self):
         from openzoom_app import spectrum_card_data as D
         return list(D.SETS) + ["Custom"]
+
+    @Slot(result=str)
+    def spectrumSetNow(self):
+        from openzoom_app import spectrum_card_data as D
+        now = tuple(str(self.o.get("sp_c%d" % i, "")).lower() for i in (1, 2, 3))
+        return next((n for n, c in D.SETS.items() if tuple(x.lower() for x in c) == now), "Custom")
 
     @Property("QStringList", constant=True)
     def sysSets(self):

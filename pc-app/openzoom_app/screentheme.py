@@ -1861,11 +1861,33 @@ def apply_layout(theme: "Theme", layout) -> None:
     theme.widgets = keep
 
 
+def own_system_page(o: dict) -> bool:
+    """The theme needs a system monitor page of its own: asked for, or coloured (the screen's built-in one has fixed colours)."""
+    return bool(o.get("page_system")) or bool(o.get("bp_system", True)) and any(
+        str(o.get(k, v)).lower() != v for k, v in DEFAULT_OPTIONS.items() if k.startswith("sys_"))
+
+
+def with_system_colours(img: bytes, o: dict) -> bytes:
+    """A finished theme file with a system monitor page in the user's colours added. Unchanged if the colours are the usual
+    ones, the file has such a page already, or there is no room for one."""
+    if not own_system_page({**o, "page_system": False}):
+        return img
+    try:
+        bg, start, widgets, fonts = parse(img)
+        if has_live_widgets(widgets):
+            return img
+        while fonts and fonts[-1] is None:       # unused font slots
+            fonts.pop()
+        return Theme(bg, start, widgets + system_page(o, bg), fonts).build()
+    except ThemeError:
+        return img
+
+
 def _from_options(o: dict) -> Theme:
     made = _design(o)
     if made:
         th = made[0]
-        if o.get("page_system"):
+        if own_system_page(o):
             f, fid = (_face(o, "text"), len(th.fonts) + 1) if len(th.fonts) < MAX_FONTS else (None, 0)
             th.fonts += [f] if f else []
             page = system_page(o, hex565(o["bg"]), fid if f else 0, f.height if f else 24)
@@ -1962,7 +1984,7 @@ def _from_options(o: dict) -> Theme:
             if w.type in (T_CONN, T_LAYER, T_TEXT, T_OS):
                 w.anim, w.aperiod = int(o["text_anim"]), int(o["text_anim_t"])
                 w.alt = w.alt or accent
-    if o.get("page_system"):
+    if own_system_page(o):
         ws += system_page(o, bg, tf, small_h if tfont else 24)
     if back_kind:                                # text shows the background through instead of a box of its own
         for w in ws[1:] if ws and ws[0].type == T_BACKDROP else ws:
