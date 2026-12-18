@@ -1937,7 +1937,7 @@ def system_page(o: dict, bg: int, font: int = 0, line: int = 24) -> list:
 # What the free places of the status page can show: name -> (value slot, text after the number, a shorter one, widest number)
 SPOTS = {"Weather temperature": ("wx_temp", DEGREE + "C", "", "-20"), "Weather, feels like": ("wx_feels", DEGREE + "C FEELS", DEGREE + "C", "-20"),
          "Weather, high today": ("wx_hi", DEGREE + "C HIGH", DEGREE + "C", "-20"), "Weather, low today": ("wx_lo", DEGREE + "C LOW", DEGREE + "C", "-20"),
-         "Humidity outside": ("wx_hum", "% HUM", "%", "100"), "Notifications": ("notif_count", " NEW", "", "99"),
+         "Humidity outside": ("wx_hum", "% HUM", "%", "100"), "Notifications": ("notif_count", " Alerts", "", "99"),
          "CPU temperature": ("cpu_temp", DEGREE + "C CPU", DEGREE + "C", "100"), "GPU temperature": ("gpu_temp", DEGREE + "C GPU", DEGREE + "C", "100"),
          "CPU load": ("cpu_load", "% CPU", "%", "100"), "GPU load": ("gpu_load", "% GPU", "%", "100"), "Memory used": ("ram_pct", "% RAM", "%", "100"),
          "Download speed": ("net_down", " MB/S", "", "88.8"), "Typing speed": ("wpm", " WPM", "", "188")}

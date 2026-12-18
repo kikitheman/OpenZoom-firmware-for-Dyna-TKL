@@ -26,6 +26,7 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 
 ### Screen themes
 - **Outlined digits:** the screen firmware can draw a dark edge around a theme's clock. Themes have to ask for it; the built-in designs do not.
+- The notification count shown on a theme now reads "Alerts" (it was "NEW").
 - The clock size settings ("Clock size", "Large clock") now also apply to imported themes.
 - **Up to 2 MB per theme** instead of 256 KB, with full-colour backgrounds and moving pictures of up to 64 frames.
 - **23 new designs, 26 in all:**
