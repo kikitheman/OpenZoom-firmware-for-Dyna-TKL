@@ -35,3 +35,24 @@ static inline void zd_socd_resolve(uint8_t mode, bool pa, bool pb, uint8_t last,
             break;
     }
 }
+
+// The stored block: 'S', version 2, mode, enabled, 4 x (key a, key b), checksum over the 12 bytes before it.
+#define ZD_SOCD_BLOCK 13
+static inline uint8_t zd_socd_sum(const uint8_t *b, uint8_t n) {
+    uint8_t s = 0x5C;
+    for (uint8_t i = 0; i < n; i++) s = (uint8_t)(s + b[i] * (i + 1));
+    return s;
+}
+
+// -> false: nothing usable stored. keys: the 8 pair bytes. Version 1 was one byte short and wrote its checksum over the
+// second key of pair 4, so that pair is dropped when such a block is read.
+static inline bool zd_socd_unpack(const uint8_t *b, uint8_t *mode, bool *enabled, uint8_t *keys) {
+    if (b[0] != 'S' || (b[1] != 1 && b[1] != 2) || b[2] > ZD_SOCD_FIRST) return false;
+    uint8_t n = b[1] == 1 ? 11 : 12;
+    if (b[n] != zd_socd_sum(b, n)) return false;
+    *mode    = b[2];
+    *enabled = b[3] != 0;
+    for (uint8_t i = 0; i < 8; i++) keys[i] = (b[1] == 1 && i >= 6) ? 0 : b[4 + i];
+    return true;
+}
+

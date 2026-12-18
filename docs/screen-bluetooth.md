@@ -941,3 +941,16 @@ Result on 2026-12-17: 25 passed. Not done: any Cortex-M3 build or size measure (
 ### 8.15 Speed in the screen firmware (owner's module and PC, 2026-12-17)
 
 Test images, 16 KB in 200 byte messages: 20 byte chunks 794 B/s; MTU 247 with 251 byte packets 2.1 KB/s (window 4); plus the L2CAP request for a short interval 6.9 KB/s. In the real screen firmware with these settings, the hash in RAM and -O2: 4.4 KB/s (window 1), 6.5 KB/s (window 4). Asking for the 2M PHY: the first connection after start failed in the transfer, the next one (no 2M request) worked: V for the two runs, I that 2M was the cause; it was removed. Pairing over the cable with one hold of the keys: worked (app button).
+
+## Keyboard settings, album cover and PC pages over the radio (2026-12-18, built, not yet tested on hardware)
+
+- **Cover and pages:** `0x79`, `0x78` F8 to FA, `0x7A` to `0x7C` now run from the radio as they do from the cable.
+- **Keymap and lighting:** command `0x7D` carries one 32-byte raw HID report. The screen relays it to the keyboard over the UART, the keyboard runs it through its USB handler (`zd_btvia.c`) and the answer goes back the same way. The app uses it when no cable is found and the screen is paired.
+- **Security:** anyone holding the pairing key can change keys and lighting without the cable. The keyboard itself refuses macros (they type text), EEPROM reset, bootloader entry and unknown commands on this path (`zd_btvia_core.h`, tested on the PC).
+- Needs both the new screen firmware and the new keyboard firmware.
+
+Owner report (2026-12-18): spectrum and now playing work over Bluetooth (with the earlier firmware).
+
+Owner report (2026-12-18, new screen and keyboard firmware): with the cable out the app connects over Bluetooth and stays connected, and key changes work. Album cover, notification pages and lighting over Bluetooth were not reported.
+
+Also owner-confirmed over Bluetooth (2026-12-18): album cover, notification pages, per-key colours, time sync. Weather confirmed too.

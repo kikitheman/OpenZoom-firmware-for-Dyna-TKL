@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SOCD cleaning. Up to four pairs of basic keys (for example A and D, W and S). When both keys of a pair are held, the mode
 // (zd_socd_core.h) decides what the host sees. Settings live in a 16-byte EEPROM block at ZD_SOCD_EEPROM_ADDR (config.h):
-// 'S', version 1, mode, enabled, 4 x (key a, key b), checksum. Written only by the PC app's Save and by the ZD_SOCD key.
+// see zd_socd_core.h (13 bytes: 'S', version, mode, enabled, 4 x (key a, key b), checksum). Written only by the PC app's Save and by the ZD_SOCD key.
 #include "quantum.h"
 #include "eeprom.h"
 #include "zd_socd.h"
@@ -10,8 +10,6 @@
 #ifndef ZD_SOCD_EEPROM_ADDR
 #    error "ZD_SOCD_EEPROM_ADDR missing (config.h)"
 #endif
-
-#define SOCD_BYTES 12
 
 typedef struct {
     uint8_t a, b;
@@ -28,32 +26,24 @@ static bool active(void) {
     return enabled && mode != ZD_SOCD_OFF;
 }
 
-static uint8_t sum(const uint8_t *b) {
-    uint8_t s = 0x5C;
-    for (uint8_t i = 0; i < SOCD_BYTES - 1; i++) s = (uint8_t)(s + b[i] * (i + 1));
-    return s;
-}
-
 void zd_socd_load(void) {
-    uint8_t b[SOCD_BYTES];
-    eeprom_read_block(b, (void *)(uintptr_t)ZD_SOCD_EEPROM_ADDR, SOCD_BYTES);
-    if (b[0] != 'S' || b[1] != 1 || b[SOCD_BYTES - 1] != sum(b) || b[2] > ZD_SOCD_FIRST) return;
-    mode    = b[2];
-    enabled = b[3] != 0;
+    uint8_t b[ZD_SOCD_BLOCK], keys[2 * ZD_SOCD_PAIRS];
+    eeprom_read_block(b, (void *)(uintptr_t)ZD_SOCD_EEPROM_ADDR, ZD_SOCD_BLOCK);
+    if (!zd_socd_unpack(b, &mode, &enabled, keys)) return;
     for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
-        pairs[i].a = b[4 + 2 * i];
-        pairs[i].b = b[5 + 2 * i];
+        pairs[i].a = keys[2 * i];
+        pairs[i].b = keys[2 * i + 1];
     }
 }
 
 void zd_socd_save(void) {
-    uint8_t b[SOCD_BYTES] = {'S', 1, mode, enabled ? 1 : 0};
+    uint8_t b[ZD_SOCD_BLOCK] = {'S', 2, mode, enabled ? 1 : 0};
     for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
         b[4 + 2 * i] = pairs[i].a;
         b[5 + 2 * i] = pairs[i].b;
     }
-    b[SOCD_BYTES - 1] = sum(b);
-    eeprom_update_block(b, (void *)(uintptr_t)ZD_SOCD_EEPROM_ADDR, SOCD_BYTES); // changed bytes only
+    b[ZD_SOCD_BLOCK - 1] = zd_socd_sum(b, ZD_SOCD_BLOCK - 1);
+    eeprom_update_block(b, (void *)(uintptr_t)ZD_SOCD_EEPROM_ADDR, ZD_SOCD_BLOCK); // changed bytes only
 }
 
 static void apply(pair_t *p) {

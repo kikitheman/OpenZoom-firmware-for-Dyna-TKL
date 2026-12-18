@@ -33,4 +33,4 @@ In every mode, letting go of the winning key brings back the other key if it is 
 
 ## How it is stored (for developers)
 
-16 bytes of EEPROM at 3736: `'S'`, version, mode, enabled, 4 key pairs, checksum (`zd_socd.c`). Decision logic is in `zd_socd_core.h` with a PC unit test in `tests/socd/test_socd.c`. App side: `pc-app/openzoom_app/socd_tab.py`.
+16 bytes of EEPROM at 3736: `'S'`, version, mode, enabled, 4 key pairs, checksum (13 bytes, version 2; version 1 was a byte short and its checksum overwrote pair 4's second key). Decision logic is in `zd_socd_core.h` with a PC unit test in `tests/socd/test_socd.c`. App side: `pc-app/openzoom_app/socd_tab.py`.

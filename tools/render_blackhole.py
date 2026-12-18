@@ -54,7 +54,9 @@ EXPO = float(os.environ.get("BH_EXPO", "5.5"))
 GP = float(os.environ.get("BH_GP", "2.2"))
 THR = 0.075                                  # tone below this -> static haze
 NPH = 25
+NG = 8                                       # brightness groups of the disk; BASE + NG * NPH <= 256
 BASE = 56
+CAP = 84.0                                   # brightest luminance inside the protected dark areas
 
 # ---------------------------------------------------------------- colour ramps
 _RAMP = [(0.0, (0, 0, 0)), (0.06, (50, 8, 3)), (0.25, (150, 40, 8)),
@@ -73,7 +75,7 @@ def ramp(t):
 
 
 def group_t(g):
-    return THR + (1.0 - THR) * ((g + 0.5) / 8.0) ** 0.9
+    return THR + (1.0 - THR) * ((g + 0.5) / NG) ** 0.9
 
 
 def disk_colour(g, p):
@@ -107,7 +109,7 @@ def build_palette():
     for i in range(17):                                           # 39..55 haze
         t = THR * (i + 1) / 17.0
         pal[39 + i] = tuple(int(v) for v in ramp(t))
-    for g in range(8):
+    for g in range(NG):
         for p in range(NPH):
             pal[BASE + g * NPH + p] = disk_colour(g, p)
     return pal
@@ -182,6 +184,27 @@ INV2S2 = 1.0 / (2 * SIG * SIG)
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 
 
+def zone(x, y):
+    """0..1: 1 inside protected dark areas (clock, left third, bottom)."""
+    z = 0.0
+    # left third
+    d = max(0.0, x - 109.5)
+    z = max(z, 1.0 - d / 30.0)
+    # top-centre band
+    dx = max(0.0, 90.0 - x, x - 229.5)
+    dy = max(0.0, y - 69.5)
+    z = max(z, 1.0 - math.hypot(dx, dy) / 30.0)
+    # bottom rows
+    d = max(0.0, 148.5 - y)
+    z = max(z, 1.0 - d / 24.0)
+    return max(0.0, min(1.0, z))
+
+
+def phase(az, r):
+    """The place (0 .. NPH-1) in the colour ramp of a disk point: what makes the colour cycling look like rotation."""
+    return int(round(NPH * (3.0 * az / (2 * math.pi) + 0.35 * r))) % NPH
+
+
 def main():
     t_start = time.time()
     here = os.path.dirname(os.path.abspath(__file__))
@@ -191,26 +214,10 @@ def main():
     print("table built %.1fs" % (time.time() - t_start))
     grid, cell = build_stars()
     gmax_lum = []
-    for g in range(8):
+    for g in range(NG):
         gmax_lum.append(max(lum(pal[BASE + g * NPH + p]) for p in range(NPH)))
     static = [(i, pal[i]) for i in range(56)]
 
-    def zone(x, y):
-        """0..1: 1 inside protected dark areas (clock, left third, bottom)."""
-        z = 0.0
-        # left third
-        d = max(0.0, x - 109.5)
-        z = max(z, 1.0 - d / 30.0)
-        # top-centre band
-        dx = max(0.0, 90.0 - x, x - 229.5)
-        dy = max(0.0, y - 69.5)
-        z = max(z, 1.0 - math.hypot(dx, dy) / 30.0)
-        # bottom rows
-        d = max(0.0, 148.5 - y)
-        z = max(z, 1.0 - d / 24.0)
-        return max(0.0, min(1.0, z))
-
-    CAP = 84.0
     offs = (-0.25, 0.25)
     pixels = [0] * (W * H)
     ring_amp = 0.9
@@ -325,13 +332,13 @@ def main():
             cap_lum = 255.0 - z * (255.0 - CAP)
             bay = BAYER[py & 3][px & 3] / 16.0 - 0.47
             if t >= THR:
-                gf_ = 8.0 * ((t - THR) / (1.0 - THR)) ** (1.0 / 0.9) - 0.5
+                gf_ = NG * ((t - THR) / (1.0 - THR)) ** (1.0 / 0.9) - 0.5
                 g = int(math.floor(gf_ + 0.5 + bay * 0.8))
-                g = max(0, min(7, g))
+                g = max(0, min(NG - 1, g))
                 while g >= 0 and gmax_lum[g] > cap_lum:
                     g -= 1
                 if g >= 0:
-                    ph = int(round(NPH * (3.0 * best_az / (2 * math.pi) + 0.35 * best_r))) % NPH
+                    ph = phase(best_az, best_r)
                     pixels[py * W + px] = BASE + g * NPH + ph
                     continue
                 t = THR * 0.9

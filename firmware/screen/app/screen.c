@@ -454,6 +454,8 @@ static struct th_state ths; // what the theme's widgets show: status, clock, and
 
 #ifdef BLE
 static uint8_t  ble_origin; // 1 while handle_frame runs a command that came over the radio (ble_radio.h)
+static volatile uint8_t via_wait, via_got; // a settings report relayed to the keyboard: asked, answered
+static uint8_t  via_buf[32];
 static uint8_t  ble_up, ble_rst; // an upload command of the radio that waits for the main loop, and its result
 static uint32_t ble_rval;
 #endif
@@ -995,6 +997,18 @@ static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         return;
     }
 #endif
+#ifdef BLE
+    if (cmd == 0x7D) { // the keyboard's answer to a settings report relayed from the radio: sent on by the main loop
+        if (!ble_origin && via_wait && n == 33u && p[0] == 0x00) {
+            for (uint32_t i = 0; i < 32u; i++) {
+                via_buf[i] = p[1u + i];
+            }
+            via_wait = 0;
+            via_got  = 1;
+        }
+        return;
+    }
+#endif
     if ((cmd >= 0x60 && cmd <= 0x64) || (cmd >= 0x7A && cmd <= 0x7C)) {
         if (!up_cmd && n <= CHUNK_MAX + 5u && n >= 1 && p[0] == 0x00) { // stop-and-wait: one at a time
             uint8_t *b = (uint8_t *)up_buf;
@@ -1193,8 +1207,15 @@ static void ble_up_run(void) {
     ble_up      = 0;
     ble_rst     = UP_BAD_REQUEST;
     ble_rval    = 0;
-    ble_origin  = 1;
-    upload_command();
+    ble_origin = 1;
+    if (cmd >= 0x7A) { // the PC pages and notification reading
+        pc_page_command((const uint8_t *)up_buf, up_len);
+    } else if (cmd == 0x78) { // the album cover's remove / accept / which-one
+        up_cmd = 0;
+        handle_fast((const uint8_t *)up_buf, up_len);
+    } else {
+        upload_command();
+    }
     ble_origin = 0;
     uint8_t out[5] = {ble_rst, (uint8_t)ble_rval, (uint8_t)(ble_rval >> 8), (uint8_t)(ble_rval >> 16), (uint8_t)(ble_rval >> 24)};
     if (ble_oza.z.open) {
@@ -1885,6 +1906,18 @@ static void app(void) {
     clk_at = ms_now + CLK_AUTO_MS;
     for (;;) {
         uart_rx_poll();
+#ifdef BLE
+        if (via_got) { // the keyboard answered: on to the PC
+            via_got = 0;
+            if (ble_oza.z.open) {
+                ozl_result(&ble_oza, 0x7D, OZL_S_OK, via_buf, 32u);
+            }
+        }
+        if (ble_up) { // before the cable paths below: its answer goes back over the radio
+            ble_up_run();
+            continue;
+        }
+#endif
         if (up_cmd) {
             const uint8_t *q = (const uint8_t *)up_buf;
             if (up_cmd >= 0x7A) {
@@ -1895,12 +1928,6 @@ static void app(void) {
                 clk_normal(); // flash is erased and written at the proven clock only
                 clk_at = ms_now + 1000u;
             }
-#ifdef BLE
-            if (ble_up) {
-                ble_up_run();
-                continue;
-            }
-#endif
             upload_command();
             continue;
         }

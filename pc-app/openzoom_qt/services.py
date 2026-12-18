@@ -92,13 +92,18 @@ class Services(QObject):
         if self._hw_busy():
             return
         if k.connected and not k.busy and time.monotonic() - getattr(self, "_conn_time", 0) > 3.5:
+            radio = k.overRadio
             def gone():
                 from openzoom_app import hid
-                return not hid.find_raw_path()
+                cable = bool(hid.find_raw_path())
+                return cable if radio else not cable      # over Bluetooth: the cable came back, move over to it
             def unplugged(g):
                 if g and k.connected:
                     def close(_):
                         k._close()          # after the worker's earlier jobs: nothing is mid-exchange on the handle
+                        if radio:
+                            k._set_state(False, "Cable found: switching to it.")
+                            return
                         k._set_state(False, "Keyboard unplugged. It reconnects by itself when plugged in again." if settings.get("auto_connect") else "Keyboard unplugged. Press Connect after plugging it in.")
                     k._run(lambda: None, close, "Closing", quiet=True)
             k._run(gone, unplugged, "Checking the keyboard", quiet=True)
@@ -110,8 +115,8 @@ class Services(QObject):
             return
 
         def probe():
-            from openzoom_app import hid
-            return bool(hid.find_raw_path())
+            from openzoom_app import ble_feed, hid
+            return bool(hid.find_raw_path()) or ble_feed.fallback()      # no cable: the screen's Bluetooth, if paired
         k._run(probe, lambda found: self._probe_found(found), "Looking for the keyboard", quiet=True)
 
     def _probe_found(self, found):
@@ -164,6 +169,10 @@ class Services(QObject):
         def work():
             from openzoom_app import weather as W
             try:
+                from openzoom_app import ble_feed
+                if ble_feed.fallback():
+                    ble_feed.radio.send_weather(city.strip())
+                    return
                 d = W.lookup(city.strip())
                 W.send_report(W.weather_report(d["icon"], d["temp"], d["tmax"], d["tmin"]))
             except Exception:
@@ -297,6 +306,7 @@ class Services(QObject):
 
     @Slot(int, "QVariant")
     def setProgramLight(self, i, d):
+        d = d.toVariant() if hasattr(d, "toVariant") else d          # a QML object arrives as a QJSValue
         if 0 <= i < len(self.cfg["profiles"]):
             self.cfg["profiles"][i]["light"] = AP.clean_light({"on": bool(d["on"]), "effect": int(d["effect"]), "hue": int(d["hue"]),
                                                                "sat": int(d["sat"]), "brightness": int(d["brightness"])})

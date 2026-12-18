@@ -378,7 +378,7 @@ static int ozw_rx(ozw_t *z, const uint8_t *f, uint32_t n, uint8_t *msg, uint32_t
 // Not allowed: the keyboard's own frames (0x32 power, 0x35 status): the radio never speaks for the keyboard.
 // Allowed: time (0x38), UI navigation (0x39), upload and queries (0x60 to 0x63, not the link speed 0x64), values, strings,
 // toasts, timer, page set-up, spectrum, album art, brightness, cover (0x70 to 0x77, 0x79), the two PC pages and notification
-// reading (0x7A to 0x7C), the info query (0xFB), and from 0x78 only the mode query/set (0 to 7, 0xFF), draw times (0xFE) and the cover commands (0xF8 to 0xFA).
+// reading (0x7A to 0x7C), keyboard settings relayed to the keyboard (0x7D), the info query (0xFB), and from 0x78 only the mode query/set (0 to 7, 0xFF), draw times (0xFE) and the cover commands (0xF8 to 0xFA).
 // Never: the clock and RAM self-tests (0x78 00 F7, F6, FB, FC, FD), the link speed, and anything unknown.
 static int ozw_cmd_allowed(const uint8_t *m, uint32_t n) {
     uint8_t cmd = n ? m[0] : 0, sub = n > 2u ? m[2] : 0;
@@ -392,5 +392,5 @@ static int ozw_cmd_allowed(const uint8_t *m, uint32_t n) {
         return sub <= 0x07 || sub == 0xFE || sub == 0xFF || sub == 0xFA || sub == 0xF9 || sub == 0xF8;
     }
     return cmd == 0x38 || cmd == 0x39 || (cmd >= 0x60 && cmd <= 0x63) || (cmd >= 0x70 && cmd <= 0x77) || cmd == 0x79 ||
-           (cmd >= 0x7A && cmd <= 0x7C) || cmd == 0xFB;
+           (cmd >= 0x7A && cmd <= 0x7D) || cmd == 0xFB;
 }

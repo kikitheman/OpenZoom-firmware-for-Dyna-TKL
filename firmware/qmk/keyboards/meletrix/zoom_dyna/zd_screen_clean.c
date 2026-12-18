@@ -6,6 +6,7 @@
 // See docs/lcd.md for the verification status.
 
 #include "zd_screen_clean.h"
+#include "zd_btvia.h"
 #include "zd_screen_keep.h"
 #include "zd_screen_rom.h"
 
@@ -318,6 +319,12 @@ static void frame_done(void) {
     uint16_t payload = total - 5;
     if (scr.poll_open && payload >= 2) {
         scr.poll_open = false; // the screen is talking, polling is over
+    }
+    if (rx.buf[1] == ZD_BTVIA_CMD && payload == 33 && rx.buf[4] == 0x00) { // settings from the PC over the screen's Bluetooth
+        uint8_t r[33] = {0x00};
+        zd_btvia_handle(&rx.buf[5], &r[1]);
+        zd_screen_send(ZD_BTVIA_CMD, r, sizeof r);
+        return;
     }
     link_screen_frame(rx.buf, total);
     zd_screen_hid_reply(rx.buf, total);

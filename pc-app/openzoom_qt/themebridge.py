@@ -8,6 +8,7 @@ from PySide6.QtQuick import QQuickImageProvider
 
 from openzoom_app import hid_guard
 from openzoom_app import layout_card_data as layout_card, designkit, extras_card, oza, screenbright, screenextras as X, screenfeed, screentheme as T, settings
+from openzoom_app import private_themes
 
 CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
 TEXT_SIZES = ["Small", "Medium", "Large"]
@@ -55,6 +56,8 @@ class ThemeBridge(QObject):
             saved.pop("x_media", None)
         self.o = T.options(**{k: v for k, v in (saved or {}).items() if k in T.DEFAULT_OPTIONS})
         self._preset = "Classic" if not saved else "Custom"
+        if self.o["x_theme"] in private_themes.names():
+            self._preset = self.o["x_theme"]
         self.state = {"battery": 87, "charging": False, "caps": False, "conn": "USB", "page": "Status page"}
         self.image = None
         self._img = None
@@ -74,6 +77,11 @@ class ThemeBridge(QObject):
     # ---- options
     @Slot(str, result="QVariant")
     def get(self, key):
+        if key in private_themes.ITEMS and self._preset.startswith(private_themes.PREFIX) and key not in self.o["x_items"]:
+            try:
+                return private_themes.has(private_themes.load(self._preset), key)      # an imported theme: what it holds
+            except T.ThemeError:
+                pass
         return self.o.get(key)
 
     @Slot(str, "QVariant")
@@ -99,16 +107,24 @@ class ThemeBridge(QObject):
                 int(value[1:], 16)
             except ValueError:
                 return
+        mine = self._preset.startswith(private_themes.PREFIX)
+        beside = key in ("live_feed", "feed_host") or key.startswith(("bp_", "x_", "toast_", "sp_", "np_", "nt_"))   # not part of the theme file
+        if mine and not beside and key not in private_themes.ITEMS:
+            self._say("\"%s\" is a finished theme file: its look cannot be changed here. Pick another theme to edit the look." % self._preset)
+            self.optionsChanged.emit()                                        # the control goes back to what it was
+            return
         self.o[key] = value
-        if self._preset != "Custom":
-            self._preset = "Custom"
+        if key in private_themes.ITEMS:
+            self.o["x_items"] = {**self.o["x_items"], key: value}
+        if self._preset != "Custom" and not mine:
+            self._preset, self.o["x_theme"] = "Custom", ""
         self.optionsChanged.emit()
         self._timer.start()
         self._hooks(key)
 
-    @Property("QStringList", constant=True)
+    @Property("QStringList", notify=optionsChanged)
     def presetNames(self):
-        return list(designkit.DESIGNS) + [p for p in T.PRESETS if p not in designkit.DESIGNS] + ["Custom"]
+        return list(designkit.DESIGNS) + [p for p in T.PRESETS if p not in designkit.DESIGNS] + private_themes.names() + ["Custom"]
 
     @Property(str, notify=optionsChanged)
     def preset(self):
@@ -116,6 +132,11 @@ class ThemeBridge(QObject):
 
     @Slot(str)
     def applyPreset(self, name):
+        if name.startswith(private_themes.PREFIX):     # a finished theme file of the user's own: shown and sent as it is
+            self._preset = self.o["x_theme"] = name
+            self.optionsChanged.emit()
+            self._timer.start()
+            return
         if name not in T.PRESETS:
             return
         o = self.o
@@ -127,6 +148,8 @@ class ThemeBridge(QObject):
             keep.update({k: o[k] for k in ("hour12", "ampm", "seconds", "date_format")})
         keep.update({k: o[k] for k in ("motion", "text_size", "big_clock", "screen_font")})
         self.o = T.options(name, **keep)
+        self.o.update({k: v for k, v in self.o["x_items"].items() if k in private_themes.ITEMS})     # the user's switches hold
+        self.o["x_theme"] = ""
         self._preset = name
         self.optionsChanged.emit()
         self.refresh()
@@ -250,6 +273,36 @@ class ThemeBridge(QObject):
         return path
 
     @Slot(str, result=bool)
+    def importThemeFile(self, url):
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        try:
+            name = private_themes.add(path)
+        except T.ThemeError as e:
+            self._say(str(e))
+            return False
+        self.applyPreset(name)
+        self._say("Imported %s. Send it to the screen below." % name[len(private_themes.PREFIX):])
+        return True
+
+    @Slot(str, result=str)
+    def exportThemeFile(self, url):
+        """The theme as shown, as one file that another user can import."""
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        self.refresh()
+        if not path or self._img is None:
+            return ""
+        if not path.lower().endswith(".ozt"):
+            path += ".ozt"
+        try:
+            with open(path, "wb") as f:
+                f.write(self._img)
+        except OSError as e:
+            self._say("Cannot save: %s" % e)
+            return ""
+        self._say("Saved %s. Others can import it on this page." % path)
+        return path
+
+    @Slot(str, result=bool)
     def loadTheme(self, url):
         path = QUrl(url).toLocalFile() if url.startswith("file:") else url
         try:
@@ -259,7 +312,7 @@ class ThemeBridge(QObject):
             return False
         self.o.clear()
         self.o.update(o)
-        self._preset = "Custom"
+        self._preset, self.o["x_theme"] = "Custom", ""
         settings.update(screen_theme=self.o)
         self.optionsChanged.emit()
         self._timer.start()
@@ -343,8 +396,10 @@ class ThemeBridge(QObject):
     @Slot()
     def refresh(self):
         try:
-            th = self._theme()
-            img = th.build()
+            if self._preset.startswith(private_themes.PREFIX):
+                img = private_themes.with_items(private_themes.load(self._preset), self.o["x_items"])
+            else:
+                img = self._theme().build()
             widgets = T.parse(img)[2]
             mask = extras_card.page_mask(self.o)
             names = ["Status page"] + ["Theme page %d" % i for i in range(1, len(T.split_pages(widgets, 0)))]
@@ -413,10 +468,31 @@ class ThemeBridge(QObject):
         self.previewChanged.emit()
         self.finished.emit(ok, text)
 
+    def _send_radio(self, img):
+        if self._busy:
+            return
+        self._busy = True
+        self.busyChanged.emit()
+        self.previewChanged.emit()
+
+        def work():
+            from openzoom_app import ble_feed
+            ok, text = True, "Theme sent over Bluetooth."
+            try:
+                ble_feed.radio.upload_theme(img, lambda f: self.progress.emit(f))
+            except Exception as e:
+                ok, text = False, str(e)
+            self._finish(ok, text)
+        threading.Thread(target=work, daemon=True, name="oz-qt-theme-radio").start()
+
     @Slot()
     def send(self):
         img = self._img
         if not img:
+            return
+        from openzoom_app import ble_feed
+        if ble_feed.fallback():
+            self._send_radio(img)
             return
         self._run(lambda link: oza.upload(link, img, progress=lambda f: self.progress.emit(f), target=1, log=lambda m: None),
                   "Theme sent. The status page shows it now.")
@@ -598,6 +674,8 @@ class ThemeBridge(QObject):
             except Exception:
                 pass
         extras_card.stop(self)
+        from openzoom_app import ble_feed
+        ble_feed.radio.close()
 
     # screen brightness
     @Property(int, notify=extrasChanged)

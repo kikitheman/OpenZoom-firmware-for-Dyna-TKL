@@ -8,6 +8,8 @@ PageScroll {
         onAccepted: { if (which === "screen") themeModel.setScreenFontFile(selectedFile.toString()); else themeModel.setFontFile(which, selectedFile.toString()) } }
     FileDialog { id: saveDlg; fileMode: FileDialog.SaveFile; defaultSuffix: "json"; nameFilters: ["Theme settings (*.json)"]; onAccepted: themeModel.saveTheme(selectedFile.toString()) }
     FileDialog { id: loadDlg; nameFilters: ["Theme settings (*.json)"]; onAccepted: themeModel.loadTheme(selectedFile.toString()) }
+    FileDialog { id: exportDlg; fileMode: FileDialog.SaveFile; defaultSuffix: "ozt"; nameFilters: ["OpenZoom theme (*.ozt)"]; onAccepted: themeModel.exportThemeFile(selectedFile.toString()) }
+    FileDialog { id: importDlg; nameFilters: ["OpenZoom theme (*.ozt)"]; onAccepted: themeModel.importThemeFile(selectedFile.toString()) }
 
     id: page
     Connections { target: themeModel
@@ -91,6 +93,8 @@ PageScroll {
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width
                     Text { text: "Show items on main screen"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                        text: "A switch you set stays set on every theme. A \"My: ...\" theme is a finished file: it stays selected, a switch can only show what it holds, and the clock, colour and layout settings do not change it." }
                     ThemeRow { key: "show_conn"; label: "Connection" }
                     ThemeRow { key: "show_battery_text"; label: "Battery %" }
                     ThemeRow { key: "show_battery_icon"; label: "Battery icon" }
@@ -146,6 +150,11 @@ PageScroll {
                     Flow { width: parent.width; spacing: 8
                         MorphButton { text: "Save theme to file..."; width: 220; onClicked: saveDlg.open() }
                         MorphButton { text: "Load theme from file..."; width: 230; onClicked: loadDlg.open() } }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
+                        text: "Those two keep your settings. To share a finished theme, pictures and animation included, export it; others import the file and pick it under Preset (\"My: ...\"). A theme holds the pictures in it, so share only what you may." }
+                    Flow { width: parent.width; spacing: 8
+                        MorphButton { text: "Export theme to share..."; width: 240; onClicked: exportDlg.open() }
+                        MorphButton { text: "Import a theme..."; width: 200; onClicked: importDlg.open() } }
                 } }
             Card { Layout.fillWidth: true
                 Column { id: lay; spacing: 8; width: parent.width
@@ -185,6 +194,8 @@ PageScroll {
                         MorphButton { text: "Update screen firmware..."; width: 260; onClicked: { kbd.wantTab = "Firmware update"; Window.window.page = 1 } }
                         MorphButton { text: "Pair over Bluetooth"; width: 220; enabled: !updater.busy; onClicked: updater.pairBluetooth() } }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: 13; visible: text !== ""; text: updater.pairText }
+                    SettingToggle { text: "Use Bluetooth when the cable is not connected (pair first)"; height: 52
+                        checked: backend.get("screen_bluetooth"); onToggled: (v) => backend.set("screen_bluetooth", v) }
                     SettingToggle { text: "Look on GitHub once a day for a newer screen firmware (only a notice)"; height: 52
                         checked: backend.get("screen_update_check"); onToggled: (v) => backend.set("screen_update_check", v) }
                     Row { spacing: 12

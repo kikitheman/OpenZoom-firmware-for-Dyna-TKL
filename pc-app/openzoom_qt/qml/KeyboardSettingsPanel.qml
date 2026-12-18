@@ -19,7 +19,7 @@ Column { id: p
         Column { spacing: 8; width: parent.width
             Text { text: "Keyboard"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
             Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
-                text: "Needs the USB cable and a connected keyboard. Debounce applies at once. A new USB rate applies after re-plugging the cable." }
+                text: "Needs a connected keyboard. Debounce applies at once. A new USB rate applies after re-plugging the cable." }
             Text { visible: !p.st.ok; color: Theme.bad; font.pixelSize: Theme.fs(13); text: "Connect the keyboard first (Keyboard page)." }
             Row { spacing: 12; height: 38
                 Text { anchors.verticalCenter: parent.verticalCenter; width: 170; text: "USB polling rate"; color: Theme.fg; font.pixelSize: Theme.fs(14) }

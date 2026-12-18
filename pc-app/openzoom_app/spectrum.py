@@ -336,7 +336,11 @@ class UsbSender:
         self.checked = True
 
     def send(self, frame: bytes):
-        from . import weather
+        from . import ble_feed, weather
+        if ble_feed.fallback():
+            self.close()
+            ble_feed.radio.stream(frame)
+            return
         if oza.UPLOAD_ACTIVE.is_set():
             self.close()                               # an upload needs the keyboard alone; its answers must not pile up here
             return

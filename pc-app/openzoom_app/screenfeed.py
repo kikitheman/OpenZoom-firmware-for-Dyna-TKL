@@ -302,7 +302,15 @@ def usb_sender():
     state = {"checked": -1e9, "ok": False}
     fast = oza.FastLink()                        # bursts (album art) go at 921600 baud (docs/screen-speed.md)
 
+    def radio():
+        from . import ble_feed                   # late: ble_feed imports this module
+        return ble_feed.radio if ble_feed.fallback() else None      # the Radio; its screen_link stands for the cable link
+
     def send(frames):
+        r = radio()
+        if r is not None:
+            return r.send(frames)
+
         def job(link):
             if len(frames) >= BURST_FRAMES:
                 fast.tick(link)
@@ -328,9 +336,13 @@ def usb_sender():
                 return job(link)
             finally:
                 t.close()
-    send.cover = lambda cover: connected(lambda link: oza.put_cover(link, cover, before=lambda: fast.tick(link)))
-    send.page = lambda cmd, img: connected(lambda link: oza.put_page(link, cmd, img))
-    send.read = lambda pages, new: connected(lambda link: oza.put_notifications(link, pages, new, before=lambda: fast.tick(link)))
+    # over Bluetooth the same commands go over the radio (ble_feed.screen)
+    send.cover = lambda cover: (oza.put_cover(radio().screen_link, cover) if radio()
+                                else connected(lambda link: oza.put_cover(link, cover, before=lambda: fast.tick(link))))
+    send.page = lambda cmd, img: (oza.put_page(radio().screen_link, cmd, img) if radio()
+                                  else connected(lambda link: oza.put_page(link, cmd, img)))
+    send.read = lambda pages, new: (oza.put_notifications(radio().screen_link, pages, new) if radio()
+                                    else connected(lambda link: oza.put_notifications(link, pages, new, before=lambda: fast.tick(link))))
     return send
 
 
@@ -434,4 +446,7 @@ class Feeder:
                 self.note = "Sending every %g s (%d sent)." % (self.interval, self.sent)
             except Exception as e:                     # the keyboard is often just not connected
                 self.note = str(e)
+                from . import ble_feed
+                if ble_feed.fallback():
+                    ble_feed._note("live data: %s" % e)
             self._sleep(max(0.05, self.interval - (time.monotonic() - t0)))

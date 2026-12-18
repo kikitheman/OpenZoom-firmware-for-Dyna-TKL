@@ -273,6 +273,11 @@ class Backend(QObject):
                 if time.monotonic() - getattr(self, "_weather_at", 0) > 300 or city != getattr(self, "_weather_city", city):
                     nonlocal_d = W.lookup(city)                    # the shown values are old: look again, then send
                     self._weather, self._weather_at, self._weather_city = nonlocal_d, time.monotonic(), city
+                from openzoom_app import ble_feed
+                if ble_feed.fallback():
+                    ble_feed.radio.send_weather(city)
+                    self.sendResult.emit(True, "Weather sent to the screen over Bluetooth.")
+                    return
                 W.send_report(W.weather_report(icon or nonlocal_d["icon"], nonlocal_d["temp"], nonlocal_d["tmax"], nonlocal_d["tmin"]))
                 self.sendResult.emit(True, "Weather sent to the keyboard.")
             except Exception as e:
@@ -286,9 +291,13 @@ class Backend(QObject):
             return
         self._time_busy = True
         def work():
-            from openzoom_app import screentime, weather as W
+            from openzoom_app import ble_feed, screentime, weather as W
             now = datetime.datetime.now()
             try:
+                if ble_feed.fallback():        # no cable, paired with our screen firmware
+                    ble_feed.radio.sync_time(now)
+                    self.timeResult.emit(True, "Last sync: %s, over Bluetooth" % now.strftime("%Y-%m-%d %H:%M:%S"))
+                    return
                 try:
                     W.send_report(screentime.time_report(now))
                     how = ""

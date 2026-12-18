@@ -34,12 +34,12 @@ T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTE
            T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon",
            T_MOTION: "moving dots", T_PARA: "rows of text", T_SPRITE: "moving pictures", T_CYCLE: "colour cycling"}
 (M_FALL, M_RISE, M_TWINKLE, M_DRIFT, M_RAIN) = range(5)     # what the dots of a T_MOTION widget do (its flags)
-# A T_SPRITE moves a small picture (up to 32 x 32, 15 colours + see-through, up to 8 frames) inside a box x y w h. Its flags: the path
+# A T_SPRITE moves a small picture (up to 128 x 128, 15 colours + see-through, up to 16 frames) inside a box x y w h. Its flags: the path
 # (S_*) and S_TRAIL; fg and bg = the picture's width and height; dec = how many (1 to 8); warn = frames | trail row << 8 (the row of the
 # picture, counted from its top, where a 2 pixel high trail starts); crit = trail length in pixels (the light that is left behind a
 # S_RIGHT or S_LEFT picture, in colour 15 of its palette, fading); aperiod = speed (1 to 100; 1/16 pixel a step per unit). The picture
 # is the 32 byte palette (RGB565, little endian; entry 0 is see-through) and 4 bits a pixel, frames stacked, rows padded to whole bytes.
-(S_RIGHT, S_LEFT, S_FALL, S_RISE, S_STREAK, S_BOB, S_FLOAT, S_INFALL, S_BLINK) = range(9)
+(S_RIGHT, S_LEFT, S_FALL, S_RISE, S_STREAK, S_BOB, S_FLOAT, S_INFALL, S_BLINK, S_PATROL) = range(10)
 # S_BLINK stays at the box's corner and shows its frames at set times: frame 0 (3 steps) is the closed lid, then each further frame 4 steps (hearts
 # rising), then nothing is shown until the next blink; a blink comes every 4000 / aperiod steps (at least 24). All copies blink together.
 # S_INFALL spirals in from the box's edge to its centre and is gone there (a ship falling into a black hole): its frames are the picture at
@@ -70,7 +70,7 @@ def sin256(a: int) -> int:
     return v if q < 2 else -v
 
 
-S_KINDS, S_TRAIL, SPRITES_MAX, SPRITE_SIZE, SPRITE_FRAMES, TRAIL_MAX = 9, 16, 8, 32, 8, 96
+S_KINDS, S_TRAIL, SPRITES_MAX, SPRITE_SIZE, SPRITE_FRAMES, TRAIL_MAX = 10, 16, 8, 128, 16, 96
 DOTS_MAX = 32
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
 (B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL, B_PICTURE) = range(9)
@@ -1372,6 +1372,10 @@ def _sprite_at(w, i, t):
         x = cx + _tdiv(((bw // 2) * r >> 8) * sin256(ang + 64), 127) - sw // 2
         y = cy + _tdiv(((bh // 2) * r >> 8) * sin256(ang), 127) - sh // 2
         return x, y, p * frames >> 8
+    if kind == S_PATROL:
+        ang = (t * sp >> 5) + (b & 255)
+        span = bw - sw if bw >= sw else 0
+        return span * (127 + sin256(ang)) // 254, lane + _tdiv(sin256(ang * 3) * 5, 127), frame
     if kind in (S_RIGHT, S_LEFT, S_FLOAT):
         p = along(bw + sw + tl)
         return (bw - p if kind == S_LEFT else p - sw), lane + (sway if kind == S_FLOAT else 0), frame
@@ -1545,6 +1549,8 @@ def to_image(px):
 
 DEFAULT_OPTIONS = {
     "layout": {},                                    # edits of single widgets (apply_layout); always replaced, never changed in place
+    "x_items": {},   # "Show items" switches the user has set: they hold for every theme (x_: kept when a preset is chosen); replaced, never changed in place
+    "x_theme": "",   # the "My: ..." theme file in use, "" = none
     "bg": "#000000", "clock": "#ffff00", "accent": "#00ffff", "text": "#ffffff", "dim": "#808080",
     "caps": "#ffff00", "charging": "#00ff00", "low": "#ff0000",
     "hour12": False, "seconds": True, "ampm": False,

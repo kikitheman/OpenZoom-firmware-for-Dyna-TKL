@@ -894,6 +894,35 @@ static int ble_real_cmd(struct ozl *a, const uint8_t *m, uint32_t n, uint8_t *ou
         ble_origin = 0;
         return OZL_S_OK;
     }
+    if (cmd == 0x79) { // album cover pixels
+        if (pn < 5u || p[0] != 0) {
+            return OZL_S_ARGS;
+        }
+        ble_origin = 1;
+        handle_frame(cmd, p, (uint16_t)pn);
+        ble_origin = 0;
+        return OZL_S_OK;
+    }
+    if ((cmd == 0x78 && pn >= 2u && p[1] >= 0xF8u && p[1] <= 0xFAu) || (cmd >= 0x7A && cmd <= 0x7C)) {
+        return ble_upload_queue(cmd, p, pn); // the main loop runs it and answers, as for the cable
+    }
+    if (cmd == 0x7D) { // a 32-byte settings report for the keyboard (which decides what it accepts): relayed, answered later
+        if (pn != 33u || p[0] != 0) {
+            return OZL_S_ARGS;
+        }
+        uint8_t sum = (uint8_t)(0x7Du + pn);
+        via_wait    = 1;
+        uart_putc((char)0xA5);
+        uart_putc(0x7D);
+        uart_putc(0x00);
+        uart_putc((char)pn);
+        for (uint32_t i = 0; i < pn; i++) {
+            sum = (uint8_t)(sum + p[i]);
+            uart_putc((char)p[i]);
+        }
+        uart_putc((char)(uint8_t)~sum);
+        return OZL_S_LATER;
+    }
     (void)out;
     (void)outn;
     return OZL_S_REFUSED;

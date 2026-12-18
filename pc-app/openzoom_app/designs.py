@@ -414,4 +414,4 @@ def sakura(k):
 
 # More designs, one file each (they use the helpers above).
 from . import (design_deepsea, design_orbit, design_mesa, design_rainstreet, design_koi, design_arcade, design_winter,  # noqa: E402,F401
-                design_hovercity, design_retromac, design_nighttrain, design_piripiri, design_blackhole)
+                design_hovercity, design_retromac, design_nighttrain, design_piripiri, design_blackhole, design_3d)

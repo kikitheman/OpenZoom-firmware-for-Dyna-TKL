@@ -222,3 +222,15 @@ pages, the menu, banners and the pages the PC makes use it.
 - New widget type **TW_PARA (24)**: rows of text split by newlines in the text (255 characters in all, 47 a row), `h` = pixels from row to row, left
   aligned. Drawn once with the page. Used by the notifications pages.
 - Font number 5 and font 0 are allowed in widgets of any theme; fonts 1 to 4 are the theme's own as before. TH_FONT_MAX is 96 pixels.
+
+## Sharing themes
+
+On the Screen Theme page, **Export theme to share...** writes the theme as shown to one `.ozt` file: the built theme, with its pictures, letters and animation. **Import a theme...** checks a file and copies it to the folder `OpenZoom themes` in your home folder, and it appears under Preset as `My: <name>`. A theme file is data only; the app never runs anything from it, and the screen firmware checks it again before storing it. Its settings cannot be edited after import. "Save theme to file" is different: it keeps your settings (`.json`), not the finished theme.
+
+A theme carries the pictures inside it. Share only artwork you are allowed to share.
+
+## Show-items switches
+
+A "Show items" switch the user has set holds for every preset (option `x_items`), and an imported `My:` theme stays selected after a restart (`x_theme`). On an imported theme a switch can hide an item or show one the file holds; it cannot add one the file was built without.
+
+Clock ticks: the screen sends only the clock characters that changed (theme.h, `th_clock`). Reported flash of the whole clock over moving layers (Frost Knight; Classic was smooth): with this change the owner sees no flash (hardware, 2026-12-18).

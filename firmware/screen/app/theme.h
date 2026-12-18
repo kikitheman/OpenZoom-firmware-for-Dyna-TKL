@@ -80,10 +80,10 @@ enum {
     TW_TYPES
 };
 enum { TM_FALL, TM_RISE, TM_TWINKLE, TM_DRIFT, TM_RAIN, TM_KINDS };
-enum { TS_RIGHT, TS_LEFT, TS_FALL, TS_RISE, TS_STREAK, TS_BOB, TS_FLOAT, TS_INFALL, TS_BLINK, TS_KINDS };
+enum { TS_RIGHT, TS_LEFT, TS_FALL, TS_RISE, TS_STREAK, TS_BOB, TS_FLOAT, TS_INFALL, TS_BLINK, TS_PATROL, TS_KINDS };
 #define TS_TRAIL 16u
 #define TH_SPRITES_MAX 8u
-#define TH_SPRITE_SIZE 32u
+#define TH_SPRITE_SIZE 128u
 #define TH_TRAIL_MAX 96u
 #define TH_DOTS_MAX 32u
 #define TH_MOTION_MS 50u // a step
@@ -266,7 +266,7 @@ static int th_sprite_ok(const uint8_t *w, uint32_t size) {
     uint32_t flags = th_u16(w + 20), kind = flags & 15u, sw = th_u16(w + 12), sh = th_u16(w + 14), frames = w[26], tl = th_u16(w + 28);
     uint32_t at = th_u16(w + 16) | (uint32_t)th_u16(w + 18) << 16;
     return w[25] >= 1 && w[25] <= TH_SPRITES_MAX && kind < TS_KINDS && !(flags & ~(15u | TS_TRAIL)) && sw >= 1 && sw <= TH_SPRITE_SIZE && sh >= 1 &&
-           sh <= TH_SPRITE_SIZE && frames >= 1 && frames <= 8 && (!tl || w[27] + 2u <= sh) && tl <= TH_TRAIL_MAX && (!tl || kind <= TS_LEFT) &&
+           sh <= TH_SPRITE_SIZE && frames >= 1 && frames <= 16 && (!tl || w[27] + 2u <= sh) && tl <= TH_TRAIL_MAX && (!tl || kind <= TS_LEFT) &&
            th_u16(w + 8) && th_u16(w + 10) && (uint32_t)th_u16(w + 4) + th_u16(w + 8) <= TH_W && (uint32_t)th_u16(w + 6) + th_u16(w + 10) <= TH_H &&
            at >= THEME_HEADER && at <= size && size - at >= 32u + frames * sh * ((sw + 1u) / 2u);
 }
@@ -1472,6 +1472,12 @@ TH_CODE static void th_sprite_at(const uint8_t *w, uint32_t i, uint32_t t, struc
         d->f = p * frames >> 8;
         return;
     }
+    if (kind == TS_PATROL) { // sweeps from side to side inside the box, never cut at its edges; Python: screentheme._sprite_at
+        uint32_t ang = (t * sp >> 5) + (b & 255u), span = bw >= sw ? bw - sw : 0u;
+        d->x = (int32_t)(span * (uint32_t)(127 + th_sin256(ang)) / 254u);
+        d->y = (int32_t)lane + th_sin256(ang * 3u) * 5 / 127;
+        return;
+    }
     if (kind == TS_RIGHT || kind == TS_LEFT || kind == TS_FLOAT) {
         int32_t p = (int32_t)th_along(b, bw + sw + tl, t, sp);
         d->x      = kind == TS_LEFT ? (int32_t)bw - p : p - (int32_t)sw;
@@ -1582,6 +1588,12 @@ TH_CODE static uint16_t th_under(uint32_t x, uint32_t y) {
 // Draws a text widget's text (see-through or not) with the left edge placed by its alignment; gives back where and how large it is.
 TH_CODE static void th_layer_gather(uint8_t page, uint32_t t, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 
+// The clock's characters on the screen. A tick sends only those that changed: the others are not touched, so nothing over a moving
+// picture is mixed and sent again for them. th_same is set only for that one paint.
+static char        th_clock[12];
+static uint32_t    th_clock_key; // widget index + 1 and colours of th_clock, 0 = none
+static const char *th_same;
+
 TH_CODE static void th_text_paint(const uint8_t *w, const char *text, uint16_t fg, uint16_t bg, uint32_t trans, int layer_page, uint32_t *ox, uint32_t *otw, uint32_t *oth) {
     th_face face;
     th_face_for(&face, w[1], w[2], trans, text);
@@ -1597,9 +1609,15 @@ TH_CODE static void th_text_paint(const uint8_t *w, const char *text, uint16_t f
         th_layer_gather((uint8_t)layer_page, th_motion_at, (int32_t)x, (int32_t)y, (int32_t)(x + tw), (int32_t)(y + th));
         th_lc = &th_lbuf;
     }
-    uint32_t cx = x;
+    const char *old = th_same && th_text_width(&face, th_same) == tw ? th_same : 0; // another width: everything moved
+    uint32_t    cx = x, was = x;
     for (const char *c = text; *c; c++) {
-        th_char(&face, cx, y, *c, fg, bg, shade);
+        if (!(old && *old == *c && was == cx)) {
+            th_char(&face, cx, y, *c, fg, bg, shade);
+        }
+        if (old && *old) {
+            was += th_char_width(&face, *old++);
+        }
         cx += th_char_width(&face, *c);
     }
     if (layer_page >= 0) {
@@ -1963,7 +1981,19 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
         }
         uint32_t trans = (th_u16(w + 20) & TF_TRANS) != 0, x, tw, th, y = th_u16(w + 6);
         int      layered = trans && th_has_sprites(page) ? (int)page : -1; // over moving pictures: drawn with them beneath
+        uint32_t key = (uint32_t)(i + 1u) << 24 ^ (uint32_t)fg << 8 ^ bg;
+        th_same      = w[0] == TW_TIME && th_drawn[i].hash && key == th_clock_key ? th_clock : 0; // hash 0: not on the screen
         th_text_paint(w, text, fg, bg, trans, layered, &x, &tw, &th);
+        th_same = 0;
+        if (w[0] == TW_TIME) {
+            uint32_t n = 0;
+            while (n < sizeof th_clock - 1u && text[n]) {
+                th_clock[n] = text[n];
+                n++;
+            }
+            th_clock[n]  = 0;
+            th_clock_key = text[n] ? 0 : key;
+        }
         // What the old text covered and the new one does not: the widget's background.
         uint32_t ox = th_drawn[i].x, ow = th_drawn[i].w, oh = th_drawn[i].h;
         uint16_t clear = th_u16(w + 14);

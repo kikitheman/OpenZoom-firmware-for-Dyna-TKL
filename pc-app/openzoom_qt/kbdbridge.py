@@ -101,6 +101,11 @@ class KeyboardBridge(QObject):
     def layerCount(self):
         return self.layers
 
+    @property
+    def overRadio(self):
+        from openzoom_app import ble_feed
+        return isinstance(self.transport, ble_feed.ViaOverRadio)
+
     # ---- connect
     def _open(self):
         if self.open_fn:
@@ -108,7 +113,11 @@ class KeyboardBridge(QObject):
         from openzoom_app import hid, hid_guard
         path = hid.find_raw_path()
         if not path:
-            return None, None
+            from openzoom_app import ble_feed
+            if not ble_feed.fallback():
+                return None, None
+            tr = ble_feed.ViaOverRadio()
+            return tr, V.Via(tr)
         tr = hid_guard.open_transport(path)
         return tr, V.Via(tr)
 
@@ -166,7 +175,7 @@ class KeyboardBridge(QObject):
             self._busy = False
             self.busyChanged.emit()
             if r is None:
-                self._set_state(False, "Keyboard not found. Plug it in with the USB cable.")
+                self._set_state(False, "Keyboard not found. Plug it in with the USB cable, or pair over Bluetooth.")
                 return
             self.transport, self.via, self.fw, self.layers = r["tr"], r["via"], r["fw"], r["layers"]
             self.keymap, self.enc, self.rgb = r["keymap"], r["enc"], r["rgb"]
@@ -177,7 +186,7 @@ class KeyboardBridge(QObject):
             self.ll_ok = r["ll"] is not None
             if r["ll"]:
                 self.ll = r["ll"]
-            self._set_state(True, "Firmware %s, %d layers" % (self.fw, self.layers))
+            self._set_state(True, "Firmware %s, %d layers%s" % (self.fw, self.layers, " (Bluetooth)" if self.overRadio else ""))
             self.dataChanged.emit()
             self.afterConnect()
 
@@ -777,7 +786,7 @@ class KeyboardBridge(QObject):
         def done(cfg):
             self.socd_ok = cfg is not None
             if cfg:
-                self.socd = {"mode": cfg["mode"], "enabled": cfg["enabled"], "pairs": [tuple(p) for p in cfg["pairs"]]}
+                self.socd = {"mode": cfg["mode"], "enabled": cfg["enabled"], "pairs": [tuple(p) if all(p) else (0, 0) for p in cfg["pairs"]]}
             self.socdChanged.emit()
         self._run(work, done, "Reading SOCD")
 
@@ -788,7 +797,7 @@ class KeyboardBridge(QObject):
         try:
             for a, b in pairs:
                 ka, kb = [x in ("", "(none)") for x in (a, b)]
-                if ka != kb or (a == b and not ka):
+                if enabled and (ka != kb or (a == b and not ka)):
                     return
         except (TypeError, ValueError):
             return
@@ -807,10 +816,12 @@ class KeyboardBridge(QObject):
         try:
             m = {n: i for i, n in V.SOCD["modes"]}[mode]
             codes = []
-            for a, b in pairs:
+            for i, (a, b) in enumerate(pairs, 1):
                 ka, kb = [0 if x in ("", "(none)") else by[x.strip().upper()] for x in (a, b)]
                 if bool(ka) != bool(kb) or (ka == kb and ka):
-                    raise ValueError("Each pair needs two different keys (or leave both empty).")
+                    if enabled:
+                        raise ValueError("Pair %d needs two different keys (or leave both empty)." % i)
+                    ka = kb = 0                                   # switched off: an unfinished pair is just cleared
                 codes.append((ka, kb))
         except (KeyError, ValueError) as e:
             self.message.emit(str(e) if isinstance(e, ValueError) else "Choose keys from the list.", False)
@@ -1038,6 +1049,7 @@ class KeyboardBridge(QObject):
 
     @Slot("QVariant")
     def toolApply(self, v):
+        v = v.toVariant() if hasattr(v, "toVariant") else v          # a QML object arrives as a QJSValue
         via = self.via
         if not via:
             return

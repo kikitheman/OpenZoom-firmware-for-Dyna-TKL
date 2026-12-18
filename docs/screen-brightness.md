@@ -1,7 +1,7 @@
 # Screen brightness
 
-Status: **built, not tested on hardware.** Nothing here may be called working until the owner has seen the backlight change
-on the module. Written 2026-12-15 (owner request: brightness is mandatory for the final release).
+Status: **works on hardware (owner report, 2026-12-18, one module).** The owner reports that brightness works, also with the keyboard in wireless mode; the individual checks listed below were not reported one by one.
+Written 2026-12-15 (owner request: brightness is mandatory for the final release).
 
 ## Question
 

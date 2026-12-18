@@ -118,7 +118,7 @@ class Kit:
 
     def sprite(self, frames, legend, kind, count=1, speed=20, box=(0, 0, WIDTH, HEIGHT), trail=0, trail_colour=None, trail_row=0):
         """Small pictures that move along a path and pass behind the live parts, like motion() but drawn by you. frames = one or
-        more pictures of rows of letters (all the same size, at most 32 x 32, at most 8 frames; they play in turn), legend = the colour
+        more pictures of rows of letters (all the same size, at most 128 x 128, at most 8 frames; they play in turn), legend = the colour
         of each letter ("." or " " = see-through; at most 15 colours), kind: "right", "left" (a light cycle with a fading trail of
         `trail` pixels in trail_colour at row trail_row), "fall", "rise" (they sway as they go), "streak" (a shooting star that
         crosses now and then), "bob" (stays put and bobs) or "float" (a bird drifting across). count 1 to 8, speed 1 to 100
@@ -126,7 +126,7 @@ class Kit:
         if not self.o.get("motion", True):
             return
         from PIL import Image
-        kinds = {"right": T.S_RIGHT, "left": T.S_LEFT, "fall": T.S_FALL, "rise": T.S_RISE, "streak": T.S_STREAK, "bob": T.S_BOB, "float": T.S_FLOAT, "infall": T.S_INFALL, "blink": T.S_BLINK}
+        kinds = {"right": T.S_RIGHT, "left": T.S_LEFT, "fall": T.S_FALL, "rise": T.S_RISE, "streak": T.S_STREAK, "bob": T.S_BOB, "float": T.S_FLOAT, "infall": T.S_INFALL, "blink": T.S_BLINK, "patrol": T.S_PATROL}
         ims = []
         for art in frames:
             if isinstance(art, Image.Image):          # a picture of your own (RGBA) instead of letters

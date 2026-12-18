@@ -46,6 +46,17 @@ int main(void) {
     ev(&s, ZD_SOCD_NEUTRAL, 'a', 0, &da, &db); assert(!da && db);
     ev(&s, ZD_SOCD_NEUTRAL, 'b', 0, &da, &db); assert(!da && !db);
 
+    // Stored block: version 2 keeps all four pairs; a version 1 block had its checksum in pair 4's second key.
+    uint8_t blk[ZD_SOCD_BLOCK] = {'S', 2, 1, 1, 4, 7, 26, 22, 80, 79, 82, 81}, keys[8], mode;
+    bool    on;
+    blk[12] = zd_socd_sum(blk, 12);
+    assert(zd_socd_unpack(blk, &mode, &on, keys) && on && keys[6] == 82 && keys[7] == 81);
+    blk[1]  = 1;
+    blk[11] = zd_socd_sum(blk, 11);
+    assert(zd_socd_unpack(blk, &mode, &on, keys) && keys[4] == 80 && keys[5] == 79 && !keys[6] && !keys[7]);
+    blk[5] ^= 1;
+    assert(!zd_socd_unpack(blk, &mode, &on, keys));
+
     puts("socd: all tests passed");
     return 0;
 }
