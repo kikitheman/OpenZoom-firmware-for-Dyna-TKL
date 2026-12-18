@@ -1,7 +1,8 @@
 # Screen module: power audit and the doze between events
 
 Status (2026-12-18): **built and PC tests pass; on the module since 2026-12-18; no power or current measured.** Two passes: the doze
-(below) and the drawing speed-ups (section "Second pass"). The image on the module has sha256 `680e28d9e518...` (the same plus repeated writes, fast flash, and 16 MHz with the display off).
+(below) and the drawing speed-ups (section "Second pass"). The image on the module has sha256 `c463d56211ed...` (the same plus repeated writes, fast flash, 16 MHz with the display off, and motion that goes on
+where it stopped when the display comes back: confirmed by the owner).
 
 ## Audit (from the source; ranked by judgement, not by measurement)
 

@@ -2157,6 +2157,7 @@ TH_CODE __attribute__((noinline)) static void app(void) {
             clk_normal(); // from 96 MHz before the display goes off, from 16 before it comes on
             light_up(power_on);
             if (power_on) {
+                th_motion_resume(ms_now); // what moves goes on where it stopped
                 dirty_status = dirty_time = 1;
                 page_change  = page == 1; // redraw the picture page
             }

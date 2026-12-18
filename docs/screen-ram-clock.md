@@ -213,4 +213,4 @@ narrow (heat and other modules: unknown). The full repaint (`F4 04`) sometimes a
 **Erase and write at the fast clock:** a 2,049,072-byte theme went through in one pass (199 s, 10.1 KB/s: the USB link is the limit). Two chunks did not
 hold; both were still wrong when read again and right after being written again. Its animation step: 50.4 ms mean, 52.5 worst (40 samples).
 
-**Not yet tested on the module:** 16 MHz with the display off (sleep, wake, Bluetooth).
+**16 MHz with the display off:** sleep and wake look normal (owner, image `680e28d9e518`). Bluetooth with the display off: not yet tested.

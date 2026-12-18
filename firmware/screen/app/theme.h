@@ -1683,6 +1683,10 @@ TH_PIX static void th_layer_row(const struct th_lctx *lc, uint32_t X, uint32_t Y
 }
 
 static uint32_t th_motion_at; // the step that is on the screen
+static uint32_t th_motion_off; // milliseconds that do not count for the motion: the display was off (th_motion_resume)
+TH_CODE __attribute__((unused)) static void th_motion_resume(uint32_t ms) { // go on from the step that is on the screen
+    th_motion_off = ms - th_motion_at * TH_MOTION_MS;
+}
 
 TH_CODE static void th_under_row(uint32_t x, uint32_t y, uint32_t n, uint16_t *out) {
     if (th_lc) {
@@ -2221,7 +2225,7 @@ TH_CODE static int th_has_motion(uint8_t page) {
 
 // Moves what moves on a theme page on to time ms (fresh = 1: none is on the screen yet).
 TH_CODE static void th_motion(uint8_t page, uint32_t ms, int fresh) {
-    uint32_t t = ms / TH_MOTION_MS, was = th_motion_at;
+    uint32_t t = (ms - th_motion_off) / TH_MOTION_MS, was = th_motion_at;
     if (page >= th_pages || (!fresh && t == was)) {
         return;
     }
@@ -2252,7 +2256,7 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
     th_set_page(page);
     th_state_now = s;
     if (all) {
-        th_motion_at = s->ms / TH_MOTION_MS; // the text is drawn over what moves at this step
+        th_motion_at = (s->ms - th_motion_off) / TH_MOTION_MS; // the text is drawn over what moves at this step
     }
     if (th_cyc_n) { // and over the colours of that step
         for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
