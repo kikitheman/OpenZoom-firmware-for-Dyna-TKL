@@ -730,3 +730,15 @@ def test_moving_dots_match_the_firmware_and_leave_no_trace(c_renderer, tmp_path,
         still = T.render(plain, b)
         assert 0 < sum(x != y for x, y in zip(last, still)) <= 7 * 5 * size * max(size, 1)
         assert all(last[y * 320 + x] == still[y * 320 + x] for y in range(8, 32) for x in range(260, 304))      # the battery
+
+
+def test_dark_edge_round_letters_is_the_same_on_screen_and_in_preview(c_renderer, tmp_path):
+    font = T.padded(own_font(height=20))
+    assert font.height == 24 and font.spacing == 0
+    for trans in (T.F_TRANS, 0):
+        clock = T.Widget(T.T_TIME, 20, 30, 1, 1, fg=0xFFFF, bg=T.hex565("#305070"), flags=1 | T.F_OUTLINE | trans)
+        img = T.Theme(T.hex565("#80a0c0"), 0, [clock], [font]).build()
+        st = T.State(sod=10 * 3600 + 24 * 60 + 36)
+        shot = T.render(img, st)
+        assert shot == c_picture(c_renderer, tmp_path, img, st)
+        assert T.EDGE_COLOUR in shot

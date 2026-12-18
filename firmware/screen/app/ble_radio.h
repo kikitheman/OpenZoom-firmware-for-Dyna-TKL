@@ -31,7 +31,7 @@
 #define BR_RF 0x50024000UL     // the radio's configuration block
 #define BR_CORE 0x40000000UL   // the BLE link-layer core
 #define BR_EM 0x40004000UL     // its exchange memory (8 KB)
-#define BR_MHZ clk_mhz         // the CPU clock: 48, or 96 while no connection exists
+#define BR_MHZ clk_mhz         // the CPU clock: 96, also while connected (48 while flash is written)
 
 // ---------------------------------------------------------------- ROM entry points (thumb bit set), as in the beacon images (section 8.3)
 #define ROM_RWBLE_ISR 0x0001A6C1UL // the radio interrupt handler of the ROM vector table

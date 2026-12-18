@@ -42,6 +42,10 @@
 #define TH_TEXT_MAX 31u
 #define TF_TRANS 0x100u     // widget flag: the text has no background box, the page's backdrop shows through
 #define TF_BACKERASE 0x200u // widget flag: the widget keeps its box, but what it leaves behind is the backdrop
+#define TF_OUTLINE 0x400u   // widget flag: a dark edge round the letters of a theme font (the font leaves 2 px free round each)
+#define TH_EDGE_COLOUR 0x0042u
+// how th_face_for wants it: bit 0 see-through, bit 1 dark edge
+#define TH_TEXT_HOW(flags) ((((flags) & TF_TRANS) ? 1u : 0u) | (((flags) & TF_OUTLINE) ? 2u : 0u))
 
 #define TH_PICTURE (512u + TH_W * TH_H)
 #define TH_PHOTO (2u * TH_W * TH_H)
@@ -649,6 +653,7 @@ typedef struct {
     const uint8_t *base; // what the glyph offsets count from
     uint8_t        scale;
     uint8_t        trans; // 1: pixels without ink show the backdrop instead of the widget's background
+    uint8_t        edge;  // 1: a dark edge round the letters
 } th_face;
 
 TH_CODE static const uint8_t *th_builtin_glyph(char c) {
@@ -686,7 +691,8 @@ TH_CODE static uint32_t th_char_width(th_face *face, char c) {
 TH_CODE static void th_face_for(th_face *face, uint32_t font, uint32_t scale, uint32_t trans, const char *s) {
     static const uint8_t place[4] TH_DATA = {9, 3, 3, 4}; // instead of scale 5 to 8: twice the size of these
     face->scale = (uint8_t)scale;
-    face->trans = (uint8_t)trans;
+    face->trans = (uint8_t)(trans & 1u);
+    face->edge  = (uint8_t)(trans >> 1 & 1u);
     face->base  = th_img;
     if (font && font != TH_SYS_BODY) {
         face->font = th_img + th_u32(th_img + 16 + 4u * font);
@@ -728,6 +734,26 @@ TH_CODE static uint32_t th_text_height(th_face *face) {
 struct th_lctx;
 TH_CODE static void th_under_row(uint32_t x, uint32_t y, uint32_t n, uint16_t *out); // what is beneath the text: the backdrop, or all the layers of the page
 static uint32_t th_clip_x0, th_clip_y0 = 0, th_clip_x1 = 0xFFFFu, th_clip_y1 = 0xFFFFu;
+
+// How much of the dark edge a letter has at pixel px, py of its glyph: the most ink within two pixels (without the far corners).
+TH_CODE static uint32_t th_edge(const uint8_t *bits, uint32_t rowbytes, uint32_t bpp, int32_t gw, int32_t gh, int32_t px, int32_t py) {
+    uint32_t most = 0, mask = (1u << bpp) - 1u;
+    for (int32_t y = py - 2; y <= py + 2; y++) {
+        if (y < 0 || y >= gh) {
+            continue;
+        }
+        int32_t reach = y == py - 2 || y == py + 2 ? 1 : 2;
+        for (int32_t x = px - reach; x <= px + reach; x++) {
+            if (x < 0 || x >= gw) {
+                continue;
+            }
+            uint32_t bit = (uint32_t)x * bpp;
+            uint32_t v   = (bits[(uint32_t)y * rowbytes + (bit >> 3)] >> (8u - bpp - (bit & 7u))) & mask;
+            most         = v > most ? v : most;
+        }
+    }
+    return most;
+}
 
 TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint16_t fg, uint16_t bg, const uint16_t *shade) {
     uint32_t trans = face->trans;
@@ -779,7 +805,12 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
                         uint32_t bit = px * bpp;
                         v            = (r[bit >> 3] >> (8u - bpp - (bit & 7u))) & mask;
                     }
-                    if (!trans || v == mask) {
+                    if (face->edge && v != mask) {
+                        uint32_t e    = th_edge(bits, rowbytes, bpp, (int32_t)gw, (int32_t)f[0], (int32_t)px, (int32_t)(row / sc));
+                        uint16_t base = trans ? span[k] : bg;
+                        base          = e ? th_blend(base, TH_EDGE_COLOUR, e, mask) : base;
+                        span[k]       = v ? th_blend(base, fg, v, mask) : base;
+                    } else if (!trans || v == mask) {
                         span[k] = shade[v];
                     } else if (v) {
                         span[k] = th_blend(span[k], fg, v, mask);
@@ -829,7 +860,7 @@ TH_CODE static void th_para(const uint8_t *w) {
             }
         }
         row[n] = 0;
-        th_print(th_u16(w + 4), y, w[1], w[2], (th_u16(w + 20) & TF_TRANS) != 0, row, th_u16(w + 12), th_u16(w + 14));
+        th_print(th_u16(w + 4), y, w[1], w[2], TH_TEXT_HOW(th_u16(w + 20)), row, th_u16(w + 12), th_u16(w + 14));
         y += th_u16(w + 10);
         if (s < end && *s == '\n' && left) {
             s++;
@@ -1890,7 +1921,7 @@ TH_CODE static void th_layer_ink(const struct th_inks *k, int32_t x0, int32_t y0
         th_clip_x1 = (uint32_t)x1;
         th_clip_y1 = (uint32_t)y1;
         th_lc      = &th_lbuf;
-        th_text_paint(w, text, fg, bg, 1u, -1, &x, &tw, &th);
+        th_text_paint(w, text, fg, bg, 1u | TH_TEXT_HOW(th_u16(w + 20)), -1, &x, &tw, &th);
         th_lc      = 0;
         th_clip_x0 = th_clip_y0 = 0;
         th_clip_x1 = th_clip_y1 = 0xFFFFu;
@@ -2349,7 +2380,7 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
         int      layered = trans && th_has_motion(page) ? (int)page : -1; // over what moves: drawn with them beneath
         uint32_t key = (uint32_t)(i + 1u) << 24 ^ (uint32_t)fg << 8 ^ bg;
         th_same      = w[0] == TW_TIME && th_drawn[i].hash && key == th_clock_key ? th_clock : 0; // hash 0: not on the screen
-        th_text_paint(w, text, fg, bg, trans, layered, &x, &tw, &th);
+        th_text_paint(w, text, fg, bg, TH_TEXT_HOW(th_u16(w + 20)), layered, &x, &tw, &th);
         th_same = 0;
         if (w[0] == TW_TIME) {
             uint32_t n = 0;

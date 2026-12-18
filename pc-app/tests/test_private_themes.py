@@ -97,9 +97,9 @@ def test_an_imported_theme_stays_when_other_settings_change(home, monkeypatch):
     f = home / "Mine.ozt"
     f.write_bytes(theme())
     b.importThemeFile(str(f))
-    big = b.get("big_clock")
-    b.set("big_clock", not big)                                  # needs the design that made the file: refused
-    assert b.preset == "My: Mine" and b.get("big_clock") == big
+    page = b.get("start_page")
+    b.set("start_page", 1 - page)                                # not part of a theme file's look: refused
+    assert b.preset == "My: Mine" and b.get("start_page") == page
     b.set("clock", "#ff0000")                                    # a look change is kept for this theme only
     assert b.preset == "My: Mine" and b.get("clock") == "#ff0000" and b.o["clock"] != "#ff0000"
     b.set("x_city", "Cluj")
@@ -157,3 +157,15 @@ def test_letters_shared_by_two_texts_are_resized_once():
     theme = T.Theme(widgets=[T.Widget(T.T_LAYER, 0, 0, 1, 1, fg=1, text="L "), T.Widget(T.T_OS, 100, 0, 1, 1, fg=1)], fonts=[font])
     _, _, widgets, fonts = T.parse(P.restyle(theme.build(), {"text_size": 2}, T.options()))
     assert [fonts[w.font - 1].height for w in widgets] == [24, 24]
+
+
+def test_clock_size_settings_reach_a_drawn_clock():
+    font = T.Font(20, 4, 32, [(10, bytes([0xF0] * 5 * 20))] * 96)
+    img = T.Theme(widgets=[T.Widget(T.T_TIME, 10, 60, 1, 1, fg=0xFFFF)], fonts=[font]).build()
+
+    def height(changes):
+        _, _, widgets, fonts = T.parse(P.restyle(img, changes, T.options()))
+        return fonts[widgets[0].font - 1].height
+
+    assert height({"clock_scale": 9}) == 30 and height({"clock_scale": 3}) == 10
+    assert height({"big_clock": False}) == 15 and height({"clock_scale": 6, "big_clock": True}) == 20

@@ -95,7 +95,7 @@ PageScroll {
                     ThemeRow { key: "hour12"; label: "12-hour" }
                     ThemeRow { key: "ampm"; label: "AM / PM" }
                     ThemeRow { key: "seconds"; label: "Seconds" }
-                    ThemeRow { kind: "spin"; key: "clock_scale"; label: "Size (built-in font)"; from: 1; to: 8 }
+                    ThemeRow { kind: "spin"; key: "clock_scale"; label: "Clock size (6 = normal)"; from: 1; to: 8 }
                 } }
             Card { Layout.fillWidth: true
                 Column { spacing: 8; width: parent.width

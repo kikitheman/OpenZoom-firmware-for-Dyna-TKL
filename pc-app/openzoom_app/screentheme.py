@@ -84,6 +84,8 @@ B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerbo
 (A_NONE, A_BLINK, A_PULSE, A_RAINBOW, A_TYPE) = range(5)
 A_NAMES = ("None", "Blink", "Pulse (towards the second colour)", "Rainbow", "Typewriter")
 F_BACKERASE = 0x200               # widget flag: keeps its own box, but what it leaves behind is the page background
+F_OUTLINE = 0x400                 # widget flag: a dark edge round the letters of a theme font (screen firmware with theme.h TF_OUTLINE)
+EDGE_COLOUR, EDGE = 0x0042, 2     # its colour and width; padded() leaves that much room round each letter
 F_TRANS = 0x100                   # widget flag: no background box, the page's background shows through
 LEFT, CENTRE, RIGHT = 0, 1, 2
 TIME_SECONDS, TIME_12H, TIME_AMPM = 1, 2, 4
@@ -900,7 +902,36 @@ def _entry(font, ch):
     return None
 
 
-def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False):
+def padded(font, n=EDGE):
+    """The same font with n free pixels round each letter, for the dark edge of F_OUTLINE: n * 2 higher, no extra spacing."""
+    bpp, top = font.bpp, (1 << font.bpp) - 1
+    glyphs = []
+    for w, bits in font.glyphs:
+        if not w:
+            glyphs.append((w, bits))
+            continue
+        old, new = (w * bpp + 7) // 8, ((w + 2 * n) * bpp + 7) // 8
+        out = bytearray(new * n)
+        for y in range(font.height):
+            row = int.from_bytes(bits[y * old:(y + 1) * old], "big") >> (old * 8 - w * bpp)
+            out += (row << (new * 8 - (w + n) * bpp)).to_bytes(new, "big")
+        out += bytes(new * n)
+        glyphs.append((w + 2 * n, bytes(out)))
+    return Font(font.height + 2 * n, bpp, font.first, glyphs, spacing=0, name=font.name)
+
+
+def _edge(data, rowbytes, bpp, gw, gh, px, py):
+    """th_edge of the firmware: the most ink within two pixels (without the far corners)."""
+    most, top = 0, (1 << bpp) - 1
+    for y in range(max(0, py - 2), min(gh, py + 3)):
+        reach = 1 if abs(y - py) == 2 else 2
+        for x in range(max(0, px - reach), min(gw, px + reach + 1)):
+            bit = x * bpp
+            most = max(most, (data[y * rowbytes + (bit >> 3)] >> (8 - bpp - (bit & 7))) & top)
+    return most
+
+
+def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False, edge=False):
     cw = _glyph_width(font, scale, ch)
     chh = (8 if font is None else font.height) * scale
     if not cw or x >= WIDTH or y >= HEIGHT or x + cw > WIDTH or y + chh > HEIGHT:
@@ -927,7 +958,13 @@ def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False):
             if px < gw:
                 bit = px * bpp
                 v = (r[bit >> 3] >> (8 - bpp - (bit & 7))) & top
-            if trans and v != top:
+            if edge and v != top:
+                bk = cv.under(x + col, y + row) if trans else bg
+                e = _edge(data, rowbytes, bpp, gw, font.height, px, row // scale)
+                if e:
+                    bk = _blend(bk, EDGE_COLOUR, e, top)
+                cv.px[(y + row) * WIDTH + x + col] = _blend(bk, fg, v, top) if v else bk
+            elif trans and v != top:
                 bk = cv.under(x + col, y + row)
                 cv.px[(y + row) * WIDTH + x + col] = _blend(bk, fg, v, top) if v else bk
             else:
@@ -1654,7 +1691,7 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
             continue
         text, fg, tbg, font, scale, x, tw = lay
         for ch in text:
-            _draw_char(cv, font, scale, x, w.y, ch, fg, tbg, bool(w.flags & F_TRANS))
+            _draw_char(cv, font, scale, x, w.y, ch, fg, tbg, bool(w.flags & F_TRANS), bool(w.flags & F_OUTLINE))
             x += _glyph_width(font, scale, ch)
         boxes.append((x - tw, w.y, tw, (font.height if font else 8) * scale))
     if not layered:

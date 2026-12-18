@@ -123,9 +123,10 @@ TEXT_TYPES = (T.T_CONN, T.T_BATTERY, T.T_LAYER, T.T_OS, T.T_CAPS, T.T_DATE, T.T_
 COLOUR_ROLES = {"clock": (T.T_TIME,), "accent": (T.T_CONN,), "text": (T.T_BATTERY, T.T_TEXT, T.T_VALUE, T.T_STRING),
                 "dim": (T.T_LAYER, T.T_OS, T.T_DATE, T.T_WEEKDAY, T.T_WEEK), "caps": (T.T_CAPS,)}
 LOOK = ("bg", *COLOUR_ROLES, "charging", "low", "back_kind", "back_c1", "back_c2", "back_period", "clock_font", "clock_font_px",
-        "text_font", "text_font_px", "font_soft", "font_bpp", "screen_font", "clock_scale", "text_size", "motion",
+        "text_font", "text_font_px", "font_soft", "font_bpp", "screen_font", "clock_scale", "big_clock", "text_size", "motion",
         "clock_anim", "clock_anim_t", "clock_alt", "text_anim", "text_anim_t", "date_format")
 SIZE_FACTORS = (0.85, 1.0, 1.18)                                                     # Text size: Small, Medium, Large
+CLOCK_STEP, SMALL_CLOCK = 6, 0.75        # "Clock size" 6 = as the file has it; "Large clock" off makes a drawn clock smaller
 
 
 def _hex(c):
@@ -233,6 +234,8 @@ def _refont(widgets, fonts, users, which, changes, options):
         for w in users:
             w.font, w.scale = 0, max(1, min(8, int(options.get("clock_scale", 6)) if which == "clock" else 2))
         return
+    if which == "clock":
+        factor = int(changes.get("clock_scale", CLOCK_STEP)) / CLOCK_STEP * (1.0 if changes.get("big_clock", True) else SMALL_CLOCK)
     if path is None and px is None and factor == 1.0:
         return
     made, before = {}, list(fonts)                 # sizes come from the letters as they were, not from ones made a moment ago
@@ -250,8 +253,10 @@ def _refont(widgets, fonts, users, which, changes, options):
                 extra = {}
                 if which == "clock":
                     extra["last"] = ord("P") if w.flags & T.TIME_AMPM else ord(":")
-                new = T.font_from_file(path, height, int(changes.get("font_bpp", options["font_bpp"])),
+                edged = any(o.flags & T.F_OUTLINE for o in users)          # a dark edge needs room round the letters
+                new = T.font_from_file(path, height - 2 * T.EDGE if edged else height, int(changes.get("font_bpp", options["font_bpp"])),
                                        soft=int(changes.get("font_soft", options.get("font_soft", 0))), **extra)
+                new = T.padded(new) if edged else new
             else:
                 new = _resized(old, height)
             shared = any(o.font == w.font for o in widgets if o not in users and o.type in (T.T_TIME, *TEXT_TYPES))
