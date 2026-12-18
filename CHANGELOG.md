@@ -10,10 +10,6 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
-### Added
-- Lighting effect **Theme picture**: the keys show the moving picture of the theme on the screen, every LED one pixel, with its snow, rain, bats and ships moving over the keys, and change by themselves when you send another theme. The keyboard stores it, so it works without the PC afterwards. Needs the new app and the new keyboard firmware. Tested on hardware over the cable (2026-12-18); on battery and sent over Bluetooth not yet.
-- The list of theme presets in the app is in alphabetical order.
-
 ## v1.0.0 (Release 1.0, 2026-12-18)
 
 The first full release: a new PC app, animated themes up to 2 MB, and lower power use. This list covers everything new since v1.0.0-rc.9.
@@ -42,7 +38,7 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 - **Things move behind the clock:** stars, snow, embers, ships, trains and planets pass behind the digits.
 - **Share themes:** export a finished theme to one `.ozt` file, and import themes from others. Files are checked and never run any code.
 - **Make your own:** a new tool, `tools/make_theme.py`, turns a background and a folder of rendered pictures into a theme. Guide: [Making complex animated themes](https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/main/docs/make-complex-themes.md).
-- Font lists show every font in its own letters.
+- Font lists show every font in its own letters, and the list of presets is in alphabetical order.
 - Colour sets and single colours for the system monitor page.
 - "Show items" switches you set now hold for every design.
 
@@ -62,6 +58,7 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 - The processor rests between events and runs at 16 MHz while the display is off.
 
 ### Keyboard firmware
+- **New lighting effect, Theme picture:** the keys show the theme that is on the screen, every key one pixel, with its snow, rain, bats and ships moving over them. Choose it once on the Keyboard page; the lights then change with every theme you send. The keyboard stores it, so it goes on without the PC.
 - **Lower power use on battery:** the processor sleeps between key strokes and wakes at the press, the USB part switches off without a cable, and the lights' power is cut when you switch them off.
 - The screen can be updated from the app with every build.
 - The Snow effect uses your colour.
@@ -81,8 +78,8 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 ### Please know
 - **Bluetooth to the screen needs a known screen version.** The app recognises the radio data of one version of the vendor's screen firmware so far. With another version, or without a backup of it, that link stays off; everything else works. Typing over Bluetooth and 2.4 GHz is not affected.
 - **The fast mode tests itself at every start** and stays at the old speed if the test fails. It has run on one screen so far.
-- **Not yet tested on a keyboard:** replacing the vendor's screen firmware from the app, the screen firmware without the radio data, and the new battery savings over a longer time.
-- **Files replaced on 2026-12-18:** the first upload of this release had a slow screen firmware without the Bluetooth link. If you installed it, update the app and then the screen again.
+- **Not yet tested on a keyboard:** the Theme picture effect on battery and with themes sent over Bluetooth, replacing the vendor's screen firmware from the app, the screen firmware without the radio data, and the new battery savings over a longer time.
+- **Files replaced on 2026-12-18:** the first upload of this release had a slow screen firmware without the Bluetooth link, and the second one lacked the Theme picture effect. If you installed one of them, update the app, the keyboard and the screen again.
 - Tested on one keyboard with Windows 11. The app is not code-signed, so Windows may warn.
 
 ## Detailed changes in v1.0.0
