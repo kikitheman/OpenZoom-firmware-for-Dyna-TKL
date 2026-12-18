@@ -26,6 +26,7 @@
 zd_trace_t   zd_trace;
 matrix_row_t raw_matrix[MATRIX_ROWS];
 
+void zd_cols_all(bool low);
 void zd_read(matrix_row_t current_matrix[], uint8_t current_col, matrix_row_t row_shifter);
 
 // ------------------------------------------------------------------ electrical model
@@ -198,6 +199,34 @@ static long run_press_window(reader_t rd, double *idle_us, double *press_us) {
     return ghosts;
 }
 
+// The scan after zd_key_wait(): all columns were held low, a key went down at a random moment of that wait (or just after
+// it), the columns were let go and the rest of the loop ran (3 to 60 us). Counts scans that report another key, and presses
+// not seen by the second scan.
+static long run_after_wait(void) {
+    long bad = 0;
+    for (int trial = 0; trial < 3000; trial++) {
+        reset_model();
+        int r = rnd() % MATRIX_ROWS, c = rnd() % MATRIX_COLS;
+        ev[nev++] = (ev_t){500 + rnd() % 14000, r, c, true};
+        zd_cols_all(true);
+        sim_wait_ns(5000);
+        while (now_ns < ev[0].t && now_ns < 10000) sim_wait_ns(100);
+        zd_cols_all(false);
+        sim_wait_ns(3000 + rnd() % 57000);
+        matrix_row_t cur[MATRIX_ROWS];
+        for (int scan = 0; scan < 2; scan++) {
+            memset(cur, 0, sizeof cur);
+            for (int cc = 0; cc < MATRIX_COLS; cc++) zd_read(cur, cc, 1 << cc);
+            for (int rr = 0; rr < MATRIX_ROWS; rr++)
+                if (cur[rr] & ~(rr == r ? 1 << c : 0)) { bad++; goto next; }
+            memcpy(raw_matrix, cur, sizeof cur);
+        }
+        if (!(cur[r] >> c & 1)) bad++;
+    next:;
+    }
+    return bad;
+}
+
 int main(void) {
     struct { const char *name; reader_t rd; } rds[] = {{"QMK 30us/col", qmk_read}, {"no confirm, wait after pressed", naive_read}, {"no waits at all", none_read}, {"zd_matrix.c", zd_read}};
     double pairs[][2] = {{1000, 1000}, {3000, 3000}, {6000, 6000}, {12000, 12000}, {25000, 25000}, {25000, 3000}, {3000, 25000}};
@@ -225,6 +254,13 @@ int main(void) {
             printf("%-32s %6.0fus %6.0fus | ghost trials %4ld / 3000 | idle scan %5.1f us, press scan %5.1f us\n", rds[k].name, tau_row_ns / 1000, tau_col_ns / 1000, g, idle, pr);
             if (k == 3 && g) bad_zd++;
         }
+    }
+    printf("\nFirst scans after the key-wake wait (3000 trials)\n");
+    for (int i = 0; i < 7; i++) {
+        tau_row_ns = pairs[i][0]; tau_col_ns = pairs[i][1]; rng = 7;
+        long g = run_after_wait();
+        printf("%6.0fus %6.0fus | wrong %4ld / 3000\n", tau_row_ns / 1000, tau_col_ns / 1000, g);
+        if (g) bad_zd++;
     }
     printf("zd_matrix.c failures: %d\n", bad_zd);
     return bad_zd != 0;

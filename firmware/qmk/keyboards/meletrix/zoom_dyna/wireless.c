@@ -473,8 +473,12 @@ bool zw_sleep_requested(void) {
     return sleep_requested;
 }
 
+bool zw_on_battery(void) {
+    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE;
+}
+
 bool zw_bt_on_battery(void) {
-    return !vbus && !charging && USB_DRIVER.state != USB_ACTIVE && selected >= ZW_CH_BT1 && selected <= ZW_CH_BT3;
+    return zw_on_battery() && selected >= ZW_CH_BT1 && selected <= ZW_CH_BT3;
 }
 
 // Idle time before processor and radio deep sleep: the PC app setting, or the build default.

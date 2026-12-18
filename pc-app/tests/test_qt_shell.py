@@ -63,6 +63,7 @@ def env(app, tmp_path, monkeypatch):
     from openzoom_qt.updatebridge import register
     from openzoom_qt.services import Services
     from openzoom_qt.shell import Shell
+    monkeypatch.setattr(ThemeBridge, "_autostart", lambda self: None)   # never the live feed: it would talk to a real keyboard
     engine = QQmlApplicationEngine()
     warnings = []
     engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
@@ -72,6 +73,8 @@ def env(app, tmp_path, monkeypatch):
     themeb = ThemeBridge()
     ctx.setContextProperty("themeModel", themeb)
     engine.addImageProvider("themepreview", PreviewProvider(themeb))
+    from openzoom_qt.fontnames import FontNameProvider
+    engine.addImageProvider("fontname", FontNameProvider(themeb))
     gifb = GifBridge()
     ctx.setContextProperty("gifModel", gifb)
     engine.addImageProvider("gifframe", GifProvider(gifb))
@@ -93,6 +96,10 @@ def env(app, tmp_path, monkeypatch):
     pump(app, 0.3)
     yield win, shell, updater, fake, warnings
     updater._sc["stage"] = "idle"
+    for t in list(services._timers) + [services._mon_timer, services._weather_timer]:
+        t.stop()                                       # nothing of this window keeps running into later tests
+    themeb.shutdown()
+    kbdb.shutdown()
     del win
     engine.deleteLater()
     app.processEvents()

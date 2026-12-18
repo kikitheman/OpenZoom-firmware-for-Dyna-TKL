@@ -8,7 +8,7 @@ from PySide6.QtQuick import QQuickImageProvider
 
 from openzoom_app import hid_guard
 from openzoom_app import layout_card_data as layout_card, designkit, designs, extras_card, oza, screenbright, screenextras as X, screenfeed, screentheme as T, settings   # designs: fills designkit.DESIGNS, the picture themes of the list
-from openzoom_app import private_themes
+from openzoom_app import private_themes, sysfont
 
 CONN = {"USB": 5, "2.4G": 4, "Bluetooth 1": 1, "Bluetooth 2": 2, "Bluetooth 3": 3, "None": 0}
 TEXT_SIZES = ["Small", "Medium", "Large"]
@@ -77,12 +77,45 @@ class ThemeBridge(QObject):
     # ---- options
     @Slot(str, result="QVariant")
     def get(self, key):
-        if key in private_themes.ITEMS and self._preset.startswith(private_themes.PREFIX) and key not in self.o["x_items"]:
+        if key in private_themes.LOOK and self._preset.startswith(private_themes.PREFIX):   # an imported theme: yours, or its own
+            changed = self.o["x_look"].get(self._preset, {})
+            if key in changed:
+                return changed[key]
             try:
-                return private_themes.has(private_themes.load(self._preset), key)      # an imported theme: what it holds
+                was = self._mine_value(key, private_themes.look_of)
+            except T.ThemeError:
+                was = None
+            return self.o.get(key) if was is None else was
+        if key in private_themes.SWITCHES and self._preset.startswith(private_themes.PREFIX) and key not in self.o["x_items"]:
+            try:
+                return self._mine_value(key, private_themes.has)      # an imported theme: what it holds
             except T.ThemeError:
                 pass
         return self.o.get(key)
+
+    _mine = None
+
+    def _mine_img(self):
+        """The file of the "My: ..." theme in use, read again only when the file changed: every option row asks at each change
+        (about 90 rows), and reading and checking the file each time made editing such a theme slow. Raises T.ThemeError."""
+        name = self._preset
+        try:
+            st = (private_themes.folder() / (name[len(private_themes.PREFIX):] + ".ozt")).stat()
+            sig = (name, st.st_mtime_ns, st.st_size)
+        except (OSError, ValueError):
+            sig = None
+        if sig is None or self._mine is None or self._mine["sig"] != sig:
+            self._mine = None
+            img = private_themes.load(name)
+            self._mine = {"sig": sig, "img": img, "values": {}}
+        return self._mine["img"]
+
+    def _mine_value(self, key, fn):
+        img = self._mine_img()
+        values = self._mine["values"]
+        if (fn, key) not in values:
+            values[(fn, key)] = fn(img, key)
+        return values[(fn, key)]
 
     @Slot(str, "QVariant")
     def set(self, key, value):
@@ -109,12 +142,18 @@ class ThemeBridge(QObject):
                 return
         mine = self._preset.startswith(private_themes.PREFIX)
         beside = key in ("live_feed", "feed_host") or key.startswith(("bp_", "x_", "toast_", "sp_", "np_", "nt_", "sys_"))   # not the file's own look
-        if mine and not beside and key not in private_themes.ITEMS:
-            self._say("\"%s\" is a finished theme file: its look cannot be changed here. Pick another theme to edit the look." % self._preset)
-            self.optionsChanged.emit()                                        # the control goes back to what it was
+        if mine and not beside and key not in private_themes.SWITCHES:
+            if key not in private_themes.LOOK:
+                self._say("This setting cannot be changed in \"%s\", a finished theme file." % self._preset)
+            else:                                                             # kept for this theme only
+                mine_now = {**self.o["x_look"].get(self._preset, {}), key: value}
+                self.o["x_look"] = {**self.o["x_look"], self._preset: mine_now}
+            self.optionsChanged.emit()
+            self._timer.start()
+            self._hooks(key)
             return
         self.o[key] = value
-        if key in private_themes.ITEMS:
+        if key in private_themes.SWITCHES:
             self.o["x_items"] = {**self.o["x_items"], key: value}
         if self._preset != "Custom" and not mine:
             self._preset, self.o["x_theme"] = "Custom", ""
@@ -125,6 +164,17 @@ class ThemeBridge(QObject):
     @Property("QStringList", notify=optionsChanged)
     def presetNames(self):
         return list(designkit.DESIGNS) + [p for p in T.PRESETS if p not in designkit.DESIGNS] + private_themes.names() + ["Custom"]
+
+    @Property(bool, notify=optionsChanged)
+    def hasThemeChanges(self):
+        return self._preset.startswith(private_themes.PREFIX) and bool(self.o["x_look"].get(self._preset))
+
+    @Slot()
+    def undoThemeChanges(self):
+        """The imported theme as its file has it."""
+        self.o["x_look"] = {k: v for k, v in self.o["x_look"].items() if k != self._preset}
+        self.optionsChanged.emit()
+        self._timer.start()
 
     @Property(str, notify=optionsChanged)
     def preset(self):
@@ -148,7 +198,7 @@ class ThemeBridge(QObject):
             keep.update({k: o[k] for k in ("hour12", "ampm", "seconds", "date_format")})
         keep.update({k: o[k] for k in ("motion", "text_size", "big_clock", "screen_font")})
         self.o = T.options(name, **keep)
-        self.o.update({k: v for k, v in self.o["x_items"].items() if k in private_themes.ITEMS})     # the user's switches hold
+        self.o.update({k: v for k, v in self.o["x_items"].items() if k in private_themes.SWITCHES})     # the user's switches hold
         self.o["x_theme"] = ""
         self._preset = name
         self.optionsChanged.emit()
@@ -176,7 +226,7 @@ class ThemeBridge(QObject):
 
     @Slot(result=int)
     def qualityIndex(self):
-        return next((i for i, (_, v) in enumerate(QUALITY) if v == int(self.o["font_bpp"])), 0)
+        return next((i for i, (_, v) in enumerate(QUALITY) if v == int(self.get("font_bpp"))), 0)
 
     @Slot(int)
     def setQuality(self, i):
@@ -196,13 +246,19 @@ class ThemeBridge(QObject):
             return "Built-in pixel font"
         return next((n for n, p in self._fonts().items() if p == path), path.replace("\\", "/").rsplit("/", 1)[-1])
 
+    def fontPath(self, name):
+        """The file of a name in the font lists ("" = none: pixel letters, or a font that is gone)."""
+        if name == SYS_FONTS[0][0]:
+            return sysfont.bundled()
+        return self._fonts().get(name) or next((p for p in (self.get(k) or "" for k in ("screen_font", "clock_font", "text_font")) if p and self._label(p) == name), "")
+
     @Property("QStringList", constant=True)
     def screenFonts(self):
         return [n for n, _ in SYS_FONTS] + list(self._fonts())
 
     @Slot(result=int)
     def screenFontIndex(self):
-        cur = self.o.get("screen_font", "")
+        cur = self.get("screen_font") or ""
         for i, (_, v) in enumerate(SYS_FONTS):
             if v == cur:
                 return i
@@ -211,7 +267,7 @@ class ThemeBridge(QObject):
 
     @Slot(result=str)
     def screenFontLabel(self):
-        cur = self.o.get("screen_font", "")
+        cur = self.get("screen_font") or ""
         return next((n for n, v in SYS_FONTS if v == cur), self._label(cur))
 
     @Slot(int)
@@ -237,7 +293,7 @@ class ThemeBridge(QObject):
 
     @Slot(str, result=str)
     def fontLabel(self, which):
-        return self._label(self.o.get(which + "_font", ""))
+        return self._label(self.get(which + "_font") or "")
 
     @Slot(str, str)
     def setFont(self, which, name):
@@ -397,7 +453,8 @@ class ThemeBridge(QObject):
     def refresh(self):
         try:
             if self._preset.startswith(private_themes.PREFIX):
-                img = T.with_system_colours(private_themes.with_items(private_themes.load(self._preset), self.o["x_items"]), self.o)
+                img = private_themes.restyle(self._mine_img(), self.o["x_look"].get(self._preset, {}), self.o)
+                img = T.with_system_colours(private_themes.with_items(img, self.o["x_items"]), self.o)
             else:
                 img = self._theme().build()
             widgets = T.parse(img)[2]
@@ -425,8 +482,21 @@ class ThemeBridge(QObject):
             self._img = None
             self._size = str(e)
         self._rev += 1
-        settings.update(screen_theme=self.o)
+        self._save_options()
         self.previewChanged.emit()
+
+    _saved = None
+
+    def _save_options(self):
+        """Into the settings file, only when something changed (the preview is drawn again twice a second while it plays)."""
+        import json
+        try:
+            now = json.dumps(self.o, sort_keys=True)
+        except (TypeError, ValueError):
+            now = None
+        if now is None or now != self._saved:
+            settings.update(screen_theme=self.o)
+            self._saved = now
 
     # ---- the screen
     @Property(bool, notify=busyChanged)
@@ -462,6 +532,9 @@ class ThemeBridge(QObject):
         threading.Thread(target=work, daemon=True, name="oz-qt-theme").start()
 
     def _finish(self, ok, text):
+        if not ok:
+            from openzoom_app import ble_feed
+            ble_feed._note("theme: " + text, "screen.log")
         self._busy = False
         self._msg = text
         self.busyChanged.emit()
@@ -577,11 +650,20 @@ class ThemeBridge(QObject):
             self._feed()
 
     def _send_frames(self, frames):
+        # Through the live feed's sender when it exists, else through a sender of its own. This used to make the live feed
+        # itself (without the system monitor and the weather, media and notification sources), and a live feed switched on
+        # later then ran with that empty one.
+        feeder = getattr(self, "feeder", None)
+        if feeder is not None:
+            send = feeder.send
+        else:
+            if getattr(self, "_oneshot", None) is None:
+                self._oneshot = screenfeed.usb_sender()
+            send = self._oneshot
+
         def run():
             try:
-                if getattr(self, "feeder", None) is None:
-                    self.feeder = screenfeed.Feeder(screenfeed.Collector(ping=False, main_adapter=True), screenfeed.usb_sender())
-                self.feeder.send(frames)
+                send(frames)
                 self._say("Sent.")
             except Exception as e:
                 self._say(str(e))
@@ -827,11 +909,27 @@ class ThemeBridge(QObject):
         if not hasattr(self, "_play_t"):
             self._play_t = QTimer(self)
             self._play_t.timeout.connect(self._play_tick)
-        if on:
+        if on and self._shown:
             self._play_t.start(500)
         else:
             self._play_t.stop()
         self.playChanged.emit()
+
+    _shown = True
+
+    @Slot(bool)
+    def setPreviewShown(self, shown):
+        """The page tells whether the preview can be seen (page in front, window not hidden or minimised): a playing preview
+        is drawn only then, instead of twice a second while the app sits in the tray."""
+        self._shown = bool(shown)
+        t = getattr(self, "_play_t", None)
+        if t is None:
+            return
+        if self._shown and self._playing:
+            if not t.isActive():
+                t.start(500)
+        else:
+            t.stop()
 
     def _play_tick(self):
         self._ms += 500

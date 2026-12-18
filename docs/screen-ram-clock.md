@@ -163,3 +163,54 @@ normal use with the app and two theme uploads; the lower 8 KB stay unused and ca
 
 Image `design3` on the owner's module [HW], 2026-12-15: the start-up tests passed, a 103 KB theme took 10.4 s, 16 notification pages arrived in
 1.1 s with the right sum, full page draw 148 ms, no bytes lost. Fn+Enter opens them (owner, app `design4`).
+
+## 5. Flash speed (2026-12-18)
+
+**Measured on the owner's module** (image `3677e145d465`, command `0x78 00 F4`, theme *Cataclysm*, CPU 96 MHz):
+
+| What | Time |
+|---|---|
+| 64 KB of flash, empty cache | 22.3 ms (2.9 MB/s) |
+| the same again: 2 KB / 4 KB / 8 KB | 0.03 / 0.2 / 2.8 ms: the cache holds about 4 KB |
+| a screen of one colour, pixel by pixel | 8.5 ms |
+| the page's backdrop (110 KB photo) | 55 ms |
+| backdrop and everything that moves | 230 ms |
+| one step of the animation | about 240 ms (4 steps a second; 50 ms is the aim) |
+
+The drawing waits for the flash. Moving the two pixel loops to RAM (same image) did not change that.
+
+**Why:** the boot ROM starts the flash controller at 48 MHz / 16 and our image header sets 48 MHz / 4 = 12 MHz, two data lines: 3 MB/s at best.
+The maker's firmware runs it from 96 MHz / 2 (section 2 of screen-psram.md, step 2).
+
+**Change (`fl_test`, `fl_regs`, `fl_switch` in `screen.c`; only the BLE image has the RAM for it):** after the 96 MHz test, before the radio starts,
+the firmware area is read in up to four modes, fastest first: 96 MHz / 2 with four lines (command 0xEB), with two (0xBB), then 48 MHz / 2 with four
+and two. In each, all 16 capture delays are tried against the checksum of the slow reads. Two neighbouring delays must work; the middle of the
+widest range is taken and must pass four more times: twice at 96 MHz, once with the CPU at 48 MHz and once at 16. If no mode passes, the slow set-up stays.
+
+**Erase and write** (owner's request) also stay at the fast clock. The ROM's routines send them on one line. A chunk that does not read back right is
+repeated in the slow set-up and counted (`0x63 00 07`).
+
+`0x78 00 F4 05 00` answers mode | delay << 4 | delays that worked << 8 | mode in use << 24; `F4 06 00` / `F4 06 01` switches the fast mode off / on;
+`F5` answers the last and the worst animation step (0.1 ms).
+
+Controller registers used: +0x00 configuration (divider bits 19-22), +0x04 read command, +0x10 capture delay (bits 1-4); 0x50000008 bits 8-9 reference clock.
+
+**Display off (owner's idea):** the CPU goes to 16 MHz (was 48), the clock the maker's firmware always uses, and still sleeps between events.
+Waking, uploads and flash writes go to 48 MHz first. The saving is not measured; it is probably small, because the core already slept most of the time.
+
+**Result on the owner's module** (image `680e28d9e518`, 2026-12-18; the owner: "much smoother"):
+
+| What | Slow flash | Fast flash |
+|---|---|---|
+| 64 KB of flash, empty cache | 22.3 ms (2.9 MB/s) | 3.9 ms (17 MB/s) |
+| the page's backdrop | 55 ms | 21 ms |
+| backdrop and everything that moves | 228 ms | 65 ms |
+| one step of *Cataclysm* | 235 ms | 58 ms (about 17 a second), worst 63 in 80 samples |
+
+Mode 1 (96 MHz / 2, four lines) is in use. Only capture delays 2 and 3 of 16 work, 2 is taken: the smallest range the test accepts, so the margin is
+narrow (heat and other modules: unknown). The full repaint (`F4 04`) sometimes answers about 5 ms instead of 65: not explained, the steps are steady.
+
+**Erase and write at the fast clock:** a 2,049,072-byte theme went through in one pass (199 s, 10.1 KB/s: the USB link is the limit). Two chunks did not
+hold; both were still wrong when read again and right after being written again. Its animation step: 50.4 ms mean, 52.5 worst (40 samples).
+
+**Not yet tested on the module:** 16 MHz with the display off (sleep, wake, Bluetooth).

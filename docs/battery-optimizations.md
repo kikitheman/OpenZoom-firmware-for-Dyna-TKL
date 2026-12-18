@@ -33,6 +33,9 @@ there.
 | Screen off | After 10 min (3 min on Bluetooth) the screen is switched off; a key brings it back | `ZW_SLEEP_MS`, `ZW_BT_SCREEN_MS` | Tested on hardware (1-minute timers) |
 | Deep sleep | After 10 min the processor deep-sleeps; wake by key, knob or USB power. The radio stays connected and idles itself | `ZW_DEEP_MS`, `ZD_MCU_SLEEP`, `zd_sleep.c` | Tested on hardware with 1-minute timers; the 10-minute release timers were not re-run |
 | Sleep now | Fn+Caps | `ZD_SLEEP` | Tested before a later fix; the fix is built |
+| Key-wake wait (2026-12-18) | Whenever no key is down and the radio has nothing to send, the processor sleeps (WFE) up to 1 ms per pass, also between key strokes while typing. All columns are low meanwhile, so a key, the knob, USB power or a byte from the radio or screen ends it at once; before, the processor ran at full speed for the first 10 s (3 s on Bluetooth) and a key then waited for the end of a timed sleep. Uses the pin events of the deep sleep. While a key is held the loop runs as before | `ZD_KEY_WAKE_US`, `zd_key_wait()` | Compiles; scan after the wait checked in the electrical model (`tests/scan`). **Not tested on hardware** |
+| LED data timer off (2026-12-18) | TMR10 and the DMA loop it paces stop while the LED supply is off. The supply is now also cut on battery when the user has switched the lights off (before: LEDs black but powered until the 1 min timer) | `led_power_off()`, `sleep_task()` | Compiles. **Not tested on hardware** |
+| USB off (2026-12-18) | 2 s after the cable left, the USB driver stops and the high-speed transceiver goes to low power (ChibiOS routine `at32_reduce_power_consumption`); it starts afresh when USB power is back, the path already used after a deep sleep | `ZD_USB_OFF_MS`, `usb_off_task()` | Compiles. **Not tested on hardware** |
 | Bluetooth-only savings | Earlier idle yield (3 s), slower scan after 30 s, lights dim to 25 % after 20 s, screen off after 3 min | [bluetooth-battery.md](bluetooth-battery.md) | Built, not measured |
 
 Radio idle time `AT+IDLETIMES=600` is kept; the module wakes instantly. Radio deep sleep on idle (`ZW_RADIO_DEEPSLEEP 1`) costs
@@ -40,8 +43,9 @@ about 1.3 s on the first key and is off.
 
 ## Not done
 - Charging status indicator, low-battery warning, 80 % charge limit (no control path found).
-- Clock scaling on battery, gating the USB clock, LDO extra low power: higher risk for wake and timing, no measurement to
-  justify them.
+- Clock scaling on battery: longer passes at full leakage, and it would change the UART and LED timing.
+- LDO extra low power in deep sleep (`VREXLPEN`; datasheet 0.46 instead of 0.90 mA): a failed wake would need a reset on a
+  keyboard whose battery cannot be unplugged. To be tried alone, after the changes of 2026-12-18 are proven.
 - Radio TX power or connection interval: no known command; not probed. Screen brightness: see [screen-brightness.md](screen-brightness.md) (built, not tested; its effect on battery life is not measured).
 
 ## Measurement plan (all open)
@@ -53,6 +57,15 @@ about 1.3 s on the first key and is off.
    stay 0), `dropped_keys`, `wake_link_ms`, `late_wakes`. A rise after a change means the change is rejected.
 5. After each change: type fast on Bluetooth and 2.4 GHz for 5 min (no missed or stuck keys), turn the knob both ways, test the
    first key after 1, 3 and 10 min idle.
+
+## Hardware test for the changes of 2026-12-18
+1. Cable: type, knob, lights, PC app. Nothing should differ.
+2. Unplug, wait 5 s, type fast on 2.4 GHz and on Bluetooth for a few minutes, single taps and rolls; turn the knob slowly and fast
+   both ways. No missed, double or stuck keys.
+3. Plug the cable back in: the PC sees the keyboard within about a second. Repeat after 1 minute and after a deep sleep.
+4. On battery: lights off and on with the key, Fn+Insert with the lights off, then 1 minute idle and a key: colours right, no
+   flash of wrong colours.
+5. `winhid.py trace`: `boots` unchanged, `dropped_keys` 0. `loops_per_s` on battery is now about 1000 or less at rest: intended.
 
 ## Screen clock across processor deep sleep (2026-12-08) - tested on hardware (owner 2026-12-08, basic: the time was right after a sleep; accuracy over long sleeps not measured)
 

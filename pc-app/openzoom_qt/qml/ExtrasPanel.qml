@@ -19,9 +19,12 @@ Card { id: p
                 Row { spacing: 8; property int ri: index
                     Text { width: 24; anchors.verticalCenter: parent.verticalCenter; text: index; color: Theme.dim; font.pixelSize: Theme.fs(13) }
                     Repeater { model: kbd.extraSections[p.sec].cols.length
-                        Field { width: 130; enabled: kbd.connected && kbd.extrasAvailable
-                            text: { p.rev; p.sec; return kbd.extraRow(kbd.extraSections[p.sec].table, parent.ri)[index] || "" }
-                            onTextChanged: kbd.setExtra(kbd.extraSections[p.sec].table, parent.ri, index, text) } } } } }
+                        Field { id: ef; width: 130; enabled: kbd.connected && kbd.extrasAvailable
+                            function cell() { return kbd.extraRow(kbd.extraSections[p.sec].table, parent.ri)[index] || "" }
+                            text: { p.rev; p.sec; return cell() }
+                            onTextChanged: kbd.setExtra(kbd.extraSections[p.sec].table, parent.ri, index, text)
+                            // typing breaks the binding above: another section, or what was read from the keyboard, still shows
+                            Connections { target: p; function onSecChanged() { ef.text = ef.cell() } function onRevChanged() { ef.text = ef.cell() } } } } } } }
         Row { spacing: 12
             MorphButton { text: "Save to keyboard"; width: 220; enabled: kbd.connected && kbd.extrasAvailable; onClicked: kbd.extrasSave() }
             MorphButton { text: "Reload from keyboard"; width: 220; enabled: kbd.connected; onClicked: kbd.extrasLoad() } }

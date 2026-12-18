@@ -143,4 +143,26 @@ void matrix_read_rows_on_col(matrix_row_t current_matrix[], uint8_t current_col,
             current_matrix[r] &= ~row_shifter;
     }
 }
+
+// All columns low (a press of any key then pulls its row low), or back to the state between two scans. For zd_key_wait().
+void zd_cols_all(bool low) {
+    for (uint8_t c = 0; c < MATRIX_COLS; c++) {
+        if (low)
+            col_select(zd_col_pins[c]);
+        else
+            col_unselect(zd_col_pins[c]);
+    }
+}
+#else
+void zd_cols_all(bool low) {
+    static const pin_t pins[MATRIX_COLS] = MATRIX_COL_PINS;
+    for (uint8_t c = 0; c < MATRIX_COLS; c++) {
+        if (low) {
+            gpio_set_pin_output(pins[c]);
+            gpio_write_pin_low(pins[c]);
+        } else {
+            gpio_set_pin_input_high(pins[c]);
+        }
+    }
+}
 #endif // ZD_FAST_SCAN

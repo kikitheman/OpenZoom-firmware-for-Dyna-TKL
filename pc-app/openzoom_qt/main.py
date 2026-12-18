@@ -43,6 +43,8 @@ def main(argv=None):
     themeb = ThemeBridge()
     engine.rootContext().setContextProperty("themeModel", themeb)
     engine.addImageProvider("themepreview", PreviewProvider(themeb))
+    from .fontnames import FontNameProvider
+    engine.addImageProvider("fontname", FontNameProvider(themeb))
     from .kbdbridge import KeyboardBridge
     kbdb = KeyboardBridge()
     backend.attach_keyboard(kbdb)

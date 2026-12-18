@@ -12,6 +12,10 @@ PageScroll {
     FileDialog { id: importDlg; nameFilters: ["OpenZoom theme (*.ozt)"]; onAccepted: themeModel.importThemeFile(selectedFile.toString()) }
 
     id: page
+    // a playing preview is drawn only while it can be seen (not on another page, not in the tray, not minimised)
+    readonly property bool shown: page.visible && Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+    onShownChanged: themeModel.setPreviewShown(shown)
+    Component.onCompleted: themeModel.setPreviewShown(shown)
     Connections { target: themeModel
         function onProgress(f) { send.progress = f }
         function onFinished(ok, text) { send.progress = 1; send.finish(ok ? "Sent" : "Failed", ok) }
@@ -62,6 +66,7 @@ PageScroll {
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Preset"; color: Theme.fg; font.pixelSize: 14 }
                         Dropdown { anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 12)); model: themeModel.presetNames; current: themeModel.preset; popupHeight: 340
                             onPicked: (v) => themeModel.applyPreset(v) } }
+                    MorphButton { visible: themeModel.hasThemeChanges; text: "Undo my changes to this theme"; width: 270; onClicked: themeModel.undoThemeChanges() }
                     ThemeRow { key: "motion"; label: "Motion" }
                     ThemeRow { kind: "pick"; key: "text_size"; label: "Text size"; choices: themeModel.textSizes }
                     ThemeRow { key: "big_clock"; label: "Large clock" }
@@ -96,7 +101,7 @@ PageScroll {
                 Column { spacing: 8; width: parent.width
                     Text { text: "Show items on main screen"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: 12
-                        text: "A switch you set stays set on every theme. A \"My: ...\" theme is a finished file: it stays selected, a switch can only show what it holds, and the clock, colour and layout settings do not change it." }
+                        text: "A switch you set stays set on every theme. On a \"My: ...\" theme (a finished file) colours, fonts, background and animation can be changed and are kept for that theme; a switch can only show what the file holds." }
                     ThemeRow { key: "show_conn"; label: "Connection" }
                     ThemeRow { key: "show_battery_text"; label: "Battery %" }
                     ThemeRow { key: "show_battery_icon"; label: "Battery icon" }
@@ -122,7 +127,7 @@ PageScroll {
                     Text { text: "Fonts"; color: Theme.fg; font.pixelSize: 17; font.bold: true }
                     Row { width: parent.width; spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Screen font"; color: Theme.fg; font.pixelSize: 14 }
-                        Dropdown { id: sf; anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 130 - 24)); popupHeight: 340; model: themeModel.screenFonts
+                        Dropdown { id: sf; fontNames: true; anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 130 - 24)); popupHeight: 340; model: themeModel.screenFonts
                             current: themeModel.screenFontLabel()
                             Connections { target: themeModel; function onOptionsChanged() { sf.current = themeModel.screenFontLabel() } }
                             onPicked: (v) => { themeModel.setScreenFont(sf.model.indexOf(v)); sf.current = v } }
@@ -130,7 +135,7 @@ PageScroll {
                     Repeater { model: [["clock", "Clock font"], ["text", "Text font"]]
                         Row { width: parent.width; spacing: 12; height: 38
                             Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: modelData[1]; color: Theme.fg; font.pixelSize: 14 }
-                            Dropdown { id: fd; anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 130 - 24)); popupHeight: 340; model: themeModel.fontNames
+                            Dropdown { id: fd; fontNames: true; anchors.verticalCenter: parent.verticalCenter; width: Math.max(80, Math.min(240, parent.width - 110 - 130 - 24)); popupHeight: 340; model: themeModel.fontNames
                                 current: themeModel.fontLabel(modelData[0])
                                 Connections { target: themeModel; function onOptionsChanged() { fd.current = themeModel.fontLabel(modelData[0]) } }
                                 onPicked: (v) => { themeModel.setFont(modelData[0], v); fd.current = v } }
@@ -196,10 +201,8 @@ PageScroll {
                         MorphButton { text: "Update screen firmware..."; width: 260; onClicked: { kbd.wantTab = "Firmware update"; Window.window.page = 1 } }
                         MorphButton { text: "Pair over Bluetooth"; width: 220; enabled: !updater.busy; onClicked: updater.pairBluetooth() } }
                     Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: 13; visible: text !== ""; text: updater.pairText }
-                    SettingToggle { text: "Use Bluetooth when the cable is not connected (pair first)"; height: 52
-                        checked: backend.get("screen_bluetooth"); onToggled: (v) => backend.set("screen_bluetooth", v) }
-                    SettingToggle { text: "Look on GitHub once a day for a newer screen firmware (only a notice)"; height: 52
-                        checked: backend.get("screen_update_check"); onToggled: (v) => backend.set("screen_update_check", v) }
+                    SettingRow { key: "screen_bluetooth"; label: "Use Bluetooth when the cable is not connected (pair first)"; height: 52 }
+                    SettingRow { key: "screen_update_check"; label: "Look on GitHub once a day for a newer screen firmware (only a notice)"; height: 52 }
                     Row { spacing: 12
                         MorphButton { id: back; text: "Back to default"; width: 190; enabled: !themeModel.busy; onClicked: themeModel.resetDefault() }
                     }
@@ -229,12 +232,12 @@ PageScroll {
                     Text { text: themeModel.sizeText; color: Theme.dim; font.pixelSize: 12 }
                     Row { spacing: 12; height: 38
                         Text { anchors.verticalCenter: parent.verticalCenter; text: "Battery"; color: Theme.fg; font.pixelSize: 14 }
-                        GradSlider { anchors.verticalCenter: parent.verticalCenter; width: 200; from: 0; to: 100; value: 87; onMoved: (v) => themeModel.setState("battery", v) }
+                        GradSlider { id: batt; anchors.verticalCenter: parent.verticalCenter; width: 200; from: 0; to: 100; value: 87; onMoved: (v) => { batt.value = v; themeModel.setState("battery", v) } }
                     }
                     Row { spacing: 12; height: 38
-                        Toggle { anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => themeModel.setState("charging", v) }
+                        Toggle { id: chg; anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => { chg.checked = v; themeModel.setState("charging", v) } }
                         Text { anchors.verticalCenter: parent.verticalCenter; text: "Charging"; color: Theme.fg; font.pixelSize: 14 }
-                        Toggle { anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => themeModel.setState("caps", v) }
+                        Toggle { id: cps; anchors.verticalCenter: parent.verticalCenter; checked: false; onToggled: (v) => { cps.checked = v; themeModel.setState("caps", v) } }
                         Text { anchors.verticalCenter: parent.verticalCenter; text: "Caps Lock on"; color: Theme.fg; font.pixelSize: 14 }
                     }
                     Row { spacing: 12; height: 38

@@ -36,6 +36,11 @@ def lum(v):
     return 0.2126 * f((v >> 11) / 31) + 0.7152 * f((v >> 5 & 63) / 63) + 0.0722 * f((v & 31) / 31)
 
 
+def budget(name):
+    """The most bytes a design may take: the screen keeps 2 MB, but a small theme is sent in a fraction of the time."""
+    return 1960 * 1024 if name in ("Shepherd Moon", "Black Hole", "Shattered World", "Lone Black Hole", "Cataclysm") else 235 * 1024
+
+
 def check(name, case):
     """-> a list of problems."""
     out = []
@@ -77,8 +82,8 @@ def check(name, case):
         for b in boxes[i + 1:]:
             if a[1] <= b[3] + 2 and b[1] <= a[3] + 2 and a[2] <= b[4] and b[2] <= a[4]:
                 out.append("%s overlaps or touches %s (x %d-%d y %d-%d, x %d-%d y %d-%d)" % (a[0], b[0], a[1], a[3], a[2], a[4], b[1], b[3], b[2], b[4]))
-    if len(img) > 200 * 1024:
-        out.append("%d KB: keep it under 200 KB" % (len(img) // 1024))
+    if len(img) > budget(name):
+        out.append("%d KB: keep it under %d KB" % (len(img) // 1024, budget(name) // 1024))
     return out
 
 

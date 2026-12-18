@@ -5,6 +5,7 @@ Lock, free text, rectangles) with place, colours and font, plus up to four bitma
 this PC. The screen firmware (v5) draws it; `render` here draws the same picture for the preview, and the tests compare
 it pixel for pixel with the firmware's own drawing code.
 """
+import functools
 import json
 import math
 import os
@@ -21,7 +22,7 @@ MAX_PAGES = 8
 VALUES = 40                       # value slots the PC can feed (command 0x70)
 STRINGS = 6                       # string slots (command 0x71)
 MAX_FONTS = 4
-AREA = 0x40000                    # bytes the screen keeps for the theme (0xFB0000..0xFF0000)
+AREA = 0x200000                   # bytes the screen keeps for the theme (0xDF0000..0xFF0000)
 MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
@@ -34,12 +35,15 @@ T_NAMES = {T_TEXT: "text", T_CONN: "connection", T_BATTERY: "battery %", T_BATTE
            T_BACKDROP: "background", T_TIMER: "timer", T_LOCK: "lock key", T_PET: "pet", T_SPECTRUM: "spectrum", T_ICON: "weather icon",
            T_MOTION: "moving dots", T_PARA: "rows of text", T_SPRITE: "moving pictures", T_CYCLE: "colour cycling"}
 (M_FALL, M_RISE, M_TWINKLE, M_DRIFT, M_RAIN) = range(5)     # what the dots of a T_MOTION widget do (its flags)
-# A T_SPRITE moves a small picture (up to 128 x 128, 15 colours + see-through, up to 16 frames) inside a box x y w h. Its flags: the path
-# (S_*) and S_TRAIL; fg and bg = the picture's width and height; dec = how many (1 to 8); warn = frames | trail row << 8 (the row of the
+# A T_SPRITE moves a small picture (up to 128 x 128, 254 colours with soft edges, up to 64 frames) inside a box x y w h. Its flags: the path
+# (S_*), S_TRAIL and always S_FINE; fg and bg = the picture's width and height; dec = how many (1 to 8); warn = frames | trail row << 8 (the row of the
 # picture, counted from its top, where a 2 pixel high trail starts); crit = trail length in pixels (the light that is left behind a
-# S_RIGHT or S_LEFT picture, in colour 15 of its palette, fading); aperiod = speed (1 to 100; 1/16 pixel a step per unit). The picture
-# is the 32 byte palette (RGB565, little endian; entry 0 is see-through) and 4 bits a pixel, frames stacked, rows padded to whole bytes.
-(S_RIGHT, S_LEFT, S_FALL, S_RISE, S_STREAK, S_BOB, S_FLOAT, S_INFALL, S_BLINK, S_PATROL) = range(10)
+# S_RIGHT or S_LEFT picture, in entry 255 of its palette, fading); aperiod = speed (1 to 100; 1/16 pixel a step per unit); slot = the
+# steps of 50 ms a frame stays (0: 2); without a trail the high byte of warn is the frame to start with. The picture
+# is a 1024 byte palette (256 times colour as RGB565, little endian, strength 0 see-through to 16 solid, 0; entry 0 is see-through) and a
+# byte a pixel, frames stacked. S_FINE tells this form from the 16 colour one of before, which neither the screen nor the app takes any more.
+(S_RIGHT, S_LEFT, S_FALL, S_RISE, S_STREAK, S_BOB, S_FLOAT, S_INFALL, S_BLINK, S_PATROL, S_SPIN) = range(11)
+# S_SPIN stays at the box's corner and plays its frames (a planet that turns).
 # S_BLINK stays at the box's corner and shows its frames at set times: frame 0 (3 steps) is the closed lid, then each further frame 4 steps (hearts
 # rising), then nothing is shown until the next blink; a blink comes every 4000 / aperiod steps (at least 24). All copies blink together.
 # S_INFALL spirals in from the box's edge to its centre and is gone there (a ship falling into a black hole): its frames are the picture at
@@ -70,10 +74,11 @@ def sin256(a: int) -> int:
     return v if q < 2 else -v
 
 
-S_KINDS, S_TRAIL, SPRITES_MAX, SPRITE_SIZE, SPRITE_FRAMES, TRAIL_MAX = 10, 16, 8, 128, 16, 96
+S_FINE, FINE_PAL, FINE_SOLID = 32, 1024, 16
+S_KINDS, S_TRAIL, SPRITES_MAX, SPRITE_SIZE, SPRITE_FRAMES, TRAIL_MAX = 11, 16, 8, 128, 64, 96
 DOTS_MAX = 32
 # Backgrounds (the flags of a T_BACKDROP widget; fg and bg are its two colours, w its period in pixels)
-(B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL, B_PICTURE) = range(9)
+(B_SOLID, B_VGRADIENT, B_HGRADIENT, B_SCANLINES, B_CHECKER, B_GRID, B_DOTS, B_DIAGONAL, B_PICTURE, B_PHOTO) = range(10)
 B_NAMES = ("Plain", "Gradient down", "Gradient across", "Scan lines", "Checkerboard", "Grid", "Dots", "Diagonal stripes")
 # Animations of a widget (its anim field; aperiod = tenths of a second for the whole cycle, 0 = 1 s)
 (A_NONE, A_BLINK, A_PULSE, A_RAINBOW, A_TYPE) = range(5)
@@ -206,7 +211,7 @@ class Widget:
         # thresholds (0 = none) that switch the colour to alt and alt2; for a clock, warn is its time zone offset in minutes
         self.slot, self.dec, self.warn, self.crit = slot, dec, warn, crit
         self.anim, self.aperiod = anim, aperiod         # animation kind and cycle length
-        self.pic = pic                                  # a B_PICTURE backdrop's picture (picture()); x and y hold its offset in the image
+        self.pic = pic                                  # a B_PICTURE or B_PHOTO backdrop's picture (picture()); x and y hold its offset in the image
 
     def pack(self, text_off: int) -> bytes:
         return struct.pack("<BBBBHHHHHHHHHH", self.type, self.font, self.scale, self.align, self.x, self.y, self.w,
@@ -215,54 +220,133 @@ class Widget:
 
 
 def sprite_bytes(w: int, h: int, frames: int) -> int:
-    return 32 + frames * h * ((w + 1) // 2)
+    return FINE_PAL + frames * h * w
 
 
-def sprite_data(frames, key=(255, 0, 255)) -> "tuple[bytes, int, int, int]":
-    """PIL RGBA images of one size (the frames of a moving picture) -> (data, width, height, frame count): at most 15 colours
-    chosen from the frames plus see-through (alpha below half). The caller makes palette entry 15 the trail colour if it wants one."""
-    from PIL import Image
+def _fewer_colours(count, most):
+    """{(r, g, b, strength): pixels} -> {each: one of at most `most`}: a median cut over the colour and the strength together."""
+    def box(items):
+        lo, hi = [min(c[i] for c in items) for i in range(4)], [max(c[i] for c in items) for i in range(4)]
+        axis = max(range(4), key=lambda i: (hi[i] - lo[i]) * weight[i])
+        return (hi[axis] - lo[axis]) * weight[axis] * math.sqrt(sum(count[c] for c in items)), axis, items
+    weight = (3, 5, 2, 8)                                   # what the eye sees first: an uneven edge, then green
+    boxes = [box(sorted(count))]
+    while len(boxes) < most:
+        k = max(range(len(boxes)), key=lambda i: boxes[i][0])
+        size, axis, items = boxes[k]
+        if not size:
+            break
+        items = sorted(items, key=lambda c: (c[axis], c))
+        half, seen, cut = sum(count[c] for c in items) / 2, 0, 1
+        for i, c in enumerate(items[:-1]):
+            seen += count[c]
+            cut = i + 1
+            if seen >= half:
+                break
+        boxes[k:k + 1] = [box(items[:cut]), box(items[cut:])]
+    out = {}
+    for _, _, items in boxes:
+        n = sum(count[c] for c in items)
+        mean = tuple(int(sum(c[i] * count[c] for c in items) / n + 0.5) for i in range(4))
+        out.update(dict.fromkeys(items, mean))
+    return out
+
+
+@functools.lru_cache(32)
+def _fine_data(raw: bytes, trail: int, width: int) -> bytes:
+    """RGBA pixels -> the palette and the pixels of a moving picture."""
+    count, px = {}, []
+    for i in range(0, len(raw), 4):
+        r, g, b, a = raw[i:i + 4]
+        lv = (a * FINE_SOLID + 127) // 255
+        c = (r, g, b, lv) if lv else None
+        px.append(c)
+        if c:
+            count[c] = count.get(c, 0) + 1
+    table = _fewer_colours(count, 254) if count else {}
+    entries = {}
+    for c in table.values():
+        entries.setdefault((rgb565(*c[:3]), c[3]), len(entries) + 1)
+    pal = bytearray(FINE_PAL)
+    for (col, lv), n in entries.items():
+        struct.pack_into("<HB", pal, 4 * n, col, lv)
+    struct.pack_into("<HB", pal, 4 * 255, trail, FINE_SOLID)
+    index = {c: entries[rgb565(*m[:3]), m[3]] for c, m in table.items()}
+    index[None] = 0
+    out = bytearray(index[c] for c in px)
+    solid = {n: col for (col, lv), n in entries.items() if lv == FINE_SOLID}
+    many = sum(v for c, v in count.items() if c[3] == FINE_SOLID)
+    if len(count) > 254 and len(solid) > 1:             # shaded: more colours than the palette holds
+        _even_shades(raw, width, px, out, solid, sum(v * sum(abs(a - b) for a, b in zip(c[:3], table[c])) for c, v in count.items() if c[3] == FINE_SOLID) / (3 * many))
+    return bytes(pal) + bytes(out)
+
+
+def _even_shades(raw, width, px, out, solid, error):
+    """Mixes neighbouring colours in a fine fixed pattern over the solid pixels, so soft shading shows no steps: every pixel takes the colour nearest
+    to its own plus the pattern, whose strength follows the palette's mean error. Edges keep their own entries."""
+    from PIL import Image, ImageChops
+    size = (width, len(px) // width)
+    amp = min(8, max(1, round(error * 1.2)))
+    bayer = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+    cell = [round((b - 7.5) / 7.5 * amp) for b in bayer]
+    im = Image.frombytes("RGBA", size, raw).convert("RGB")
+    row = [bytes(max(0, s * v) for x in range(width) for v in [cell[y * 4 + x % 4]] for _ in range(3)) for s in (1, -1) for y in range(4)]
+    for k, change in enumerate((ImageChops.add, ImageChops.subtract)):
+        tile = b"".join(row[4 * k:4 * k + 4])
+        im = change(im, Image.frombytes("RGB", size, (tile * (size[1] // 4 + 1))[:3 * width * size[1]]))
+    nums = sorted(solid)
+    wide = [((c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31) * 255 // 31) for c in (solid[n] for n in nums)]
+    pal = Image.new("P", (1, 1))
+    pal.putpalette([v for c in wide + wide[:1] * (256 - len(wide)) for v in c])
+    for i, v in enumerate(im.quantize(palette=pal, dither=Image.Dither.NONE).tobytes()):
+        if px[i] and px[i][3] == FINE_SOLID:
+            out[i] = nums[v] if v < len(nums) else nums[0]
+
+
+def sprite_data(frames, trail: int = 0) -> "tuple[bytes, int, int, int]":
+    """PIL RGBA images of one size (the frames of a moving picture) -> (data, width, height, frame count): at most 254 colours chosen from
+    the frames; their alpha becomes soft edges (and glow, glass, smoke). trail = the trail's colour (RGB565)."""
     w, h = frames[0].size
     if not (1 <= w <= SPRITE_SIZE and 1 <= h <= SPRITE_SIZE and 1 <= len(frames) <= SPRITE_FRAMES) or any(f.size != (w, h) for f in frames):
         raise ThemeError("A moving picture is 1 to %d pixels wide and high with 1 to %d frames of one size." % (SPRITE_SIZE, SPRITE_FRAMES))
-    sheet = Image.new("RGB", (w, h * len(frames)), key)
-    mask = Image.new("L", (w, h * len(frames)), 0)
-    for k, f in enumerate(frames):
-        f = f.convert("RGBA")
-        sheet.paste(f.convert("RGB"), (0, k * h))
-        mask.paste(f.getchannel("A").point(lambda v: 255 if v >= 128 else 0), (0, k * h))
-    opaque = Image.new("RGB", sheet.size, (0, 0, 0))
-    opaque.paste(sheet, (0, 0), mask)
-    pal_img = opaque.quantize(15, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    raw = pal_img.getpalette()[:45] + [0] * 45
-    cols = [0] + [rgb565(*raw[i:i + 3]) for i in range(0, 45, 3)]
-    px, m = pal_img.tobytes(), mask.tobytes()
-    out = bytearray(struct.pack("<16H", *cols))
-    rowb = (w + 1) // 2
-    for y in range(h * len(frames)):
-        row = [0 if not m[y * w + x] else px[y * w + x] + 1 for x in range(w)] + [0]
-        out += bytes(row[x] << 4 | row[x + 1] for x in range(0, rowb * 2, 2))
-    return bytes(out), w, h, len(frames)
+    return _fine_data(b"".join(f.convert("RGBA").tobytes() for f in frames), trail, w), w, h, len(frames)
 
 
-PICTURE_BYTES = 512 + WIDTH * HEIGHT      # a backdrop picture: 256 colours (RGB565, high byte first), then a byte a pixel
+PICTURE_BYTES = 512 + WIDTH * HEIGHT      # a B_PICTURE backdrop, whose colours can cycle: 256 colours (RGB565, high byte first), then a byte a pixel
+PHOTO_BYTES = 2 * WIDTH * HEIGHT          # a B_PHOTO backdrop: every pixel its own RGB565 colour, high byte first
+BACK_BYTES = {B_PICTURE: PICTURE_BYTES, B_PHOTO: PHOTO_BYTES}
 
 
 def picture(im) -> bytes:
-    """A PIL image (scaled to the screen) as a backdrop picture: 256 colours of its own, dithered so that gradients stay smooth."""
-    import array
-    from PIL import Image
+    """A PIL image (scaled to the screen) as a B_PHOTO backdrop: every colour the screen has, with a fine pattern so that gradients stay smooth."""
+    from PIL import Image, ImageChops
     im = im.convert("RGB")
     if im.size != (WIDTH, HEIGHT):
         im = im.resize((WIDTH, HEIGHT), Image.LANCZOS)
-    raw = (im.quantize(256, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).getpalette() + [0] * 768)[:768]
-    cols = sorted({rgb565(*raw[i:i + 3]) for i in range(0, 768, 3)})
-    full = [v for c in cols for v in ((c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31) * 255 // 31)]
-    pal = Image.new("P", (1, 1))
-    pal.putpalette(full + full[:3] * (256 - len(cols)))
-    px = im.quantize(palette=pal, dither=Image.Dither.FLOYDSTEINBERG).tobytes()
-    a = array.array("H", cols + cols[:1] * (256 - len(cols)))
-    return b"".join(struct.pack(">H", c) for c in a) + px
+    parts = []
+    for band, bits in zip(im.split(), (5, 6, 5)):
+        top = (1 << bits) - 1
+        whole = band.point([v * top // 255 for v in range(256)])
+        rest = band.point([(v * top % 255) * 64 // 255 for v in range(256)])
+        up = ImageChops.subtract(rest, _pattern()).point(lambda v: 1 if v else 0)     # one level up where the rest beats the pattern
+        parts.append(ImageChops.add(whole, up))
+    r, g, b = parts
+    high = ImageChops.add(r.point([v << 3 & 255 for v in range(256)]), g.point([v >> 3 for v in range(256)]))
+    low = ImageChops.add(g.point([v << 5 & 224 for v in range(256)]), b)
+    return Image.merge("LA", (high, low)).tobytes()
+
+
+@functools.lru_cache(1)
+def _pattern():
+    """The 8 x 8 ordered pattern 0 to 63 over the whole screen."""
+    from PIL import Image
+    def at(x, y):
+        v = 0
+        for bit in range(3):
+            v = v << 2 | (x >> bit & 1 ^ y >> bit & 1) << 1 | (y >> bit & 1)
+        return v
+    return Image.frombytes("L", (WIDTH, HEIGHT), bytes(at(x & 7, y & 7) for y in range(HEIGHT) for x in range(WIDTH)))
+
 
 
 class Font:
@@ -373,8 +457,8 @@ class Theme:
                 text_offs.append(0)
         pics = {}                                       # a picture used on several pages is stored once
         for w in self.widgets:
-            if w.type == T_BACKDROP and w.flags == B_PICTURE:
-                if not w.pic or len(w.pic) != PICTURE_BYTES:
+            if w.type == T_BACKDROP and w.flags in BACK_BYTES:
+                if not w.pic or len(w.pic) != BACK_BYTES[w.flags]:
                     raise ThemeError("A picture background has no picture.")
                 if w.pic not in pics:
                     pics[w.pic] = len(out)
@@ -411,7 +495,7 @@ class Theme:
             out += self.system.data
         if len(out) > MAX_IMAGE:
             raise ThemeError(f"The theme is {len(out) // 1024} KB; the screen keeps {MAX_IMAGE // 1024} KB. "
-                             "Use a smaller font size or fewer bits per pixel.")
+                             "Use smaller fonts, or fewer or smaller moving pictures.")
         struct.pack_into("<4sIBBBBHHI", out, 0, MAGIC, len(out), 2, len(self.widgets), self.start_page, 0, self.bg, 0, woff)
         for i, off in enumerate(font_offs):
             struct.pack_into("<I", out, 20 + 4 * i, off)
@@ -430,7 +514,7 @@ def system_of(img: bytes) -> "sysfont.SystemFont":
 def _sprite_ok(flags, dec, warn, crit, sw, sh, x, y, w, h, size) -> bool:
     """The checks on a moving picture's fields (th_valid in the firmware); size = the bytes of its picture data or None."""
     frames, kind = warn & 255, flags & 15
-    return (1 <= dec <= SPRITES_MAX and kind < S_KINDS and not flags & ~(15 | S_TRAIL) and 1 <= sw <= SPRITE_SIZE and 1 <= sh <= SPRITE_SIZE
+    return (1 <= dec <= SPRITES_MAX and kind < S_KINDS and flags & ~(15 | S_TRAIL) == S_FINE and 1 <= sw <= SPRITE_SIZE and 1 <= sh <= SPRITE_SIZE
             and 1 <= frames <= SPRITE_FRAMES and (not crit or (warn >> 8) + 2 <= sh) and 0 <= crit <= TRAIL_MAX and (not crit or kind in (S_RIGHT, S_LEFT))
             and w and h and x + w <= WIDTH and y + h <= HEIGHT and (size is None or size == sprite_bytes(sw, sh, frames)))
 
@@ -445,25 +529,34 @@ def parse(img: bytes):
     wsize = {1: 24, 2: 32}.get(version)
     if size != len(img) or not wsize or count > MAX_WIDGETS or woff < HEADER or woff > size or (size - woff) // wsize < count:
         bad()
-    fonts = []
-    for i in range(MAX_FONTS):
-        off = struct.unpack_from("<I", img, 20 + 4 * i)[0]
-        if off == 0:
-            fonts.append(None)
-            continue
-        if off > size or size - off < 8:
+    def font_at(data, off):
+        """The font at data[off:] (th_font_ok)."""
+        if off > len(data) or len(data) - off < 8:
             bad()
-        height, bpp, first, n, spacing = struct.unpack_from("<BBBBB", img, off)
-        if not 1 <= height <= FONT_MAX or bpp not in (1, 2, 4) or n == 0 or first + n > 256 or spacing > 16 or size - off - 8 < 8 * n:
+        height, bpp, first, n, spacing = struct.unpack_from("<BBBBB", data, off)
+        if not 1 <= height <= FONT_MAX or bpp not in (1, 2, 4) or n == 0 or first + n > 256 or spacing > 16 or len(data) - off - 8 < 8 * n:
             bad()
         glyphs = []
         for g in range(n):
-            gw, goff = img[off + 8 + 8 * g], struct.unpack_from("<I", img, off + 12 + 8 * g)[0]
+            gw, goff = data[off + 8 + 8 * g], struct.unpack_from("<I", data, off + 12 + 8 * g)[0]
             row = (gw * bpp + 7) // 8
-            if gw > FONT_MAX or goff > size or size - goff < row * height:
+            if gw > FONT_MAX or goff > len(data) or len(data) - goff < row * height:
                 bad()
-            glyphs.append((gw, img[goff:goff + row * height]))
-        fonts.append(Font(height, bpp, first, glyphs, spacing))
+            glyphs.append((gw, data[goff:goff + row * height]))
+        return Font(height, bpp, first, glyphs, spacing)
+
+    offsets = struct.unpack_from("<%dI" % MAX_FONTS, img, 20)
+    fonts = [font_at(img, off) if off else None for off in offsets]
+    at = struct.unpack_from("<I", img, 36)[0]                  # the system letters of the theme's own (th_sys_ok)
+    if at >= 2:
+        if at < HEADER or at > size or size - at < 36:
+            bad()
+        sys_set = img[at:]
+        for off in struct.unpack_from("<9I", sys_set):
+            if off:
+                font = font_at(sys_set, off)
+                if font.first > 32 or font.first + len(font.glyphs) < 33:      # every one has a space, the stand-in for what it lacks
+                    bad()
     widgets = []
     markers = 0
     late = False
@@ -474,7 +567,7 @@ def parse(img: bytes):
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
         late = False if t == T_PAGE else late or t == T_SPRITE
-        if (t == 0 or t > T_CYCLE or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PICTURE or flags == B_PICTURE and not HEADER <= x | y << 16 <= size - PICTURE_BYTES)) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
+        if (t == 0 or t > T_CYCLE or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PHOTO or flags in BACK_BYTES and not HEADER <= x | y << 16 <= size - BACK_BYTES[flags])) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
                 or t == T_MOTION and (late or not 1 <= dec <= DOTS_MAX or flags > M_RAIN or not w or not h or x + w > WIDTH or y + h > HEIGHT)
                 or t == T_CYCLE and not _cycle_ok(fg, wbg, alt, x, y, w, h)
@@ -486,7 +579,7 @@ def parse(img: bytes):
             e = img.index(b"\0", toff) if b"\0" in img[toff:] else size
             text = img[toff:min(e, toff + (255 if t == T_PARA else TEXT_MAX))].decode("latin-1")
         widgets.append(Widget(t, x, y, font, scale, align, w, h, fg, wbg, alt, alt2, flags, text, slot, dec, warn, crit, anim, aperiod,
-                              img[x | y << 16:][:PICTURE_BYTES] if t == T_BACKDROP and flags == B_PICTURE else
+                              img[x | y << 16:][:BACK_BYTES[flags]] if t == T_BACKDROP and flags in BACK_BYTES else
                               img[alt | alt2 << 16:][:sprite_bytes(fg, wbg, warn & 255)] if t == T_SPRITE else None))
     return bg, start, widgets, fonts
 
@@ -600,7 +693,10 @@ def _grad(c1, c2, pos, top, x, y):
 
 def back_at(kind, c1, c2, p, x, y):
     """The colour of a page background at a pixel (the screen firmware's th_back_at)."""
-    if kind == B_PICTURE:                        # c1 is the picture
+    if kind == B_PHOTO:                          # c1 is the picture
+        k = 2 * (y * WIDTH + x)
+        return c1[k] << 8 | c1[k + 1]
+    if kind == B_PICTURE:
         i = c1[512 + y * WIDTH + x]
         if _CYCLE and _CYCLE[0] <= i < _CYCLE[0] + _CYCLE[1] * _CYCLE[2]:
             p = (i - _CYCLE[0]) % _CYCLE[1]
@@ -623,6 +719,35 @@ def back_at(kind, c1, c2, p, x, y):
     if kind == B_DIAGONAL:
         return c2 if ((x + y) // p) & 1 else c1
     return c1
+
+
+def background(kind, c1, c2, p):
+    """The whole page background, row by row: the same values as back_at at every pixel, without asking it 55 040 times
+    (a picture is one look-up table of its 256 colours, a gradient repeats every 4 pixels across or every 4 rows)."""
+    if kind == B_PHOTO and len(c1) >= PHOTO_BYTES:
+        return list(struct.unpack_from(">%dH" % (WIDTH * HEIGHT), c1))
+    if kind == B_PICTURE and len(c1) >= 512 + WIDTH * HEIGHT:
+        table = []
+        for i in range(256):
+            if _CYCLE and _CYCLE[0] <= i < _CYCLE[0] + _CYCLE[1] * _CYCLE[2]:
+                q = (i - _CYCLE[0]) % _CYCLE[1]
+                j = i - q + (q + _CYCLE[3]) % _CYCLE[1]
+            else:
+                j = i
+            table.append(c1[2 * j] << 8 | c1[2 * j + 1])
+        return list(map(table.__getitem__, c1[512:512 + WIDTH * HEIGHT]))
+    if kind == B_VGRADIENT:                          # depends on the row and on x & 3 (the dither)
+        out = []
+        for y in range(HEIGHT):
+            out += [back_at(kind, c1, c2, p, x, y) for x in range(4)] * (WIDTH // 4)
+        return out
+    if kind == B_HGRADIENT:                          # depends on the column and on y & 3
+        rows = [[back_at(kind, c1, c2, p, x, y) for x in range(WIDTH)] for y in range(4)]
+        out = []
+        for y in range(HEIGHT):
+            out += rows[y & 3]
+        return out
+    return [back_at(kind, c1, c2, p, x, y) for y in range(HEIGHT) for x in range(WIDTH)]
 
 
 def _content_raw(w, s, label):
@@ -734,7 +859,7 @@ class _Canvas:
         """back = (kind, c1, c2, period) paints the page background instead of the plain colour bg."""
         self.back = back
         if back and back[0] != B_SOLID:
-            self.px = [back_at(*back, x, y) for y in range(HEIGHT) for x in range(WIDTH)]
+            self.px = background(*back)
         else:
             self.px = [back[1] if back else bg] * (WIDTH * HEIGHT)
         self.lay = None                      # on a page with moving pictures: the picture before the live parts, which see-through text lies over
@@ -1350,12 +1475,14 @@ def _sprite_at(w, i, t):
     ph = ((t >> 2 if kind == S_FLOAT else t) + (q >> 8)) & 63
     tri = ph if ph < 32 else 64 - ph
     sway = (tri * 3 >> 3) - 6
-    frame = ((t >> 1) + (q & 7)) % frames
+    frame = (t // (w.slot or 2) + (q & 7) + (0 if tl else w.warn >> 8 & 255)) % frames
     lane = a % (bh - sh + 1) if bh >= sh else 0
     col = a % (bw - sw + 1) if bw >= sw else 0
 
     def along(span):
         return ((((b % span) << 4) + t * sp & m) % (span << 4)) >> 4
+    if kind == S_SPIN:
+        return 0, 0, frame
     if kind == S_BLINK:
         ph = (t + (b >> 2)) % max(24, 4000 // sp)
         if ph >= 3 + 4 * (frames - 1):
@@ -1393,8 +1520,7 @@ def _sprite(cv, w, ms, boxes):
     """The moving pictures, behind the boxes (x, y, w, h) of the other widgets."""
     sw, sh, kind, frames = w.fg, w.bg, w.flags & 15, w.warn & 255
     tl, row = (w.crit if w.flags & S_TRAIL else 0), w.warn >> 8
-    pal = struct.unpack_from("<16H", w.pic)
-    rowb = (sw + 1) // 2
+    pal = [struct.unpack_from("<HB", w.pic, 4 * i) for i in range(256)]
     for k in range(w.dec):
         x, y, f = _sprite_at(w, k, ms // 50)
         if x == -10000:
@@ -1403,20 +1529,21 @@ def _sprite(cv, w, ms, boxes):
         for dy in range(sh):
             for dx in range(sw):
                 sx = sw - 1 - dx if kind == S_LEFT else dx
-                byte = w.pic[32 + (f * sh + dy) * rowb + sx // 2]
-                idx = byte >> 4 if sx % 2 == 0 else byte & 15
+                idx = w.pic[FINE_PAL + (f * sh + dy) * sw + sx]
                 if idx:
-                    pixels[x + dx, y + dy] = (pal[idx], 8)
+                    pixels[x + dx, y + dy] = pal[idx]
                     solid.add((x + dx, y + dy))
         for d in range(1, tl + 1):                                       # the light left behind
             for r in (row, row + 1):
                 px = x - d if kind == S_RIGHT else x + sw - 1 + d
-                pixels.setdefault((px, y + r), (pal[15], 8 - (d - 1) * 8 // tl))
+                pixels.setdefault((px, y + r), (pal[255][0], 8 - (d - 1) * 8 // tl))
         for (px, py), (col, lv) in pixels.items():
             if 0 <= px < w.w and 0 <= py < w.h:
                 sx, sy = w.x + px, w.y + py
                 if not any(bx <= sx < bx + bw and by <= sy < by + bh for bx, by, bw, bh in boxes):
-                    cv.px[sy * WIDTH + sx] = col if lv == 8 and (px, py) in solid else _blend(cv.px[sy * WIDTH + sx], col, lv, 8)
+                    own = (px, py) in solid
+                    top = FINE_SOLID if own else 8
+                    cv.px[sy * WIDTH + sx] = col if own and lv >= top else _blend(cv.px[sy * WIDTH + sx], col, lv, top)
 
 
 def _motion(cv, w, ms, boxes):
@@ -1464,12 +1591,12 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
         own = parse(pc[k]) if pc.get(k) else (BLACK, 0, _builtin_widgets(k))
         pages.append((own[0], own[2]))                     # the firmware's own pages, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
-    back = next(((w.flags, w.pic if w.flags == B_PICTURE else w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
+    back = next(((w.flags, w.pic if w.flags in BACK_BYTES else w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
     global _CYCLE
     cyc = next((w for w in widgets if w.type == T_CYCLE), None)
     _CYCLE = (cyc.fg, cyc.bg, cyc.alt, ((s.ms // 50) * cyc.aperiod >> 5) % cyc.bg) if cyc else None
     cv = _Canvas(bg, back)
-    layered = any(w.type in (T_SPRITE, T_CYCLE) for w in widgets)       # moving pictures: dots and pictures are drawn first, see-through text over them
+    layered = any(w.type in (T_MOTION, T_SPRITE, T_CYCLE) for w in widgets)   # anything moving: drawn first, see-through text over it
     boxes = [(w.x, w.y, w.w, w.h) for w in widgets if w.type in (T_RECT, T_BAR, T_SPECTRUM)]
     boxes += [(w.x, w.y, 29, 14) if w.flags & 1 else (w.x, w.y, 44 * w.scale, 24 * w.scale) for w in widgets if w.type == T_BATTERY_ICON]
     boxes += [(w.x, w.y, 16 * w.scale, 14 * w.scale) for w in widgets if w.type == T_PET]
@@ -1538,11 +1665,30 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
     return cv.px
 
 
+# RGB565 -> RGB888 as byte tables, so to_image works on whole rows of bytes (about 10 times faster than a loop per pixel). Each
+# value is the same as (v >> 11) << 3 | v >> 14, ((v >> 5) & 63) << 2 | ((v >> 5) & 63) >> 4, (v & 31) << 3 | (v & 31) >> 2.
+_TO_R = bytes((h >> 3) << 3 | h >> 6 for h in range(256))                # from the high byte
+_TO_B = bytes((lo & 31) << 3 | (lo & 31) >> 2 for lo in range(256))      # from the low byte
+_G_HI = bytes((h & 7) << 3 for h in range(256))                           # green: 3 bits of the high byte ...
+_G_LO = bytes(lo >> 5 for lo in range(256))                               # ... and 3 of the low byte
+_TO_G = bytes((g & 63) << 2 | (g & 63) >> 4 for g in range(256))
+
+
 def to_image(px):
+    import array
+    import sys
     from PIL import Image
-    im = Image.new("RGB", (WIDTH, HEIGHT))
-    im.putdata([((v >> 11) << 3 | (v >> 14), ((v >> 5) & 63) << 2 | ((v >> 5) & 63) >> 4, (v & 31) << 3 | (v & 31) >> 2) for v in px])
-    return im
+    raw = array.array("H", px)
+    if sys.byteorder != "little":
+        raw.byteswap()
+    raw = raw.tobytes()
+    lo, hi = raw[0::2], raw[1::2]
+    n = len(lo)
+    # the two green parts never overlap (at most 56 + 7), so adding them as one big number adds them byte by byte
+    g = (int.from_bytes(hi.translate(_G_HI), "big") + int.from_bytes(lo.translate(_G_LO), "big")).to_bytes(n, "big").translate(_TO_G)
+    out = bytearray(3 * n)
+    out[0::3], out[1::3], out[2::3] = hi.translate(_TO_R), g, lo.translate(_TO_B)
+    return Image.frombytes("RGB", (WIDTH, HEIGHT), bytes(out))
 
 
 # ---------------------------------------------------------------- options, presets and layout
@@ -1551,6 +1697,7 @@ DEFAULT_OPTIONS = {
     "layout": {},                                    # edits of single widgets (apply_layout); always replaced, never changed in place
     "x_items": {},   # "Show items" switches the user has set: they hold for every theme (x_: kept when a preset is chosen); replaced, never changed in place
     "x_theme": "",   # the "My: ..." theme file in use, "" = none
+    "x_look": {},    # per "My: ..." theme, the look controls the user has changed; replaced, never changed in place
     "bg": "#000000", "clock": "#ffff00", "accent": "#00ffff", "text": "#ffffff", "dim": "#808080",
     "caps": "#ffff00", "charging": "#00ff00", "low": "#ff0000",
     "hour12": False, "seconds": True, "ampm": False,

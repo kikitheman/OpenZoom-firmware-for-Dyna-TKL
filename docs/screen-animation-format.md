@@ -3,7 +3,7 @@
 The OpenZoom screen firmware (`firmware/screen/app/`) plays animations in its own compressed format, OZA1.
 The PC app converts any picture or GIF into it and uploads it over USB through the keyboard
 (`pc-app/openzoom_app/oza.py`). The stock screen firmware stores raw frames (110,080 bytes each) and at most 9 of
-them. OZA1 has no frame limit except the storage area of 4,653,048 bytes (from screen firmware v5; v4 had 4,915,192). Typical clips get 5 to 60 times smaller
+them. OZA1 has no frame limit except the storage area of 2,818,040 bytes (since 2026-12-18, when themes got 2 MB; v5 had 4,653,048 before, v4 4,915,192). Typical clips get 5 to 60 times smaller
 than raw frames.
 
 Status: format, encoder, reference decoder and upload are tested on the PC (`pc-app/tests/test_oza.py`). The test
@@ -30,7 +30,7 @@ grows above it. "Lossless only" (command line `--lossless`) refuses a clip that 
 
 | Item | Value | Note |
 |---|---|---|
-| Flash area | 0xB40000 to 0xFB0000 (4.44 MB; v4: to 0xFF0000) | VERIFIED blank on the owner's module before use; it starts right after the largest animation the stock app writes (9 frames from 0xA4C000). 0xFB0000 to 0xFF0000 is kept for themes and fonts; the stock dial record at 0xFFA000 is never touched |
+| Flash area | 0xB40000 to 0xDF0000 (2.69 MB; before 2026-12-18: to 0xFB0000; v4: to 0xFF0000) | VERIFIED blank on the owner's module before use; it starts right after the largest animation the stock app writes (9 frames from 0xA4C000). 0xFB0000 to 0xFF0000 is kept for themes and fonts; the stock dial record at 0xFFA000 is never touched |
 | Written by | the screen firmware itself, with the boot ROM's `flash_erase` (0x4881, 4 KB) and `flash_write` (0x4D1D); from v5 whole 64 KB blocks are erased with the ROM's own command routine (`qspi_stig_cmd` 0x1A279: write enable 0x06, address, block erase 0xD8 from the ROM command table, `flash_wait_wip_clear` 0x4CF9) | addresses from the FR800x SDK's ROM symbol list; the firmware refuses any address outside the area |
 | Protection | lifted with the volatile status write (status 0x0200) for the upload, put back afterwards (0x027C) | volatile: a power loss restores it |
 
@@ -101,16 +101,22 @@ Every command is answered with `A5 cmd 00 06 FE status value(4)`:
 | 0 | ok; value = next offset (begin, write), total (end), area size (query) |
 | 1 | bad request (length, alignment or range) |
 | 2 | wrong offset; value = the offset the screen expects |
-| 3 | flash erase, write or read-back failed (the upload is cancelled) |
+| 3 | flash erase, write or read-back failed (the upload is cancelled; the PC app starts it over, up to 5 times) |
 | 4 | checksum mismatch (the upload is cancelled) |
 | 5 | no upload in progress |
+
+**Writes that do not hold (measured 2026-12-18, owner's module, 2 MB theme area).** Sending a 2,011,636-byte theme ended with status 3 at
+offsets 74816, 970816, 1231104, 340032 and 461440 and went through twice: about once in 1.5 MB, never at the same place. It is the write that
+fails, not the read-back (see below); why is not known. Firmware built after that reads again and writes the same chunk again, up to 4 times, and counts both:
+`0x63 00 07` answers chunks read again | chunks written again << 16 since the start. On the module (2026-12-18, one
+2,049,072-byte theme): 2 chunks failed, both also when read again, both right after being written again; the upload finished in one pass.
 
 The screen cancels an upload after 15 s without a command. The first 4 bytes are sent as FF and the magic is
 written only after the checksum matched, so a broken or cancelled upload never plays.
 
 ## Time-aware fit (PC app)
 
-`oza.build_fit(..., smooth=True)` does not only make the animation fit in the animation area (0xB40000..0xFB0000, 0x470000 bytes): it also checks that the screen can *draw* it at its own frame rate. The screen draws about 540
+`oza.build_fit(..., smooth=True)` does not only make the animation fit in the animation area (0xB40000..0xDF0000, 0x2B0000 bytes): it also checks that the screen can *draw* it at its own frame rate. The screen draws about 540
 pixels a millisecond (measured: 1.85 µs a pixel plus 14 µs a window), so a frame that changes more pixels than the
 previous frame's delay allows would run late and the animation would stutter or slow down. `build(speed=...)` then
 limits the pixels each frame may change to that share of the previous frame's delay (`speed` = 0.7, then 0.5); busy

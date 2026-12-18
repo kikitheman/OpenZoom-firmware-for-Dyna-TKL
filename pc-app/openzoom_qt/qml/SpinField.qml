@@ -1,6 +1,7 @@
 import QtQuick
 
-// A number field with - and + buttons. The value is kept inside from..to.
+// A number field with - and + buttons. The value is kept inside from..to. Edits only ask (edited): the owner sets `value`,
+// so the field keeps following it (preset chosen, settings reset); a value it does not take is shown back as it was.
 Item {
     id: f
     property int from: 0
@@ -10,7 +11,7 @@ Item {
     signal edited(int value)
     implicitWidth: 120
     implicitHeight: 36
-    function commit(v) { v = Math.max(from, Math.min(to, Math.round(v))); if (v !== value) { value = v; edited(v) } else input.text = String(value) }
+    function commit(v) { v = Math.max(from, Math.min(to, Math.round(v))); if (v !== value) edited(v); input.text = String(value) }
     Rectangle { anchors.fill: parent; radius: 10; color: Theme.btnFill; border.width: 1; border.color: input.activeFocus ? Theme.accent : Theme.btnEdge }
     Repeater {
         model: 2

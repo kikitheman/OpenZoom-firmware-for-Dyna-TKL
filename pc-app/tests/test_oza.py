@@ -92,13 +92,14 @@ class FakeKeyboardScreen:
     """Keyboard (fragment reassembly, ACKs, passing answers back) plus a model of the screen firmware's upload
     commands, with the same rules as firmware/screen/app/screen.c."""
 
-    def __init__(self, drop_answer_at=None, keyboard_knows_speed=True):
+    def __init__(self, drop_answer_at=None, keyboard_knows_speed=True, theme_area=None):
         self.keyboard_knows_speed = keyboard_knows_speed
+        self.THEME_AREA = oza.MAX_THEME + 8 if theme_area is None else theme_area
         self.speed = 0
         self.out, self.frame, self.flash = [], bytearray(), bytearray(b"\xff" * oza.AREA)
         self.up = None
         self.themes = True                     # False: a v4 screen without the theme commands
-        self.theme_flash = bytearray(b"\xff" * 0x40000)
+        self.theme_flash = bytearray(b"\xff" * self.THEME_AREA)
         self.drop_answer_at = drop_answer_at
         self.answers = 0
 
@@ -144,7 +145,7 @@ class FakeKeyboardScreen:
             return self.reply(cmd, 0, 0)
         if cmd == 0x63:
             if p[1] == 4:
-                return self.reply(cmd, 0, 0x40000) if self.themes else self.reply(cmd, 1, 0)
+                return self.reply(cmd, 0, self.THEME_AREA) if self.themes else self.reply(cmd, 1, 0)
             if p[1] == 3:
                 self.theme_flash[0:4096] = b"\xff" * 4096
                 return self.reply(cmd, 0, 0)
@@ -223,6 +224,72 @@ def _host_gcc():
         if c and os.path.exists(c):
             return c
     return None
+
+
+class NoisyCable(FakeKeyboardScreen):
+    """Another program on the same cable: now and then a report's ACK is missing, the keyboard refuses a piece, or a stranger's ACK comes in."""
+
+    def __init__(self, every, kind, **k):
+        super().__init__(**k)
+        self.every, self.kind, self.n = every, kind, 0
+
+    def write(self, r):
+        self.n += 1
+        if self.n % self.every:
+            return super().write(r)
+        if self.kind == "lost":                          # gone: no ACK at all
+            return True
+        if self.kind == "refused":                       # the keyboard's half frame was thrown away
+            self.out.append(bytes([0x1C, (r[1] & 0xC0) | 3]) + bytes(30))
+            return True
+        self.out.append(bytes([0x1C, 1]) + bytes(30))    # "stranger": one ACK too many
+        return super().write(r)
+
+
+@pytest.mark.parametrize("kind", ["lost", "refused", "stranger"])
+def test_upload_survives_another_program_on_the_cable(kind):
+    import random
+    img = b"OZT1" + random.Random(3).randbytes(40000)
+    kb = NoisyCable(97, kind)
+    oza.upload(oza.UsbLink(kb), img, log=lambda m: None, target=1)
+    assert bytes(kb.theme_flash[:len(img)]) == img
+
+
+class WeakFlash(FakeKeyboardScreen):
+    """Every so often a write does not hold: status 3, and the upload is over."""
+
+    def __init__(self, fail_at):
+        super().__init__()
+        self.fail_at, self.chunks, self.begins = set(fail_at), 0, 0
+
+    def screen(self, f):
+        self.begins += f[1] == 0x60
+        if f[1] == 0x61:
+            self.chunks += 1
+            if self.chunks in self.fail_at:
+                self.up = None
+                return self.reply(0x61, 3, 0)
+        return super().screen(f)
+
+
+def test_upload_starts_over_when_the_screens_flash_write_fails(monkeypatch):
+    monkeypatch.setattr(oza, "RESTART_WAIT", 0)
+    img = b"OZT1" + bytes(range(256)) * 60
+    kb = WeakFlash({5, 30})
+    oza.upload(oza.UsbLink(kb), img, log=lambda m: None, target=1)
+    assert bytes(kb.theme_flash[:len(img)]) == img and kb.begins == 3
+    kb = WeakFlash(range(1, 999))
+    with pytest.raises(oza.WriteFailed):
+        oza.upload(oza.UsbLink(kb), img, log=lambda m: None, target=1)
+    assert kb.begins == oza.UPLOAD_TRIES
+
+
+def test_upload_gives_up_on_a_dead_cable():
+    class Dead(FakeKeyboardScreen):
+        def write(self, r):
+            return True if self.answers > 20 else super().write(r)
+    with pytest.raises(oza.OzaError, match="did not answer"):
+        oza.upload(oza.UsbLink(Dead()), b"OZT1" + bytes(40000), log=lambda m: None, target=1)
 
 
 def test_firmware_decoder_in_c_matches(tmp_path):

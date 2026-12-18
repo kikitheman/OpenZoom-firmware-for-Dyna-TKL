@@ -106,7 +106,7 @@ PageScroll {
                 MorphButton { text: "Set keyboard lighting to the theme's accent colour"; width: 400; onClicked: themeModel.syncLighting() }
                 Text { text: "Screen brightness"; color: Theme.fg; font.pixelSize: 14 }
                 Connections { target: themeModel; function onExtrasChanged() { br.value = themeModel.brightness } }
-                LabeledSlider { id: br; label: "Level"; from: themeModel.brightnessMin; to: 100; value: themeModel.brightness; onMoved: (v) => brt.restart() ; Timer { id: brt; interval: 250; onTriggered: themeModel.setBrightness(br.value) } }
+                LabeledSlider { id: br; label: "Level"; from: themeModel.brightnessMin; to: 100; value: themeModel.brightness; onMoved: (v) => { br.value = v; brt.restart() } Timer { id: brt; interval: 250; onTriggered: themeModel.setBrightness(br.value) } }
                 Row { spacing: 8
                     Repeater { model: [25, 50, 75, 100]; MorphButton { text: modelData + " %"; width: 80; onClicked: { themeModel.setBrightness(modelData); br.value = modelData } } }
                     MorphButton { text: "Read from screen"; width: 190; onClicked: themeModel.readBrightness() } }

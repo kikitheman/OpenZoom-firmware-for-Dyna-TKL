@@ -958,13 +958,20 @@ class KeyboardBridge(QObject):
         d, self.pk_dirty = self.pk_dirty, set()
         colors = list(self.pk_colors)
 
+        def failed():
+            self.pk_dirty |= d                   # not written: they go with the next write or the save
+
         def work():
-            info = client.info()
-            note = None
-            if info["mode"] != info["effect_id"]:
-                client.mode(True)
-                note = "Per-key effect is ON (switched on automatically)."
-            client.write(colors, d)
+            try:
+                info = client.info()
+                note = None
+                if info["mode"] != info["effect_id"]:
+                    client.mode(True)
+                    note = "Per-key effect is ON (switched on automatically)."
+                client.write(colors, d)
+            except Exception:
+                self._back.emit(failed)
+                raise
             return note
 
         def done(note):
@@ -979,8 +986,6 @@ class KeyboardBridge(QObject):
                     t.timeout.connect(lambda: self.perkeySave(True))
                 t.start(1500)
 
-        def failed():
-            self.pk_dirty |= d
         self._run(work, done, "Writing the colours")
 
     @Slot()

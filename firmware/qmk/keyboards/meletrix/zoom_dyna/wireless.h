@@ -46,6 +46,7 @@ bool      zw_battery_lights_idle(void); // on battery and untouched for ZW_LIGHT
 bool      zw_sleep_requested(void);
 bool      zw_battery_deep_idle(void);   // on battery and untouched for ZW_DEEP_MS: radio and processor sleep
 bool      zw_battery_idle(void);        // on battery and untouched for ZW_SLEEP_MS
+bool zw_on_battery(void);    // no USB power, not charging, no USB host
 bool      zw_bt_on_battery(void);       // on battery with a Bluetooth host selected (battery savings apply only here)
 bool      zw_ready_for_mcu_sleep(void); // idle, and the radio is asleep or absent
 void      zw_wake_hint(void);           // the processor just woke from deep sleep on battery: start the radio's wake-up now

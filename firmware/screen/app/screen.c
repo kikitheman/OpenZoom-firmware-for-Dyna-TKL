@@ -31,6 +31,13 @@
 // is erased or written: the upload and flash code (oza_upload.h) and everything it calls stay in RAM.
 #define TH_CODE __attribute__((section(".xip.text"), noinline))
 #define TH_DATA __attribute__((section(".xip.rodata")))
+#ifdef BLE // the pixel loops run from RAM (screen_ble.ld, .ble_hot); the normal image has no room for them
+#define TH_PIX __attribute__((section(".ble_hot"), noinline, optimize("O2")))
+#define TH_PIX2 __attribute__((noinline, optimize("O2"))) // (the other RAM window: the first one is full)
+#else
+#define TH_PIX TH_CODE __attribute__((optimize("O2")))
+#define TH_PIX2 TH_PIX
+#endif
 #define FONT_DATA TH_DATA
 #include "font5x7.h"
 
@@ -46,6 +53,7 @@
 
 // The boot ROM's clock routine: sets the select bits (SYS_BASE bits 0-2) and remembers the MHz for the ROM's own delays.
 #define ROM_SET_PCLK ((void (*)(uint32_t))0x0001C49DUL)
+#define CLOCK_SELECT_16MHZ 1u // display off; the clock the maker's firmware always uses
 #define CLOCK_SELECT_48MHZ 4u // boot ROM clock table: 0 = 8, 1 = 16, 2 = 24, 3 = 32, 4 = 48, 5 = 96 MHz
 #define CLOCK_SELECT_96MHZ 5u // only after the self-test (command 0x78 00 FC)
 static uint32_t clk_mhz = 48; // the CPU clock in use: tick, delays, timings and the backlight PWM follow it
@@ -280,6 +288,20 @@ static inline void px_put(uint16_t c) {
     }
 }
 
+TH_PIX2 static void px_puts(const uint16_t *p, uint32_t n) { // a piece of a row: the link's mode is looked up once (called by the drawing code in flash)
+    if (!px_q) {
+        for (; n; n--) {
+            px_put(*p++);
+        }
+        return;
+    }
+    for (; n; n--) {
+        while (!(REG(SSI_SR) & 0x02)) {
+        }
+        REG(SSI_DR) = *p++;
+    }
+}
+
 static void px_end(void) {
     ssi_done();
     if (px_q) {
@@ -444,6 +466,7 @@ static uint32_t val_at; // ms_now when the PC last sent a value or string
 #define TH_FILL(x, y, w, h, colour) lcd_fill((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h), (colour))
 #define TH_WINDOW(x, y, w, h) (lcd_window((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h)), px_begin())
 #define TH_PUT(c) px_put((uint16_t)(c))
+#define TH_PUTS(p, n) px_puts((p), (n))
 #define TH_END() px_end()
 #define TH_POLL() uart_rx_poll()
 // Theme code runs from flash through the cache (never while the flash is written: uploads run in the main loop
@@ -557,8 +580,14 @@ static void uart_speed(uint8_t index) {
 #ifdef BLE
 static void bhk_flash_begin(void); // ble_radio.h: the radio interrupt is masked while the flash is busy (the radio code runs from the flash)
 static void bhk_flash_end(void);
+// Fast flash (fl_test, below): reading, erasing and writing. A chunk that did not read back as written is repeated in the set-up the
+// boot ROM made (FL_SLOW, until FL_FAST).
+static uint8_t fl_mode, fl_cap; // the fast mode in use (0: the ROM's set-up) and its capture delay
+static void    fl_regs(uint32_t mode, uint32_t cap);
 #define FL_BEGIN() (bhk_flash_begin(), ROM_CACHE_OFF(), REG(ROM_FLASH_HOOK) = 0)
 #define FL_DONE() (ROM_CACHE_ON(1), bhk_flash_end())
+#define FL_SLOW() (fl_mode ? fl_regs(0, 0) : (void)0)
+#define FL_FAST() (fl_mode ? fl_regs(fl_mode, fl_cap) : (void)0)
 #else
 #define FL_BEGIN() (ROM_CACHE_OFF(), REG(ROM_FLASH_HOOK) = 0)
 #define FL_DONE() ROM_CACHE_ON(1)
@@ -984,7 +1013,8 @@ static uint8_t pv_buf[48], pv_cmd; // a key pairing frame from the keyboard, han
 static uint16_t pv_len;
 #endif
 
-static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
+// From flash: it runs from the main loop's poll only (never while the flash is erased or written), and the RAM is better used by the stack.
+TH_CODE static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
 #ifdef BLE
     if (cmd == 0x68 || cmd == 0x69) {
         if (!ble_origin && !pv_cmd && n <= sizeof pv_buf) {
@@ -1288,6 +1318,7 @@ TH_CODE static uint32_t dma_fill(uint16_t colour, uint32_t n) {
 // 00 FF answers mode | DMA give-ups << 8 | bytes lost by the receive ring << 16; 00 FE answers the last and the
 // slowest full page draw in 0.1 ms (low and high 16 bits). Not kept: every start begins with FAST_DEFAULT.
 static uint16_t draw_last, draw_worst; // full page draws, 0.1 ms
+static uint16_t step_last, step_worst; // steps of a moving theme, 0.1 ms (command 0x78 00 F5)
 
 // ---------------------------------------------------------------- self-test: more RAM, 96 MHz (docs/screen-ram-clock.md)
 //
@@ -1296,7 +1327,7 @@ static uint16_t draw_last, draw_worst; // full page draws, 0.1 ms
 // (so it also runs from there, not from flash) and compares 96 MHz with 48: the time to send 12 bytes on the UART, whose
 // own clock does not change, and a checksum of the firmware area read from flash with an empty cache.
 // 3. Both right: the CPU stays at 96 MHz; else back to 48 MHz at once and no further try. Flash is erased and written
-// at 48 MHz only, and with the display off the CPU goes back to 48 MHz too; afterwards clk_task returns to 96 MHz.
+// at 48 MHz only; with the display off the CPU runs at 16 MHz; afterwards clk_task returns to 96 MHz.
 // 0x78 00 FB keeps 48 MHz until the next start.
 #define HI_RAM 0x11005C00UL
 #ifdef BLE
@@ -1390,10 +1421,88 @@ HI_CODE static void clk_test(void) {
     test_result |= 4u | ok | (mhz > 255u ? 255u : mhz) << 8;
 }
 
+#ifdef BLE
+// Flash reads, measured on the module (2026-12-18): 2.9 MB/s in the set-up the boot ROM leaves (two lines, 48 MHz / 4), with a cache
+// of about 4 KB: a theme of many pictures got 4 steps a second, nearly all of it waiting for the flash. The maker's firmware runs the
+// flash controller from 96 MHz / 2, so the part can do it. Controller registers: docs/screen-ram-clock.md section 5.
+// Runs from RAM, cache off (the caller), nothing may read the flash meanwhile.
+static uint32_t fl_rom[4]; // what the ROM left: configuration, read command, capture, reference clock bits
+HI_CODE static void fl_regs(uint32_t mode, uint32_t cap) {
+    uint32_t q = REG(ROM_QSPI_CTRL), cfg = fl_rom[0], read = fl_rom[1], capture = fl_rom[2], ref = fl_rom[3];
+    if (mode) {
+        cfg &= ~(0xFu << 19);                                                                             // reference clock / 2
+        read    = mode & 1u ? 0xEBu | 2u << 12 | 2u << 16 | 1u << 20 | 4u << 24 : 0xBBu | 1u << 12 | 1u << 16 | 1u << 20; // four lines / two
+        capture = (capture & ~0x1Eu) | cap << 1;
+        ref     = mode < 3u ? 1u << 8 : 0u; // 96 or 48 MHz
+    }
+    while (!(REG(q) >> 31)) { // busy
+    }
+    REG(q) &= ~1u;
+    REG(SYS_BASE + 0x08) = (REG(SYS_BASE + 0x08) & ~0x300u) | ref;
+    REG(q + 0x04) = read;
+    REG(q + 0x10) = capture;
+    REG(q)        = cfg & ~1u;
+    REG(q)        = cfg | 1u;
+    __asm__ volatile("dsb\n isb" ::: "memory");
+}
+
+HI_CODE static void fl_switch(uint32_t mode, uint32_t cap) {
+    FL_BEGIN();
+    fl_regs(mode, cap);
+    fl_mode = (uint8_t)mode;
+    fl_cap  = (uint8_t)cap;
+    FL_DONE();
+}
+
+// The firmware area is read with every capture delay and must give the sum the slow reads gave. At least two delays next to each other
+// have to work; the middle one is taken and has to pass four times more, one of them with the CPU at 48 MHz (uploads), one at 16 (display off). Else the next slower mode; else the ROM's set-up stays.
+static uint32_t fl_report; // mode | delay << 4 | delays that worked << 8
+HI_CODE static void fl_test(void) {
+    uint32_t q = REG(ROM_QSPI_CTRL), sum = clk_flash_sum();
+    fl_rom[0] = REG(q);
+    fl_rom[1] = REG(q + 0x04);
+    fl_rom[2] = REG(q + 0x10);
+    fl_rom[3] = REG(SYS_BASE + 0x08) & 0x300u;
+    for (uint32_t mode = 1; mode <= 4u; mode++) { // 96 MHz / 2 four lines, two lines, 48 MHz / 2 four lines, two lines
+        uint32_t good = 0, run = 0, best = 0, at = 0;
+        for (uint32_t cap = 0; cap < 16u; cap++) {
+            fl_switch(mode, cap);
+            if (clk_flash_sum() == sum) {
+                good |= 1u << cap;
+                if (++run > best) {
+                    best = run;
+                    at   = cap - run / 2u;
+                }
+            } else {
+                run = 0;
+            }
+        }
+        if (best >= 2u) {
+            fl_switch(mode, at);
+            uint32_t ok = (clk_flash_sum() == sum) + (clk_flash_sum() == sum);
+            if (clk_mhz == 96u) {
+                clk_set(CLOCK_SELECT_48MHZ, 48);
+                ok += clk_flash_sum() == sum;
+                clk_set(CLOCK_SELECT_16MHZ, 16);
+                ok += clk_flash_sum() == sum;
+                clk_set(CLOCK_SELECT_96MHZ, 96);
+            } else {
+                ok += 2u;
+            }
+            if (ok == 4u) {
+                fl_report = mode | at << 4 | good << 8;
+                return;
+            }
+        }
+    }
+    fl_switch(0, 0); // none: as the ROM left it
+}
+#endif
+
 TH_CODE static void clk_normal(void) { // back to 48 MHz (clk_set is in place whenever the clock is not 48)
     if (clk_mhz != 48u) {
         clk_set(CLOCK_SELECT_48MHZ, 48);
-        bl_apply();
+        bl_apply(); // its PWM follows the clock (a light that is off stays off)
     }
 }
 
@@ -1403,6 +1512,11 @@ static uint32_t clk_at;       // not before this time (ms_now)
 
 TH_CODE static void self_test(void) {
     clk_normal();
+#ifdef BLE
+    if (fl_mode) { // fl_regs is in the RAM that is tested now
+        fl_switch(0, 0);
+    }
+#endif
     cover_id = 0; // the test writes over it and the pages
     pc_pages_drop();
     rest_ok        = ram_test_rest(REST_WORDS) == REST_WORDS;
@@ -1416,6 +1530,9 @@ TH_CODE static void self_test(void) {
     }
     __asm__ volatile("dsb\n isb" ::: "memory");
     clk_test();
+#ifdef BLE
+    fl_test();
+#endif
     bl_apply(); // the backlight PWM follows the clock
 }
 
@@ -1431,6 +1548,52 @@ TH_CODE static void clk_task(void) {
         clk_set(CLOCK_SELECT_96MHZ, 96);
         bl_apply();
     }
+}
+
+// Command 0x78 00 F4 what n: microseconds for one part of the drawing, on its own.
+// 0: n KB of the theme read from flash with an empty cache; 1: the same again straight after (fits the cache: fast);
+// 5: the fast flash reads in use (fl_report); 6: the same, after switching them off (n = 0) or on again (1), to compare.
+// 2: a screen of one colour sent pixel by pixel; 3: the page's backdrop; 4: backdrop and everything that moves.
+TH_CODE __attribute__((optimize("O2"))) static uint32_t speed_test(uint32_t what, uint32_t n) {
+    uint32_t t0 = REG(0xE0001004UL);
+#ifdef BLE
+    if (what == 5u || what == 6u) {
+        if (what == 6u && (fl_report & 15u)) {
+            fl_switch(n ? fl_report & 15u : 0u, n ? fl_report >> 4 & 15u : 0u);
+        }
+        return fl_report | (uint32_t)fl_mode << 24;
+    }
+#endif
+    if (what < 2u) {
+        FL_BEGIN();
+        FL_DONE(); // the cache is empty now
+        for (uint32_t pass = 0; pass <= what; pass++) {
+            t0 = REG(0xE0001004UL);
+            for (uint32_t a = XIP + THEME_ADDR, end = a + n * 1024u; a < end; a += 16u) {
+                (void)REG(a);
+                (void)REG(a + 4u);
+                (void)REG(a + 8u);
+                (void)REG(a + 12u);
+            }
+        }
+    } else if (what == 2u) {
+        uint16_t row[64];
+        for (uint32_t i = 0; i < 64u; i++) {
+            ((volatile uint16_t *)row)[i] = 0; // (no memset here)
+        }
+        TH_WINDOW(0, 0, W, H);
+        for (uint32_t i = 0; i < W * H / 64u; i++) {
+            px_puts(row, 64);
+        }
+        TH_END();
+    } else if (page && page - 1u >= th_pages) {
+        return 0; // a built-in page
+    } else if (what == 3u) {
+        th_back_rect(0, 0, W, H);
+    } else {
+        th_layer_paint(page ? (uint8_t)(page - 1u) : 0, th_motion_at, 0, 0, W, H);
+    }
+    return (REG(0xE0001004UL) - t0) / clk_mhz;
 }
 
 TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
@@ -1510,6 +1673,17 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
     }
     if (p[1] == 0xFF) {
         send_reply(0x78, 0, fast_mode | (uint32_t)(dma_fails > 255u ? 255u : dma_fails) << 8 | (uint32_t)rxq_lost << 16);
+        return;
+    }
+    if (p[1] == 0xF5) {
+        send_reply(0x78, 0, step_last | (uint32_t)step_worst << 16);
+        step_worst = 0;
+        return;
+    }
+    if (p[1] == 0xF4 && n >= 4) { // where the time goes (speed_test)
+        uint32_t ok = !up.active && power_on && PAGE_IS_THEME(page);
+        send_reply(0x78, ok ? 0 : 1, ok ? speed_test(p[2], p[3]) : 0);
+        page_change = (uint8_t)(page_change | ok);
         return;
     }
     if (p[1] == 0xFE) {
@@ -1786,7 +1960,7 @@ TH_CODE static void draw_upload(int first) {
         lcd_fill(300, 100, 2, 24, GREY);
         up_bar = 0;
     }
-    uint16_t w = up.total ? (uint16_t)(276u * up.next / up.total) : 0; // next <= 0x470000: no overflow
+    uint16_t w = up.total ? (uint16_t)(276u * up.next / up.total) : 0; // next <= 0x2B0000: no overflow
     if (w > up_bar) {
         lcd_fill((uint16_t)(22 + up_bar), 104, (uint16_t)(w - up_bar), 16, GREEN);
         up_bar = w;
@@ -1819,7 +1993,13 @@ TH_CODE static void pages_task(void) {
         last_tick                 = tick;
         draw_status(0); // only the widgets whose text changed are drawn
     }
+    uint32_t step = th_motion_at, t0 = REG(0xE0001004UL);
     th_motion(page ? (uint8_t)(page - 1u) : 0, ms_now, 0);
+    if (step != th_motion_at) {
+        t0         = (REG(0xE0001004UL) - t0) / (clk_mhz * 100u);
+        step_last  = (uint16_t)(t0 > 0xFFFFu ? 0xFFFFu : t0);
+        step_worst = step_last > step_worst ? step_last : step_worst;
+    }
     if (cover_dirty) {
         cover_paint();
     }
@@ -1829,7 +2009,7 @@ TH_CODE static void pages_task(void) {
 // (bright.h), so it costs no drawing. It ends with bl_level = to. Not while a theme or animation is being written.
 #define FADE_STEPS 12u
 #define FADE_STEP_MS 20u
-TH_CODE __attribute__((noinline)) static void bl_fade(uint32_t from, uint32_t to) { // in flash: the main loop (app) lives in the full RAM
+TH_CODE __attribute__((noinline)) static void bl_fade(uint32_t from, uint32_t to) { // in flash: the RAM window is nearly full
     for (uint32_t i = 1; i <= FADE_STEPS; i++) {
         bl_set((uint32_t)((int32_t)from + ((int32_t)to - (int32_t)from) * (int32_t)i / (int32_t)FADE_STEPS));
         delay_ms(FADE_STEP_MS);
@@ -1864,7 +2044,42 @@ TH_CODE __attribute__((noinline)) static void boot_light(void) { // the start: t
     bl_fade(BL_MIN, want);
 }
 
-static void app(void) {
+// ---------------------------------------------------------------- doze between events (race to sleep)
+//
+// The main loop polls, so between events it would spin at full clock. cpu_idle() stops the core (WFI, plain sleep: every
+// peripheral and the radio keep running) until an interrupt is pending: the keyboard's UART, the radio, or SysTick, which
+// is allowed to interrupt only here. It sleeps with interrupts masked (a pending one still ends WFI), clears SysTick's
+// pending bit and unmasks: the UART and radio handlers then run at once, and no SysTick handler or vector is needed.
+// What is polled therefore waits at most 1 ms. The cycle counter may stop in sleep: nothing that spans a sleep uses it.
+#define SCB_ICSR 0xE000ED04UL // bit 25: clear a pending SysTick
+#define SCB_SCR 0xE000ED10UL  // bit 2: deep sleep (kept off)
+TH_CODE __attribute__((noinline)) static void cpu_idle(void) {
+    if (!(fast_mode & FM_IRQ) || up.active || up_cmd || rxq_head != rxq_tail) {
+        return; // without the receive interrupt the UART is polled: never sleep then
+    }
+#ifdef BLE
+    if (ble_up || via_got || pv_cmd || ble_tx_active || (ble_txq_r != ble_txq_w && !ble_acl_inflight)) {
+        return;
+    }
+#endif
+    __asm__ volatile("cpsid i" ::: "memory");
+    REG(SCB_SCR) &= ~4u;
+    REG(SYST_CSR) = 7; // the millisecond interrupts while we sleep
+    tick_poll();       // one that passed already is counted (one from here on is pending: WFI returns at once)
+    if (rxq_head == rxq_tail) {
+        __asm__ volatile("dsb\n wfi\n isb" ::: "memory");
+    }
+    REG(SYST_CSR) = 5;
+    REG(SCB_ICSR) = 1u << 25;
+#ifdef BLE
+    ble_last_pump = br_cyc() - BR_MHZ * 500u; // whatever woke us: run the radio's kernel on the next pass
+#endif
+    __asm__ volatile("cpsie i" ::: "memory");
+}
+
+// The start-up and the main loop run from flash (1 KB of RAM back). They only call the flash erase and write functions,
+// which stay in RAM and return when the flash is readable again.
+TH_CODE __attribute__((noinline)) static void app(void) {
     uart_puts("v5A");
     uart_keep_slow_divider();
     clock_setup();
@@ -1905,6 +2120,7 @@ static void app(void) {
 
     clk_at = ms_now + CLK_AUTO_MS;
     for (;;) {
+        cpu_idle();
         uart_rx_poll();
 #ifdef BLE
         if (via_got) { // the keyboard answered: on to the PC
@@ -1938,16 +2154,17 @@ static void app(void) {
         }
         if (power_change) {
             power_change = 0;
-            if (!power_on) {
-                clk_normal(); // nothing to draw: save power
-            }
+            clk_normal(); // from 96 MHz before the display goes off, from 16 before it comes on
             light_up(power_on);
             if (power_on) {
                 dirty_status = dirty_time = 1;
                 page_change  = page == 1; // redraw the picture page
             }
         }
-        if (!power_on) {
+        if (!power_on) { // nothing to draw: 16 MHz, and asleep between events (cpu_idle)
+            if (clk_mhz != 16u && hi_ram_ok() && !up.active) {
+                clk_set(CLOCK_SELECT_16MHZ, 16);
+            }
             continue;
         }
         if (theme_changed) {

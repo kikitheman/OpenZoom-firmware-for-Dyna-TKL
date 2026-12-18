@@ -116,17 +116,19 @@ class Kit:
             self.widgets.append(T.Widget(T.T_MOTION, x, y, 0, size, LEFT, w=w, h=h, fg=T.hex565(colour), alt=T.hex565(second) if second else 0,
                                          flags=kinds[kind], dec=count, aperiod=speed))
 
-    def sprite(self, frames, legend, kind, count=1, speed=20, box=(0, 0, WIDTH, HEIGHT), trail=0, trail_colour=None, trail_row=0):
+    def sprite(self, frames, legend, kind, count=1, speed=20, box=(0, 0, WIDTH, HEIGHT), trail=0, trail_colour=None, trail_row=0, pace=2, first=0):
         """Small pictures that move along a path and pass behind the live parts, like motion() but drawn by you. frames = one or
-        more pictures of rows of letters (all the same size, at most 128 x 128, at most 8 frames; they play in turn), legend = the colour
-        of each letter ("." or " " = see-through; at most 15 colours), kind: "right", "left" (a light cycle with a fading trail of
+        more pictures of rows of letters (all the same size, at most 128 x 128; they play in turn), legend = the colour
+        of each letter ("." or " " = see-through), kind: "right", "left" (a light cycle with a fading trail of
         `trail` pixels in trail_colour at row trail_row), "fall", "rise" (they sway as they go), "streak" (a shooting star that
-        crosses now and then), "bob" (stays put and bobs) or "float" (a bird drifting across). count 1 to 8, speed 1 to 100
-        (about 1/16 pixel per step of 50 ms for each unit), box = x, y, w, h where they live."""
+        crosses now and then), "bob" (stays put and bobs), "spin" (stays at the box's corner and only plays its frames) or "float" (a bird drifting across). count 1 to 8, speed 1 to 100
+        (about 1/16 pixel per step of 50 ms for each unit), box = x, y, w, h where they live. A frame may also be a PIL picture (RGBA):
+        up to 254 colours, and soft edges from its alpha. Up to 64
+        frames, each shown for `pace` steps of 50 ms, starting with frame `first` (pictures that use the same frames are stored once)."""
         if not self.o.get("motion", True):
             return
         from PIL import Image
-        kinds = {"right": T.S_RIGHT, "left": T.S_LEFT, "fall": T.S_FALL, "rise": T.S_RISE, "streak": T.S_STREAK, "bob": T.S_BOB, "float": T.S_FLOAT, "infall": T.S_INFALL, "blink": T.S_BLINK, "patrol": T.S_PATROL}
+        kinds = {"right": T.S_RIGHT, "left": T.S_LEFT, "fall": T.S_FALL, "rise": T.S_RISE, "streak": T.S_STREAK, "bob": T.S_BOB, "float": T.S_FLOAT, "infall": T.S_INFALL, "blink": T.S_BLINK, "patrol": T.S_PATROL, "spin": T.S_SPIN}
         ims = []
         for art in frames:
             if isinstance(art, Image.Image):          # a picture of your own (RGBA) instead of letters
@@ -139,12 +141,10 @@ class Kit:
                     if ch not in ". ":
                         im.putpixel((x, y), tuple(int(legend[ch][i:i + 2], 16) for i in (1, 3, 5)) + (255,))
             ims.append(im)
-        data, sw, sh, n = T.sprite_data(ims)
-        if trail:                                     # palette entry 15 is the trail's colour
-            data = struct.pack("<16H", *(list(struct.unpack("<16H", data[:32]))[:15] + [T.hex565(trail_colour)])) + data[32:]
+        data, sw, sh, n = T.sprite_data(ims, T.hex565(trail_colour) if trail else 0)
         x, y, w, h = box
-        self.widgets.append(T.Widget(T.T_SPRITE, x, y, 0, 1, LEFT, w=w, h=h, fg=sw, bg=sh, flags=kinds[kind] | (T.S_TRAIL if trail else 0),
-                                     dec=count, warn=n | trail_row << 8, crit=trail, aperiod=speed, pic=data))
+        self.widgets.append(T.Widget(T.T_SPRITE, x, y, 0, 1, LEFT, w=w, h=h, fg=sw, bg=sh, flags=kinds[kind] | (T.S_TRAIL if trail else 0) | T.S_FINE,
+                                     dec=count, warn=n | (trail_row if trail else first % n) << 8, slot=pace, crit=trail, aperiod=speed, pic=data))
 
     # ---- letters
     def font(self, names, px):
@@ -321,7 +321,8 @@ class Kit:
             if moved:
                 alone = not unit and mid_at == CENTRE
                 self.weekday(160 if alone else x0, y, fid, CENTRE if alone else LEFT, date)
-            put_value(unit, {LEFT: x0, CENTRE: 160, RIGHT: x1}[mid_at], y, fid, mid_at)
+            after = self._wide(names, px, *days) + px // 2 if moved and mid_at == LEFT else 0      # beside the weekday, not on it
+            put_value(unit, {LEFT: x0 + after, CENTRE: 160, RIGHT: x1}[mid_at], y, fid, mid_at)
 
         # low row
         layer = o["label"][:T.TEXT_MAX] or ("LAYER 8" if o["show_layer"] else "")
@@ -344,7 +345,7 @@ class Kit:
         self.system(x1, y, fid, RIGHT, label)
 
     def theme(self):
-        ws = [T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=self.pic)] + self.widgets
+        ws = [T.Widget(T.T_BACKDROP, flags=T.B_PICTURE if len(self.pic) == T.PICTURE_BYTES else T.B_PHOTO, pic=self.pic)] + self.widgets
         return T.Theme(T.hex565(self.o["bg"]), int(self.o["start_page"]), ws, self.fonts)
 
 

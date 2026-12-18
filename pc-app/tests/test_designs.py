@@ -26,7 +26,7 @@ def test_design_is_complete_and_legible(name):
 @pytest.mark.parametrize("name", list(designkit.DESIGNS))
 def test_design_with_the_system_page_matches_the_firmware(name, c_renderer, tmp_path):  # noqa: F811
     img = T.theme_from_options(T.options(name, page_system=True, **preview.CASES[0])).build()
-    assert len(img) < 200 * 1024
+    assert len(img) < preview.budget(name)
     pages = [T.render(img, preview.state(), page) for page in (0, 1)]
     assert pages[0] != pages[1]
     for page, picture in enumerate(pages):

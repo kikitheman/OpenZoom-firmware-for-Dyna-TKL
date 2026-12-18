@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Offline Schwarzschild black hole renderer -> 320x172 paletted PNG (OpenZoom screen theme asset).
 
+Used by render_event_horizon.py (its picture) and render_black_hole_disk.py (its light paths).
+
 Method (all own code, PIL only, deterministic, no numpy, no network):
   * Units G = c = M = 1.  Camera at r0 = 40 M, elevated 13 deg above the disk plane
     (inclination 77 deg), looking at the hole.  A pixel gives a ray angle alpha from the
@@ -207,8 +209,7 @@ def phase(az, r):
 
 def main():
     t_start = time.time()
-    here = os.path.dirname(os.path.abspath(__file__))
-    out = os.environ.get("BH_OUT") or os.path.join(here, "..", "pc-app", "openzoom_app", "assets", "blackhole.png")
+    out = os.environ["BH_OUT"]
     pal = build_palette()
     tab = build_table()
     print("table built %.1fs" % (time.time() - t_start))

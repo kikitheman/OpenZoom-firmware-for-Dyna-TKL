@@ -2,6 +2,8 @@ import QtQuick
 
 // The switch. The knob is a pill with a left and a right edge: the edge in the direction of travel moves first, the other
 // catches up, so it stretches while it slides and lands round.
+// A click only asks (toggled): the owner changes `checked`, so a binding such as checked: backend.something keeps
+// following the value (a refused change, or one made elsewhere, shows as it really is).
 Item {
     id: t
     property bool checked: false
@@ -12,8 +14,8 @@ Item {
     Accessible.checkable: true
     Accessible.checked: checked
     Accessible.name: "Switch"
-    Accessible.onToggleAction: { t.checked = !t.checked; t.toggled(t.checked) }
-    Keys.onSpacePressed: { t.checked = !t.checked; t.toggled(t.checked) }
+    Accessible.onToggleAction: t.toggled(!t.checked)
+    Keys.onSpacePressed: t.toggled(!t.checked)
     Rectangle { anchors.fill: parent; anchors.margins: -3; radius: height / 2; color: "transparent"; border.width: 2; border.color: Theme.accent; visible: t.activeFocus }
     implicitHeight: 28
     readonly property real pad: 3
@@ -38,5 +40,5 @@ Item {
         color: t.checked ? Theme.accentFg : Theme.knob
         Behavior on color { ColorAnimation { duration: Theme.d(180) } }
     }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { t.checked = !t.checked; t.toggled(t.checked) } }
+    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: t.toggled(!t.checked) }
 }

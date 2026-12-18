@@ -37,14 +37,16 @@ static void fl_erase(uint32_t off, uint32_t size) {
     }
     ops++;
 }
+static int      weak_every, weak_n; // every so many writes one does not hold completely
 static void fl_write(uint32_t off, uint32_t n, const uint8_t *buf) {
+    int weak = weak_every && ++weak_n % weak_every == 0;
     check_area(off, n);
     if (((uintptr_t)buf | off | n) & 7u) {
         outside++; // the ROM routine copies 8 bytes at a time: keep everything 8-aligned
     }
     if (!protected_) {
         for (uint32_t i = 0; i < n; i++) {
-            flash[off + i] &= buf[i];
+            flash[off + i] &= weak && i >= n / 2u ? 0xFF : buf[i];
         }
     }
     ops++;
@@ -125,9 +127,9 @@ static int run(const uint8_t *img, uint32_t total, uint32_t crc, int bad_crc) {
     return 0;
 }
 
-// A theme (target 1) goes to 0xFB0000 only: the animation and the stock dial record at 0xFFA000 stay.
+// A theme (target 1) goes to 0xDF0000 only: the animation and the stock dial record at 0xFFA000 stay.
 static int theme_test(const uint8_t *anim, uint32_t anim_total) {
-    static uint8_t th[70000];
+    static uint8_t th[THEME_AREA - 8u]; // the largest one
     uint8_t        p[8 + CHUNK_MAX];
     uint32_t       total = sizeof th, crc = 0xFFFFFFFFu;
     for (uint32_t i = 0; i < total; i++) {
@@ -153,7 +155,7 @@ static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     put32(p + 1, total);
     put32(p + 5, crc);
     EXPECT(command(0x62, p, 9) == UP_OK && page == 0 && theme_changed && protected_);
-    EXPECT(memcmp(flash + 0xFB0000u, th, total) == 0);
+    EXPECT(memcmp(flash + 0xDF0000u, th, total) == 0);
     EXPECT(memcmp(flash + 0xB40000u, anim, anim_total) == 0);
     for (uint32_t i = 0xFF0000u; i < 0x1000000u; i++) {
         EXPECT(flash[i] == 0x3C);
@@ -166,7 +168,7 @@ static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     EXPECT(command(0x63, p, 2) == UP_OK && last_value == 0x00030064u);
     p[1] = 3; // delete the theme: its header goes, the animation stays
     theme_changed = 0;
-    EXPECT(command(0x63, p, 2) == UP_OK && flash[0xFB0000u] == 0xFF && theme_changed);
+    EXPECT(command(0x63, p, 2) == UP_OK && flash[0xDF0000u] == 0xFF && theme_changed);
     EXPECT(memcmp(flash + 0xB40000u, anim, anim_total) == 0);
     put32(p + 1, THEME_AREA); // too large for the theme area
     p[5] = 1;
@@ -192,7 +194,7 @@ int main(int argc, char **argv) {
     flash        = malloc(0x1000000);
     memset(flash, 0xFF, 0x1000000);
     memset(flash, 0x5A, 0xB40000); // everything below the area must stay as it is
-    memset(flash + 0xFB0000u, 0x3C, 0x50000); // and everything after it (themes, stock dial record)
+    memset(flash + 0xDF0000u, 0x3C, 0x210000); // and everything after it (themes, stock dial record)
     if (run(img, total, crc, 1) || run(img, total, crc, 0)) {
         return 1;
     }
@@ -202,7 +204,7 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    for (uint32_t i = 0xFB0000u; i < 0x1000000u; i++) {
+    for (uint32_t i = 0xDF0000u; i < 0x1000000u; i++) {
         if (flash[i] != 0x3C) {
             printf("changed after the area at %x\n", i);
             return 1;
@@ -224,6 +226,25 @@ int main(int argc, char **argv) {
     if (theme_test(img, total)) {
         return 1;
     }
+    uint8_t q[2] = {0, 7};
+    if (command(0x63, q, 2) != UP_OK || last_value != 0) { // nothing had to be repeated so far
+        return 1;
+    }
+    weak_every = 7; // writes that do not hold: repeated, and the data is still exact
+    if (run(img, total, crc, 0) || command(0x63, q, 2) != UP_OK || !(last_value >> 16)) {
+        return 1;
+    }
+    weak_every = 1; // a flash that never holds: refused
+    uint8_t w[13] = {0};
+    put32(w + 1, 1000);
+    if (command(0x60, w, 5) != UP_OK) {
+        return 1;
+    }
+    put32(w + 1, 0);
+    if (command(0x61, w, 13) != UP_FLASH_FAILED || !protected_) {
+        return 1;
+    }
+    weak_every = 0;
     uint8_t p[2] = {0, 2}; // delete
     if (command(0x63, p, 2) != UP_OK || flash[0xB40000u] != 0xFF || !protected_) {
         return 1;

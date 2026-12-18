@@ -120,9 +120,8 @@ def test_image_is_checked_like_the_firmware_checks_it():
 
 
 def test_too_large_theme_is_refused_with_advice():
-    th = T.Theme(fonts=[own_font(height=64, bpp=4)] * 4)
-    th.fonts[0].glyphs = [(64, bytes(32 * 64))] * 95
-    th.fonts = [th.fonts[0]] * 4
+    pics = [bytes([i]) * T.sprite_bytes(128, 128, 64) for i in range(2)]        # two of the largest moving pictures: a little over 2 MB
+    th = T.Theme(widgets=[T.Widget(T.T_SPRITE, w=200, h=150, fg=128, bg=128, flags=T.S_BOB | T.S_FINE, dec=1, warn=64, aperiod=1, pic=p) for p in pics])
     with pytest.raises(T.ThemeError, match="smaller"):
         th.build()
 
@@ -159,13 +158,22 @@ def test_theme_upload_end_to_end():
     img = th.build()
     dev = FakeKeyboardScreen()
     link = oza.UsbLink(dev)
-    assert oza.theme_area(link) == 0x40000
+    assert oza.theme_area(link) == 0x200000 == T.AREA == oza.MAX_THEME + 8
     seen = []
     oza.upload(link, img, progress=seen.append, log=lambda m: None, target=1)
     assert bytes(dev.theme_flash[:len(img)]) == img and seen[-1] == 1.0
     assert bytes(dev.flash[:16]) == b"\xff" * 16              # the animation area is untouched
     T.parse(bytes(dev.theme_flash[:len(img)]))
     assert oza.delete_theme(link) and dev.theme_flash[:4] == b"\xff\xff\xff\xff"
+
+
+def test_theme_larger_than_an_older_screen_keeps_is_refused_before_anything_is_written():
+    from test_oza import FakeKeyboardScreen
+    dev = FakeKeyboardScreen(theme_area=0x10000)
+    img = b"OZT1" + bytes(0x10000)
+    with pytest.raises(oza.OzaError, match="newer screen firmware"):
+        oza.upload(oza.UsbLink(dev), img, log=lambda m: None, target=1)
+    assert dev.up is None and bytes(dev.theme_flash) == b"\xff" * 0x10000
 
 
 def test_theme_upload_needs_screen_firmware_v5():
@@ -685,7 +693,7 @@ def _picture_theme(widgets, fonts=()):
     im = Image.new("RGB", (320, 172))
     im.putdata([(x * 255 // 319, y * 255 // 171, (x ^ y) & 255) for y in range(172) for x in range(320)])
     pic = T.picture(im)
-    return T.Theme(T.BLACK, 0, [T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=pic)] + list(widgets), list(fonts))
+    return T.Theme(T.BLACK, 0, [T.Widget(T.T_BACKDROP, flags=T.B_PHOTO, pic=pic)] + list(widgets), list(fonts))
 
 
 def test_picture_background_matches_the_firmware(c_renderer, tmp_path):
@@ -695,13 +703,13 @@ def test_picture_background_matches_the_firmware(c_renderer, tmp_path):
     for st in STATES:
         want = list(T.render(img, st))
         assert want == c_picture(c_renderer, tmp_path, img, st) == c_picture(c_renderer, tmp_path, img, st, before=True)
-    assert len(set(want)) > 100
+    assert len(set(want)) > 5000                                  # not 256 colours any more
     two = _picture_theme([T.Widget(T.T_PAGE, fg=0)])
-    two.widgets.append(T.Widget(T.T_BACKDROP, flags=T.B_PICTURE, pic=two.widgets[0].pic))
-    assert len(two.build()) < T.PICTURE_BYTES + 400               # stored once for both pages
+    two.widgets.append(T.Widget(T.T_BACKDROP, flags=T.B_PHOTO, pic=two.widgets[0].pic))
+    assert len(two.build()) < T.PHOTO_BYTES + 400               # stored once for both pages
     bad = bytearray(img)
     off = 64 + 4
-    bad[off:off + 4] = (len(img) - T.PICTURE_BYTES + 1).to_bytes(4, "little")
+    bad[off:off + 4] = (len(img) - T.PHOTO_BYTES + 1).to_bytes(4, "little")
     with pytest.raises(T.ThemeError):
         T.parse(bytes(bad))
     default = T.theme_from_options(T.options()).build()            # the firmware shows its own page instead

@@ -4,6 +4,7 @@
 #include "usb_device_state.h"
 #include "bootloader.h"
 #include "wireless.h"
+#include "wireless_radio.h"
 #include "zd_screen.h"
 #include "zd_screen_keep.h"
 #include "zd_trace.h"
@@ -39,9 +40,14 @@ static void led_power_off(void) {
     gpio_set_pin_output(WS2812_DI_PIN);
     gpio_write_pin_low(WS2812_DI_PIN);
     gpio_write_pin_low(LED_POWER_PIN);
+    // Nothing is listening: stop the data timer (its overflow paces the DMA loop over the frame buffer) and its clock.
+    WS2812_PWM_DRIVER.tmr->CTRL1 &= ~AT32_TMR_CTRL1_TMREN;
+    crmDisableTMR10();
 }
 
 static void led_power_on(void) {
+    crmEnableTMR10(true); // registers kept their contents; the DMA goes on where it stopped
+    WS2812_PWM_DRIVER.tmr->CTRL1 |= AT32_TMR_CTRL1_TMREN;
     palSetLineMode(WS2812_DI_PIN, PAL_MODE_ALTERNATE(WS2812_PWM_PAL_MODE) | PAL_OUTPUT_TYPE_PUSHPULL | PAL_OUTPUT_SPEED_HIGHEST | PAL_PUPDR_FLOATING);
     gpio_write_pin_high(LED_POWER_PIN);
 }
@@ -88,6 +94,8 @@ static void sleep_task(void) {
     // Lights go off earlier than the screen on battery (the screen stays on until deep sleep).
     static bool lights_off = false;
     bool        want_lights_off = want || zw_battery_lights_idle();
+    // Lights switched off by the user: on battery cut the supply too, the LEDs draw current even when black.
+    if (zw_on_battery() && !rgb_matrix_is_enabled()) want_lights_off = true;
     if (want_lights_off != lights_off) {
         lights_off = want_lights_off;
         if (lights_off) {
@@ -342,7 +350,13 @@ void housekeeping_task_kb(void) {
 #        endif
         }
 #    endif
-        if (idle >= fast_ms && sleep_us) chThdSleepMicroseconds(sleep_us);
+        bool waited = false;
+#    if ZD_KEY_WAKE_US > 0
+        // A key press ends this wait at once, so it may start right after the last key is released. The radio's transmit
+        // gaps are timed in the main loop: not while it still has something to send.
+        if (radio_tx_idle()) waited = zd_key_wait(idle >= fast_ms && sleep_us > ZD_KEY_WAKE_US ? sleep_us : ZD_KEY_WAKE_US);
+#    endif
+        if (!waited && idle >= fast_ms && sleep_us) chThdSleepMicroseconds(sleep_us);
     }
 #endif
 }

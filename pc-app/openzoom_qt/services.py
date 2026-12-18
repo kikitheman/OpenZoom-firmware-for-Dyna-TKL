@@ -64,6 +64,7 @@ class Services(QObject):
         elif key in ("sysinfo_enabled", "sysinfo_interval_s"):
             self._mon_timer.start(300)
 
+    _stopped = False
     updater = None                       # set by main: the firmware update bridge (its writes must not be disturbed)
     _probe_fails = 0
     _probe_skip = 0
@@ -324,7 +325,11 @@ class Services(QObject):
 
     @Slot()
     def stop(self):
-        """The app quits: give the keyboard its normal keys and lighting back."""
+        """The app quits: give the keyboard its normal keys and lighting back. Once: the quit menu calls it, and so does
+        aboutToQuit right after."""
+        if self._stopped:
+            return
+        self._stopped = True
         try:
             if self.engine.host:
                 self.engine.host.set_rules({})

@@ -47,6 +47,69 @@ static uint32_t wake_on(pin_t pin, bool rising, bool falling) {
     return mask;
 }
 
+static uint32_t wake_lines_on(void) {
+    uint32_t lines = wake_on(VBUS_PIN, true, false);
+    for (uint8_t i = 0; i < ARRAY_SIZE(row_pins); i++) lines |= wake_on(row_pins[i], false, true);
+    for (uint8_t i = 0; i < ARRAY_SIZE(enc_a); i++) {
+        lines |= wake_on(enc_a[i], true, true);
+        lines |= wake_on(enc_b[i], true, true);
+    }
+    return lines;
+}
+
+static void wake_lines_off(uint32_t lines) {
+    EXINT->EVTEN &= ~lines;
+    EXINT->POLCFG1 &= ~lines;
+    EXINT->POLCFG2 &= ~lines;
+    EXINT->INTSTS = lines;
+}
+
+static bool any_row_low(void) {
+    for (uint8_t i = 0; i < ARRAY_SIZE(row_pins); i++) {
+        if (!gpio_read_pin(row_pins[i])) return true;
+    }
+    return false;
+}
+
+// Plain sleep (clocks keep running) between two scans, ended by the same pin events as the deep sleep below. The thread
+// stays in WFE itself: any interrupt, the timeout timer included, also ends it.
+void                zd_cols_all(bool low);     // zd_matrix.c
+extern matrix_row_t raw_matrix[MATRIX_ROWS]; // last scan's raw state (quantum/matrix_common.c)
+
+static void wait_over(virtual_timer_t *vt, void *arg) {
+    (void)vt;
+    (void)arg; // the interrupt itself ends the WFE
+}
+
+bool zd_key_wait(uint32_t us) {
+    static virtual_timer_t timer;
+    static bool            timer_ready;
+    for (uint8_t r = 0; r < MATRIX_ROWS; r++) {
+        if (raw_matrix[r] || matrix_get_row(r)) return false;
+    }
+    if (!timer_ready) {
+        chVTObjectInit(&timer);
+        timer_ready = true;
+    }
+    uint32_t lines = wake_lines_on();
+    chVTSet(&timer, TIME_US2I(us), wait_over, NULL);
+
+    zd_cols_all(true);
+    // Empty the event latch, then look at the rows: an edge or interrupt after this point makes the WFE return at once.
+    __SEV();
+    __WFE();
+    wait_us(1);
+    if (!any_row_low() && chVTIsArmed(&timer)) {
+        __DSB();
+        __WFE();
+    }
+    zd_cols_all(false);
+
+    chVTReset(&timer);
+    wake_lines_off(lines);
+    return true;
+}
+
 // As stock does before it stops the processor (all GPIO ports to analog): every pin except the wake
 // pins and the driven columns is switched to analog, and put back after the wake. A pin left driven
 // or pulled may keep the screen module's reset line active (docs/investigation-sleep-reset.md).
@@ -324,23 +387,13 @@ static void deep_sleep(void) {
 
     __disable_irq();
 
-    uint32_t lines = wake_on(VBUS_PIN, true, false);
-    for (uint8_t i = 0; i < ARRAY_SIZE(row_pins); i++) {
-        lines |= wake_on(row_pins[i], false, true);
-    }
-    for (uint8_t i = 0; i < ARRAY_SIZE(enc_a); i++) {
-        lines |= wake_on(enc_a[i], true, true);
-        lines |= wake_on(enc_b[i], true, true);
-    }
+    uint32_t lines = wake_lines_on();
 
     // Clear the event latch, then look at the pins: an edge after this point is
     // latched and makes the second WFE return at once.
     __SEV();
     __WFE();
-    bool busy = gpio_read_pin(VBUS_PIN);
-    for (uint8_t i = 0; i < ARRAY_SIZE(row_pins); i++) {
-        if (!gpio_read_pin(row_pins[i])) busy = true;
-    }
+    bool busy = gpio_read_pin(VBUS_PIN) || any_row_low();
 
     if (!busy) {
         // As stock: run from the internal oscillator before stopping the clocks.
@@ -373,10 +426,7 @@ static void deep_sleep(void) {
         usb_stale = true;
     }
 
-    EXINT->EVTEN &= ~lines;
-    EXINT->POLCFG1 &= ~lines;
-    EXINT->POLCFG2 &= ~lines;
-    EXINT->INTSTS = lines;
+    wake_lines_off(lines);
     __enable_irq();
 
     // The state QMK's ROW2COL scan leaves unselected columns in.
@@ -384,6 +434,32 @@ static void deep_sleep(void) {
         gpio_set_pin_input_high(col_pins[i]);
     }
 }
+
+#if ZD_USB_OFF_MS
+// No cable: stop the USB driver and bring the high-speed transceiver into its low-power state with ChibiOS' routine for
+// boards that do not use USB (it waits a few ms for the bus to read as suspended). usb_stale makes zd_sleep_task start the
+// peripheral again, reset included, when USB power is back.
+static void usb_off_task(void) {
+    static uint32_t since;
+    static bool     counting;
+    if (USB_DRIVER.state == USB_STOP || !zw_on_battery()) {
+        counting = false;
+        return;
+    }
+    if (!counting) {
+        counting = true;
+        since    = timer_read32();
+    }
+    if (timer_elapsed32(since) < ZD_USB_OFF_MS || last_input_activity_elapsed() < 500) return; // not between two key strokes
+    for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
+        if (matrix_get_row(row)) return;
+    }
+    usbDisconnectBus(&USB_DRIVER);
+    usbStop(&USB_DRIVER);
+    at32_reduce_power_consumption();
+    usb_stale = true;
+}
+#endif
 
 void zd_sleep_task(bool blanked) {
     static bool     was_blanked;
@@ -395,6 +471,9 @@ void zd_sleep_task(bool blanked) {
         usb_stale = false;
         restart_usb_driver(&USB_DRIVER);
     }
+#if ZD_USB_OFF_MS
+    usb_off_task();
+#endif
 
 #if ZD_SLEEP_TIME_FIX
     static uint32_t sampled, anchored;

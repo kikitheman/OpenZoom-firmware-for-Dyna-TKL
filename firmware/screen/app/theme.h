@@ -21,6 +21,10 @@
 #ifndef TH_DATA
 #define TH_DATA
 #endif
+// Tiny field readers: always inlined (as calls they cost more than they do, millions of times a second on moving themes).
+#ifndef TH_INLINE
+#define TH_INLINE static inline __attribute__((always_inline))
+#endif
 #ifndef TH_BSS // where the spectrum's state goes (the firmware puts it last in the RAM, so it does not move the other variables)
 #define TH_BSS
 #endif
@@ -40,7 +44,8 @@
 #define TF_BACKERASE 0x200u // widget flag: the widget keeps its box, but what it leaves behind is the backdrop
 
 #define TH_PICTURE (512u + TH_W * TH_H)
-enum { TB_SOLID, TB_VGRADIENT, TB_HGRADIENT, TB_SCANLINES, TB_CHECKER, TB_GRID, TB_DOTS, TB_DIAGONAL, TB_PICTURE, TB_KINDS };
+#define TH_PHOTO (2u * TH_W * TH_H)
+enum { TB_SOLID, TB_VGRADIENT, TB_HGRADIENT, TB_SCANLINES, TB_CHECKER, TB_GRID, TB_DOTS, TB_DIAGONAL, TB_PICTURE, TB_PHOTO, TB_KINDS };
 // Animations (widget byte 30; byte 31 = period in tenths of a second, 0 = 1 s):
 enum { TA_NONE, TA_BLINK, TA_PULSE, TA_RAINBOW, TA_TYPE, TA_KINDS };
 
@@ -62,7 +67,8 @@ enum {
     TW_STRING,       // string slot; longer than dec characters (0 = all) scrolls one character at a time
     TW_PAGE,         // starts the next page; fg = its background colour (widgets before the first one are page 0)
     TW_WEEK,         // ISO week number (text: prefix, e.g. "W")
-    TW_BACKDROP,     // the page's background (first one on a page): flags = kind (TB_*), fg and bg = its two colours, w = period; TB_PICTURE: x, y = offset (low, high half) of 256 RGB565 colours, high byte first, and 320 x 172 bytes
+    TW_BACKDROP,     // the page's background (first one on a page): flags = kind (TB_*), fg and bg = its two colours, w = period; TB_PICTURE: x, y = offset (low, high half) of 256 RGB565 colours, high byte first, and 320 x 172 bytes;
+                     // TB_PHOTO: x, y = offset of 320 x 172 RGB565 colours, high byte first (no colour cycling)
     TW_TIMER,        // the screen's own timer: mm:ss (h:mm:ss from an hour); flags & 2: the mode's name instead
     TW_LOCK,         // dec: 0 NUM, 1 CAPS, 2 SCROLL, 3 WIN lock; shown while on, in a box of colour alt (text: label)
     TW_PET,          // a cat, 16 x 14 units of `scale` pixels: fg body, bg eyes, alt nose and paws; types with the WPM in `slot`
@@ -72,18 +78,22 @@ enum {
                      // colour fg (every fourth alt, if not 0), aperiod = speed. They pass behind everything else on the page
     TW_PARA,         // rows of text, split by newlines (255 characters at most), each h pixels below the one before; left aligned
     TW_SPRITE,       // moving pictures (up to 8 copies) in a box x y w h: flags = path (TS_*) | TS_TRAIL, fg/bg = the picture's width/height, alt + alt2 << 16 =
-                     // offset of its data (32 byte palette, 4 bits a pixel, frames stacked), `dec` copies, byte 26 = frames, byte 27 = trail row, crit = trail
-                     // length, aperiod = speed. Like TW_MOTION they pass behind everything else on the page
+                     // offset of its data (TS_FINE), `dec` copies, byte 26 = frames, byte 27 = trail row, crit = trail
+                     // length, aperiod = speed, slot = steps a frame stays (0: 2); without a trail byte 27 = the frame to start with. Like TW_MOTION they pass behind everything else on the page
     TW_CYCLE,        // colour cycling of a page's picture background (a swirling accretion disk): box x y w h is where it is redrawn each step, fg = the first
                      // palette index of the cycling colours, bg = the length n of one ramp, alt = the number of ramps; index first + g * n + p is shown as
                      // first + g * n + (p + shift) mod n, shift = (step * aperiod / 32) mod n. At most one a page; every ramp must be periodic
     TW_TYPES
 };
 enum { TM_FALL, TM_RISE, TM_TWINKLE, TM_DRIFT, TM_RAIN, TM_KINDS };
-enum { TS_RIGHT, TS_LEFT, TS_FALL, TS_RISE, TS_STREAK, TS_BOB, TS_FLOAT, TS_INFALL, TS_BLINK, TS_PATROL, TS_KINDS };
+enum { TS_RIGHT, TS_LEFT, TS_FALL, TS_RISE, TS_STREAK, TS_BOB, TS_FLOAT, TS_INFALL, TS_BLINK, TS_PATROL, TS_SPIN, TS_KINDS };
 #define TS_TRAIL 16u
+#define TS_FINE 32u // always set: the form of the picture's data. 256 times colour (RGB565, little endian), strength (0 see-through to 16 solid), 0; then a
+                    // byte a pixel, frames stacked. Entry 0 is see-through, entry 255 the trail's colour. (Themes made before had 16 colours and no such flag.)
+#define TH_FINE_PAL 1024u
 #define TH_SPRITES_MAX 8u
 #define TH_SPRITE_SIZE 128u
+#define TH_SPRITE_FRAMES 64u
 #define TH_TRAIL_MAX 96u
 #define TH_DOTS_MAX 32u
 #define TH_MOTION_MS 50u // a step
@@ -147,10 +157,10 @@ static struct {
     uint32_t x : 9, w : 9, h : 8; // the box it covered: x <= 319, w <= 320, h <= 172 (8 bytes a widget instead of 12)
 } th_drawn[THEME_WIDGETS_MAX];
 
-TH_CODE static uint16_t th_u16(const uint8_t *p) {
+TH_INLINE uint16_t th_u16(const uint8_t *p) {
     return (uint16_t)(p[0] | p[1] << 8);
 }
-TH_CODE static uint32_t th_u32(const uint8_t *p) {
+TH_INLINE uint32_t th_u32(const uint8_t *p) {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
@@ -182,11 +192,11 @@ static const uint8_t th_default[TH_DEFAULT_SIZE] TH_DATA = {
 
 // ---------------------------------------------------------------- checking a theme
 
-TH_CODE static const uint8_t *th_widget_at(uint8_t i) {
+TH_INLINE const uint8_t *th_widget_at(uint8_t i) {
     return th_img + th_u32(th_img + 16) + (uint32_t)th_wsize * i;
 }
 
-TH_CODE static int32_t th_i16(const uint8_t *p) {
+TH_INLINE int32_t th_i16(const uint8_t *p) {
     return (int16_t)(p[0] | p[1] << 8);
 }
 
@@ -265,10 +275,10 @@ static int th_cycle_ok(const uint8_t *w) {
 static int th_sprite_ok(const uint8_t *w, uint32_t size) {
     uint32_t flags = th_u16(w + 20), kind = flags & 15u, sw = th_u16(w + 12), sh = th_u16(w + 14), frames = w[26], tl = th_u16(w + 28);
     uint32_t at = th_u16(w + 16) | (uint32_t)th_u16(w + 18) << 16;
-    return w[25] >= 1 && w[25] <= TH_SPRITES_MAX && kind < TS_KINDS && !(flags & ~(15u | TS_TRAIL)) && sw >= 1 && sw <= TH_SPRITE_SIZE && sh >= 1 &&
-           sh <= TH_SPRITE_SIZE && frames >= 1 && frames <= 16 && (!tl || w[27] + 2u <= sh) && tl <= TH_TRAIL_MAX && (!tl || kind <= TS_LEFT) &&
+    return w[25] >= 1 && w[25] <= TH_SPRITES_MAX && kind < TS_KINDS && (flags & ~(15u | TS_TRAIL)) == TS_FINE && sw >= 1 && sw <= TH_SPRITE_SIZE && sh >= 1 &&
+           sh <= TH_SPRITE_SIZE && frames >= 1 && frames <= TH_SPRITE_FRAMES && (!tl || w[27] + 2u <= sh) && tl <= TH_TRAIL_MAX && (!tl || kind <= TS_LEFT) &&
            th_u16(w + 8) && th_u16(w + 10) && (uint32_t)th_u16(w + 4) + th_u16(w + 8) <= TH_W && (uint32_t)th_u16(w + 6) + th_u16(w + 10) <= TH_H &&
-           at >= THEME_HEADER && at <= size && size - at >= 32u + frames * sh * ((sw + 1u) / 2u);
+           at >= THEME_HEADER && at <= size && size - at >= TH_FINE_PAL + frames * sh * sw;
 }
 
 TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
@@ -302,6 +312,8 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
             (w[0] == TW_SPECTRUM && (w[25] == 0 || w[25] > TH_BANDS_MAX)) || (w[0] == TW_CYCLE && !th_cycle_ok(w)) || (w[0] == TW_SPRITE && !th_sprite_ok(w, size)) || (w[0] == TW_MOTION && late) ||
             w[0] == 0 || w[0] >= TW_TYPES || w[1] > TH_SYS_BODY || (w[1] && w[1] != TH_SYS_BODY && th_u32(img + 16 + 4 * w[1]) == 0) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) ||
+            (w[0] == TW_BACKDROP && th_u16(w + 20) == TB_PHOTO &&
+             (size < THEME_HEADER + TH_PHOTO || th_u32(w + 4) < THEME_HEADER || th_u32(w + 4) > size - TH_PHOTO)) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) == TB_PICTURE &&
              (size < THEME_HEADER + TH_PICTURE || th_u32(w + 4) < THEME_HEADER || th_u32(w + 4) > size - TH_PICTURE)) || (wsize == 32u && w[30] >= TA_KINDS) ||
             w[2] == 0 || w[2] > 8 || w[3] > 2 || th_u16(w + 22) >= size) {
@@ -334,8 +346,25 @@ TH_CODE static void th_builtin_rebuild(void) {
     }
 }
 
+// The moving dots of one page at one step, as th_dot_at gives them (th_layer_gather): every repaint of a step needs all of them, and
+// a step repaints each moving dot twice. Emptied whenever the theme in use changes.
+#ifndef TH_DOTC // (a test may make it smaller, to run the fallback)
+#define TH_DOTC 64u
+#endif
+static struct {
+    const uint8_t *img;
+    uint32_t       t;
+    uint8_t        page, ok; // ok: 0 empty, 1 filled, 2 the page has more dots than it holds
+    struct {
+        int16_t  x, y;
+        uint16_t h;
+        uint8_t  w, lvl;
+    } d[TH_DOTC];
+} th_dotc;
+
 // Makes img the theme whose widgets are drawn (it must be valid). Does not touch what th_draw remembers.
 TH_CODE static void th_ctx_load(const uint8_t *img) {
+    th_dotc.ok = 0;
     th_img   = img;
     th_size  = th_u32(img + 4);
     th_count = img[9];
@@ -369,6 +398,7 @@ TH_CODE static void th_ctx_save(struct th_ctx *c) {
     }
 }
 TH_CODE static void th_ctx_restore(const struct th_ctx *c) {
+    th_dotc.ok = 0;
     th_img = c->img;
     th_size = c->size;
     th_bg = c->bg;
@@ -428,10 +458,11 @@ static struct {
         struct {
             uint16_t c1, c2;
         };
-        const uint8_t *pic; // TB_PICTURE: 256 colours, then a byte a pixel
+        const uint8_t *pic; // TB_PICTURE: 256 colours, then a byte a pixel; TB_PHOTO: two bytes a pixel
     };
 } th_back;
 static uint8_t th_cyc_first, th_cyc_n, th_cyc_g, th_cyc_shift; // the page's colour cycling (TW_CYCLE); th_cyc_n = 0: none
+static uint8_t th_cyc_shown; // the shift that is on the screen
 
 // A gradient colour at position pos of 0..max, dithered with a 4 x 4 ordered pattern: the screen has 32 red and blue
 // and 64 green levels, so without it a long gradient shows bands.
@@ -465,14 +496,68 @@ TH_CODE static uint16_t th_back_at(uint32_t x, uint32_t y) {
         case TB_PICTURE: {
             uint32_t       i = th_back.pic[512u + y * TH_W + x];
             if (th_cyc_n && i >= th_cyc_first && i < (uint32_t)th_cyc_first + (uint32_t)th_cyc_n * th_cyc_g) {
-                uint32_t p = (i - th_cyc_first) % th_cyc_n;
-                i          = i - p + (p + th_cyc_shift) % th_cyc_n; // the colours go round
+                uint32_t p = (i - th_cyc_first) % th_cyc_n, q = p + th_cyc_shift;
+                q          = q < th_cyc_n ? q : q - th_cyc_n < th_cyc_n ? q - th_cyc_n : q % th_cyc_n; // (p + shift) mod n, mostly without a division
+                i          = i - p + q; // the colours go round
             }
             const uint8_t *c = th_back.pic + 2u * i;
             return (uint16_t)(c[0] << 8 | c[1]);
         }
+        case TB_PHOTO: {
+            const uint8_t *c = th_back.pic + 2u * (y * TH_W + x);
+            return (uint16_t)(c[0] << 8 | c[1]);
+        }
         default:
             return th_back.c1;
+    }
+}
+
+// Rows are mixed in pieces of TH_SPAN pixels, layer over layer, and then sent: what is the same for a whole piece (the kind of backdrop,
+// which pictures reach it, their rows) is worked out once and not for every pixel. The colours of the backdrop are those of th_back_at.
+#define TH_SPAN 64u
+#ifndef TH_HOT // the loops that run once per pixel: worth the space
+#define TH_HOT TH_CODE __attribute__((optimize("O2")))
+#endif
+#ifndef TH_PIX // the two that mix every pixel: in RAM where there is room, so the pictures read from flash cannot push them out of the cache
+#define TH_PIX TH_HOT
+#define TH_PIX2 TH_HOT
+#endif
+#ifndef TH_PUTS
+#define TH_PUTS(p, n)                                                                                                                                \
+    for (uint32_t th_k = 0; th_k < (n); th_k++) {                                                                                                    \
+        TH_PUT((p)[th_k]);                                                                                                                           \
+    }
+#endif
+
+TH_PIX2 static void th_back_row(uint32_t x, uint32_t y, uint32_t n, uint16_t *out) { // n pixels of the backdrop, inside the screen
+    if (th_back.kind == TB_PHOTO) {
+        const uint8_t *c = th_back.pic + 2u * (y * TH_W + x);
+        for (uint32_t k = 0; k < n; k++, c += 2) {
+            out[k] = (uint16_t)(c[0] << 8 | c[1]);
+        }
+        return;
+    }
+    if (th_back.kind == TB_PICTURE) {
+        const uint8_t *pal = th_back.pic, *px = pal + 512u + y * TH_W + x;
+        uint32_t       first = th_cyc_first, ramp = th_cyc_n, all = ramp * th_cyc_g, shift = th_cyc_shift;
+        for (uint32_t k = 0; k < n; k++) {
+            uint32_t i = px[k], r = i - first;
+            if (r < all) { // the colours go round (all = 0: none)
+                uint32_t p = r % ramp, q = p + shift;
+                q          = q < ramp ? q : q - ramp < ramp ? q - ramp : q % ramp;
+                i          = i - p + q;
+            }
+            const uint8_t *c = pal + 2u * i;
+            out[k]           = (uint16_t)(c[0] << 8 | c[1]);
+        }
+        return;
+    }
+    uint32_t k = 0, every = th_back.kind == TB_SOLID || th_back.kind == TB_SCANLINES ? 1u : th_back.kind == TB_VGRADIENT ? 4u : n; // the row repeats
+    for (; k < every && k < n; k++) {
+        out[k] = th_back_at(x + k, y);
+    }
+    for (; k < n; k++) {
+        out[k] = out[k - every];
     }
 }
 
@@ -495,8 +580,11 @@ TH_CODE static void th_back_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
     }
     TH_WINDOW(x, y, w, h);
     for (uint32_t r = 0; r < h; r++) {
-        for (uint32_t c = 0; c < w; c++) {
-            TH_PUT(th_back_at(x + c, y + r));
+        uint16_t row[TH_SPAN];
+        for (uint32_t c = 0, n; c < w; c += n) {
+            n = w - c < TH_SPAN ? w - c : TH_SPAN;
+            th_back_row(x + c, y + r, n, row);
+            TH_PUTS(row, n);
         }
         TH_POLL();
     }
@@ -528,7 +616,7 @@ TH_CODE static void th_set_page(uint8_t page) {
             th_back.c1   = th_u16(w + 12);
             th_back.c2   = th_u16(w + 14);
             th_back.p    = th_u16(w + 8) < 2u ? 2u : th_u16(w + 8);
-            if (th_back.kind == TB_PICTURE) {
+            if (th_back.kind >= TB_PICTURE) {
                 th_back.pic = th_img + th_u32(w + 4); // in range: th_valid
             }
             return;
@@ -638,7 +726,7 @@ TH_CODE static uint32_t th_text_height(th_face *face) {
 
 // Text on a page with moving pictures is drawn over what moves behind it, and may be asked to draw only a part (a rectangle) of itself.
 struct th_lctx;
-TH_CODE static uint16_t th_under(uint32_t x, uint32_t y); // what is beneath the text at a pixel: the backdrop, or all the layers of the page
+TH_CODE static void th_under_row(uint32_t x, uint32_t y, uint32_t n, uint16_t *out); // what is beneath the text: the backdrop, or all the layers of the page
 static uint32_t th_clip_x0, th_clip_y0 = 0, th_clip_x1 = 0xFFFFu, th_clip_y1 = 0xFFFFu;
 
 TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint16_t fg, uint16_t bg, const uint16_t *shade) {
@@ -652,13 +740,26 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
     if (x0 >= x1 || y0 >= y1) {
         return;
     }
+    uint16_t span[TH_SPAN];
     TH_WINDOW(x0, y0, x1 - x0, y1 - y0);
     if (!face->font) {
         const uint8_t *g = th_builtin_glyph(c);
         for (uint32_t row = y0 - y; row < y1 - y; row++) {
             uint8_t bits = row / sc < 7u ? g[row / sc] : 0;
-            for (uint32_t col = x0 - x; col < x1 - x; col++) {
-                TH_PUT((col / sc < 5u && (bits & (0x10u >> (col / sc)))) ? fg : trans ? th_under(x + col, y + row) : bg);
+            for (uint32_t from = x0 - x, n; from < x1 - x; from += n) {
+                n = x1 - x - from < TH_SPAN ? x1 - x - from : TH_SPAN;
+                if (trans) {
+                    th_under_row(x + from, y + row, n, span);
+                }
+                for (uint32_t k = 0; k < n; k++) {
+                    uint32_t px = (from + k) / sc;
+                    if (px < 5u && (bits & (0x10u >> px))) {
+                        span[k] = fg;
+                    } else if (!trans) {
+                        span[k] = bg;
+                    }
+                }
+                TH_PUTS(span, n);
             }
         }
     } else {
@@ -667,18 +768,24 @@ TH_CODE static void th_char(th_face *face, uint32_t x, uint32_t y, char c, uint1
         const uint8_t *bits = face->base + th_u32(e + 4);
         for (uint32_t row = y0 - y; row < y1 - y; row++) {
             const uint8_t *r = bits + (row / sc) * rowbytes;
-            for (uint32_t col = x0 - x; col < x1 - x; col++) {
-                uint32_t px = col / sc, v = 0;
-                if (px < gw) {
-                    uint32_t bit = px * bpp;
-                    v            = (r[bit >> 3] >> (8u - bpp - (bit & 7u))) & mask;
+            for (uint32_t from = x0 - x, n; from < x1 - x; from += n) {
+                n = x1 - x - from < TH_SPAN ? x1 - x - from : TH_SPAN;
+                if (trans) {
+                    th_under_row(x + from, y + row, n, span);
                 }
-                if (trans && v != mask) {
-                    uint16_t under = th_under(x + col, y + row);
-                    TH_PUT(v ? th_blend(under, fg, v, mask) : under);
-                } else {
-                    TH_PUT(shade[v]);
+                for (uint32_t k = 0; k < n; k++) {
+                    uint32_t px = sc == 1u ? from + k : (from + k) / sc, v = 0;
+                    if (px < gw) {
+                        uint32_t bit = px * bpp;
+                        v            = (r[bit >> 3] >> (8u - bpp - (bit & 7u))) & mask;
+                    }
+                    if (!trans || v == mask) {
+                        span[k] = shade[v];
+                    } else if (v) {
+                        span[k] = th_blend(span[k], fg, v, mask);
+                    }
                 }
+                TH_PUTS(span, n);
             }
         }
     }
@@ -1343,83 +1450,53 @@ TH_CODE static void th_dot_at(const uint8_t *w, uint32_t i, uint32_t t, struct t
 // 1 if any pixel of the box belongs to a widget that draws itself.
 static uint8_t th_skip_text; // set while th_taken should not count see-through text (its letters are drawn with the layers beneath)
 TH_CODE static int th_is_seethrough(const uint8_t *w);
+// The box widget i draws itself in (x, y, w, h); 0 if it draws nothing of its own there (th_taken, th_holes_find).
+TH_CODE static int th_taken_box(uint8_t i, uint32_t *b) {
+    const uint8_t *v  = th_widget_at(i);
+    uint32_t       vx = th_u16(v + 4), vy = th_u16(v + 6), vw = th_u16(v + 8), vh = th_u16(v + 10);
+    switch (v[0]) {
+        case TW_BACKDROP:
+        case TW_MOTION:
+        case TW_SPRITE:
+        case TW_CYCLE:
+            return 0;
+        case TW_RECT:
+        case TW_BAR:
+        case TW_SPECTRUM:
+            break;
+        case TW_BATTERY_ICON:
+            vw = th_u16(v + 20) & 1u ? 29u : 44u * v[2];
+            vh = th_u16(v + 20) & 1u ? 14u : 24u * v[2];
+            break;
+        case TW_ICON:
+            vw = vh = TH_ICON_SIZE;
+            break;
+        case TW_PET:
+            vw = 16u * v[2];
+            vh = 14u * v[2];
+            break;
+        default:
+            if (th_skip_text && th_is_seethrough(v)) {
+                return 0; // its letters are drawn over the layers
+            }
+            vx = th_drawn[i].x;
+            vw = th_drawn[i].w;
+            vh = th_drawn[i].h;
+    }
+    b[0] = vx;
+    b[1] = vy;
+    b[2] = vw;
+    b[3] = vh;
+    return 1;
+}
 TH_CODE static int th_taken(uint8_t page, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
-        const uint8_t *v = th_widget_at(i);
-        uint32_t       vx = th_u16(v + 4), vy = th_u16(v + 6), vw = th_u16(v + 8), vh = th_u16(v + 10);
-        switch (v[0]) {
-            case TW_BACKDROP:
-            case TW_MOTION:
-            case TW_SPRITE:
-            case TW_CYCLE:
-                continue;
-            case TW_RECT:
-            case TW_BAR:
-            case TW_SPECTRUM:
-                break;
-            case TW_BATTERY_ICON:
-                vw = th_u16(v + 20) & 1u ? 29u : 44u * v[2];
-                vh = th_u16(v + 20) & 1u ? 14u : 24u * v[2];
-                break;
-            case TW_ICON:
-                vw = vh = TH_ICON_SIZE;
-                break;
-            case TW_PET:
-                vw = 16u * v[2];
-                vh = 14u * v[2];
-                break;
-            default:
-                if (th_skip_text && th_is_seethrough(v)) {
-                    continue; // its letters are drawn over the layers
-                }
-                vx = th_drawn[i].x;
-                vw = th_drawn[i].w;
-                vh = th_drawn[i].h;
-        }
-        if (x < vx + vw && vx < x + w && y < vy + vh && vy < y + h) {
+        uint32_t b[4];
+        if (th_taken_box(i, b) && x < b[0] + b[2] && b[0] < x + w && y < b[1] + b[3] && b[1] < y + h) {
             return 1;
         }
     }
     return 0;
-}
-
-// The pixels of the box (from the corner of the widget's box) where dot d is, over the background; d->lvl 0 = only the background.
-TH_CODE static void th_dot_paint(const uint8_t *w, uint8_t page, const struct th_dot *d, uint16_t col, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
-    uint32_t bx = th_u16(w + 4), by = th_u16(w + 6);
-    int32_t  bw = th_u16(w + 8), bh = th_u16(w + 10);
-    x0 = x0 < 0 ? 0 : x0;
-    y0 = y0 < 0 ? 0 : y0;
-    x1 = x1 > bw ? bw : x1;
-    y1 = y1 > bh ? bh : y1;
-    if (x0 >= x1 || y0 >= y1) {
-        return;
-    }
-    uint32_t taken = (uint32_t)th_taken(page, bx + (uint32_t)x0, by + (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
-    if (!taken) {
-        TH_WINDOW(bx + (uint32_t)x0, by + (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
-    }
-    for (int32_t y = y0; y < y1; y++) {
-        for (int32_t x = x0; x < x1; x++) {
-            uint32_t sx = bx + (uint32_t)x, sy = by + (uint32_t)y, l = 0;
-            uint32_t dx = (uint32_t)(x - d->x), dy = (uint32_t)(y - d->y);
-            if (dx < d->w && dy < d->h) {
-                l = d->lvl;
-                if (d->w > 2u && (dx == 0 || dx == d->w - 1u) && (dy == 0 || dy == d->h - 1u)) {
-                    l >>= 2; // soft corners
-                }
-            }
-            uint16_t c = th_back_at(sx, sy);
-            c          = l ? th_blend(c, col, l, 8u) : c;
-            if (!taken) {
-                TH_PUT(c);
-            } else if (!th_taken(page, sx, sy, 1, 1)) {
-                TH_FILL(sx, sy, 1, 1, c);
-            }
-        }
-    }
-    if (!taken) {
-        TH_END();
-    }
 }
 
 // ---------------------------------------------------------------- moving pictures (TW_SPRITE)
@@ -1448,9 +1525,13 @@ TH_CODE static void th_sprite_at(const uint8_t *w, uint32_t i, uint32_t t, struc
     uint32_t a = r & 0xFFFFu, b = r >> 16, ph = ((kind == TS_FLOAT ? t >> 2 : t) + (q >> 8)) & 63u, tri = ph < 32u ? ph : 64u - ph;
     int32_t  sway = (int32_t)(tri * 3u >> 3) - 6;
     uint32_t lane = bh >= sh ? a % (bh - sh + 1u) : 0u, col = bw >= sw ? a % (bw - sw + 1u) : 0u;
-    d->f = ((t >> 1) + (q & 7u)) % frames;
+    d->f = (t / (w[24] ? w[24] : 2u) + (q & 7u) + (tl ? 0u : w[27])) % frames;
     d->x = -10000;
     d->y = 0;
+    if (kind == TS_SPIN) { // plays its frames at the box's corner, never moves (a planet that turns)
+        d->x = 0;
+        return;
+    }
     if (kind == TS_BLINK) { // frame 0 = closed lid, then the rest; Python: screentheme._sprite_at
         uint32_t period = 4000u / sp < 24u ? 24u : 4000u / sp, ph2 = (t + (b >> 2)) % period;
         if (ph2 >= 3u + 4u * (frames - 1u)) {
@@ -1514,7 +1595,7 @@ TH_CODE static int th_sprite_box(const uint8_t *w, const struct th_spr *s, int32
 // A page with moving pictures is drawn layer by layer in one place: the background, then all dots (in the order of their widgets), then the
 // pictures (in the order of theirs; a picture's trail fades over what is beneath it). Every change repaints the pixels it touches that way,
 // so dots and pictures never cut holes in each other. Python: screentheme._motion and _sprite, drawn in that order.
-#define TH_LAYER_MAX 10u
+#define TH_LAYER_MAX 24u
 struct th_ld { // a dot that may touch the rectangle: its box on the screen, clipped to its widget's box
     int16_t  x, y, cx0, cy0, cx1, cy1;
     uint8_t  w, h, lvl;
@@ -1523,6 +1604,7 @@ struct th_ld { // a dot that may touch the rectangle: its box on the screen, cli
 struct th_ls { // a picture copy that may touch it
     const uint8_t *w;
     int16_t        sx, sy;
+    int16_t        x0, y0, x1, y1; // the only screen pixels it can change: its box (trail included) inside its widget's box
     uint8_t        sf;
 };
 struct th_lctx { // everything that moves and may touch a rectangle, at one step
@@ -1533,56 +1615,81 @@ struct th_lctx { // everything that moves and may touch a rectangle, at one step
 static struct th_lctx        th_lbuf;     // the one in use (never two at once)
 static const struct th_lctx *th_lc;       // set while text is drawn over the layers
 
-TH_CODE static uint16_t th_layer_px(const struct th_lctx *lc, uint32_t X, uint32_t Y) {
-    const struct th_ld *dl = lc->dl;
-    const struct th_ls *sl = lc->sl;
-    uint32_t            nd = lc->nd, ns = lc->ns;
-    uint16_t back = th_back_at(X, Y), c = back;
-    for (uint32_t i = 0; i < nd; i++) {
-        uint32_t dx = X - (uint32_t)dl[i].x, dy = Y - (uint32_t)dl[i].y;
-        if ((int32_t)X < dl[i].cx0 || (int32_t)X >= dl[i].cx1 || (int32_t)Y < dl[i].cy0 || (int32_t)Y >= dl[i].cy1 || dx >= dl[i].w || dy >= dl[i].h) {
+TH_PIX static void th_layer_row(const struct th_lctx *lc, uint32_t X, uint32_t Y, uint32_t len, uint16_t *out) { // len pixels of all the layers
+    int32_t from = (int32_t)X, to = from + (int32_t)len, y = (int32_t)Y;
+    th_back_row(X, Y, len, out);
+    for (const struct th_ld *d = lc->dl, *end = d + lc->nd; d < end; d++) {
+        int32_t a = d->x > d->cx0 ? d->x : d->cx0, b = d->x + d->w < d->cx1 ? d->x + d->w : d->cx1, dy = y - d->y;
+        if (y < d->cy0 || y >= d->cy1 || dy < 0 || dy >= d->h) {
             continue;
         }
-        uint32_t l = dl[i].lvl;
-        if (dl[i].w > 2u && (dx == 0 || dx == dl[i].w - 1u) && (dy == 0 || dy == dl[i].h - 1u)) {
-            l >>= 2;
-        }
-        if (l) {
-            c = th_blend(back, dl[i].col, l, 8u);
+        a = a > from ? a : from;
+        b = b < to ? b : to;
+        for (; a < b; a++) {
+            int32_t  dx = a - d->x;
+            uint32_t l  = d->lvl;
+            if (d->w > 2u && (dx == 0 || dx == d->w - 1) && (dy == 0 || dy == d->h - 1)) {
+                l >>= 2;
+            }
+            if (l) { // a dot lies on the backdrop, not on the dots before it
+                out[a - from] = th_blend(lc->nd > 1u ? th_back_at((uint32_t)a, Y) : out[a - from], d->col, l, 8u);
+            }
         }
     }
-    for (uint32_t i = 0; i < ns; i++) {
-        const uint8_t *w = sl[i].w;
-        uint32_t       bx = th_u16(w + 4), by = th_u16(w + 6), sw = th_u16(w + 12), sh = th_u16(w + 14), flags = th_u16(w + 20), kind = flags & 15u;
-        uint32_t       tl = flags & TS_TRAIL ? th_u16(w + 28) : 0u, rowb = (sw + 1u) / 2u;
-        int32_t        x = (int32_t)X - (int32_t)bx, y = (int32_t)Y - (int32_t)by;
-        if (x < 0 || y < 0 || x >= (int32_t)th_u16(w + 8) || y >= (int32_t)th_u16(w + 10)) {
+    for (const struct th_ls *s = lc->sl, *end = s + lc->ns; s < end; s++) {
+        int32_t a = s->x0 > from ? s->x0 : from, b = s->x1 < to ? s->x1 : to;
+        if (y < s->y0 || y >= s->y1 || a >= b) {
             continue;
         }
-        const uint8_t *pic = th_img + (th_u16(w + 16) | (uint32_t)th_u16(w + 18) << 16);
-        int32_t        dx = x - sl[i].sx, dy = y - sl[i].sy;
-        if (dx >= 0 && dy >= 0 && dx < (int32_t)sw && dy < (int32_t)sh) {
-            uint32_t sx = kind == TS_LEFT ? sw - 1u - (uint32_t)dx : (uint32_t)dx, byte = pic[32u + (sl[i].sf * sh + (uint32_t)dy) * rowb + sx / 2u];
-            uint32_t idx = sx & 1u ? byte & 15u : byte >> 4;
-            if (idx) {
-                c = th_u16(pic + 2u * idx);
+        const uint8_t *w  = s->w;
+        uint32_t       sw = th_u16(w + 12), flags = th_u16(w + 20), kind = flags & 15u, tl = flags & TS_TRAIL ? th_u16(w + 28) : 0u;
+        const uint8_t *pic  = th_img + (th_u16(w + 16) | (uint32_t)th_u16(w + 18) << 16);
+        int32_t        left = (int32_t)th_u16(w + 4) + s->sx, dy = y - (int32_t)th_u16(w + 6) - s->sy; // dy is inside the picture: th_sprite_box
+        const uint8_t *px = pic + TH_FINE_PAL + ((uint32_t)s->sf * th_u16(w + 14) + (uint32_t)dy) * sw;
+        if (tl && (uint32_t)dy - w[27] < 2u) { // the trail, beside the picture
+            uint16_t glow = th_u16(pic + TH_FINE_PAL - 4u);
+            for (int32_t k = a; k < b; k++) {
+                int32_t d = kind == TS_RIGHT ? left - k : k - left - ((int32_t)sw - 1);
+                if (d >= 1 && d <= (int32_t)tl) {
+                    out[k - from] = th_blend(out[k - from], glow, 8u - (uint32_t)(d - 1) * 8u / tl, 8u);
+                }
+            }
+        }
+        a = a > left ? a : left;
+        b = b < left + (int32_t)sw ? b : left + (int32_t)sw;
+        uint32_t  sx = (uint32_t)(a - left);
+        uint16_t *o  = out + (a - from), *oe = out + (b - from);
+        int32_t   way = 1;
+        if (kind == TS_LEFT) { // mirrored
+            sx  = sw - 1u - sx;
+            way = -1;
+        }
+        for (px += sx; o < oe; o++, px += way) {
+            if (!*px) {
                 continue;
             }
-        }
-        if (tl && (uint32_t)dy - w[27] < 2u) {
-            int32_t d = kind == TS_RIGHT ? -dx : dx - ((int32_t)sw - 1);
-            if (d >= 1 && d <= (int32_t)tl) {
-                c = th_blend(c, th_u16(pic + 30), 8u - (uint32_t)(d - 1) * 8u / tl, 8u);
+            const uint8_t *c   = pic + 4u * *px;
+            uint32_t       top = c[0] | (uint32_t)c[1] << 8, l = c[2];
+            if (l < 16u) { // th_blend(*o, top, l, 16), the three colours at once: green goes to the upper half, so none runs into the next
+                uint32_t under = *o;
+                top   = (top | top << 16) & 0x07E0F81Fu;
+                under = (under | under << 16) & 0x07E0F81Fu;
+                top   = (under * (16u - l) + top * l + 0x01004008u) >> 4 & 0x07E0F81Fu;
+                top |= top >> 16;
             }
+            *o = (uint16_t)top;
         }
     }
-    return c;
 }
 
 static uint32_t th_motion_at; // the step that is on the screen
 
-TH_CODE static uint16_t th_under(uint32_t x, uint32_t y) {
-    return th_lc ? th_layer_px(th_lc, x, y) : th_back_at(x, y);
+TH_CODE static void th_under_row(uint32_t x, uint32_t y, uint32_t n, uint16_t *out) {
+    if (th_lc) {
+        th_layer_row(th_lc, x, y, n, out);
+    } else {
+        th_back_row(x, y, n, out);
+    }
 }
 
 // Draws a text widget's text (see-through or not) with the left edge placed by its alignment; gives back where and how large it is.
@@ -1606,13 +1713,15 @@ TH_CODE static void th_text_paint(const uint8_t *w, const char *text, uint16_t f
     uint16_t shade[16];
     th_shades(&face, fg, bg, shade);
     if (layer_page >= 0) { // drawn over whatever moves behind it
-        th_layer_gather((uint8_t)layer_page, th_motion_at, (int32_t)x, (int32_t)y, (int32_t)(x + tw), (int32_t)(y + th));
         th_lc = &th_lbuf;
     }
     const char *old = th_same && th_text_width(&face, th_same) == tw ? th_same : 0; // another width: everything moved
     uint32_t    cx = x, was = x;
     for (const char *c = text; *c; c++) {
         if (!(old && *old == *c && was == cx)) {
+            if (layer_page >= 0) { // letter by letter: a whole line can have more behind it than the list holds
+                th_layer_gather((uint8_t)layer_page, th_motion_at, (int32_t)cx, (int32_t)y, (int32_t)(cx + th_char_width(&face, *c)), (int32_t)(y + th));
+            }
             th_char(&face, cx, y, *c, fg, bg, shade);
         }
         if (old && *old) {
@@ -1653,14 +1762,44 @@ static const struct th_state *th_state_now; // the state th_draw drew last: what
 
 // Fills th_lbuf with what moves in the screen rectangle x0, y0, x1, y1 (exclusive) of a page at step t.
 TH_CODE static void th_layer_gather(uint8_t page, uint32_t t, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
-    uint32_t nd = 0, ns = 0;
+    uint32_t nd = 0, ns = 0, c = 0;
+    if (!(th_dotc.ok && th_dotc.img == th_img && th_dotc.page == page && th_dotc.t == t)) { // all the dots of the page at this step, once (if they fit)
+        uint32_t n = 0;
+        for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u && n <= TH_DOTC; i++) {
+            const uint8_t *w = th_widget_at(i);
+            for (uint32_t k = 0; w[0] == TW_MOTION && k < w[25] && n < TH_DOTC + 1u; k++, n++) {
+                struct th_dot d;
+                if (n < TH_DOTC) {
+                    th_dot_at(w, k, t, &d);
+                    th_dotc.d[n].x   = (int16_t)d.x;
+                    th_dotc.d[n].y   = (int16_t)d.y;
+                    th_dotc.d[n].h   = (uint16_t)d.h;
+                    th_dotc.d[n].w   = (uint8_t)d.w;
+                    th_dotc.d[n].lvl = (uint8_t)d.lvl;
+                }
+            }
+        }
+        th_dotc.ok   = n <= TH_DOTC ? 1u : 2u; // 2: too many, worked out one by one (not tried again at this step)
+        th_dotc.img  = th_img;
+        th_dotc.page = page;
+        th_dotc.t    = t;
+    }
+    uint32_t cached = th_dotc.ok == 1u;
     for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
         const uint8_t *w = th_widget_at(i);
         int32_t        bx = th_u16(w + 4), by = th_u16(w + 6), bw = th_u16(w + 8), bh = th_u16(w + 10);
         if (w[0] == TW_MOTION) {
-            for (uint32_t k = 0; k < w[25] && nd < TH_LAYER_MAX; k++) {
+            for (uint32_t k = 0; k < w[25] && nd < TH_LAYER_MAX; k++, c++) {
                 struct th_dot d;
-                th_dot_at(w, k, t, &d);
+                if (cached) {
+                    d.x   = th_dotc.d[c].x;
+                    d.y   = th_dotc.d[c].y;
+                    d.w   = th_dotc.d[c].w;
+                    d.h   = th_dotc.d[c].h;
+                    d.lvl = th_dotc.d[c].lvl;
+                } else {
+                    th_dot_at(w, k, t, &d);
+                }
                 int32_t ax = bx + d.x, ay = by + d.y;
                 if (ax < x1 && ay < y1 && ax + (int32_t)d.w > x0 && ay + (int32_t)d.h > y0) {
                     th_lbuf.dl[nd] = (struct th_ld){(int16_t)ax, (int16_t)ay, (int16_t)bx, (int16_t)by, (int16_t)(bx + bw), (int16_t)(by + bh), (uint8_t)d.w, (uint8_t)d.h, (uint8_t)d.lvl, th_u16(w + ((k & 3u) == 3u && th_u16(w + 16) ? 16 : 12))};
@@ -1677,6 +1816,10 @@ TH_CODE static void th_layer_gather(uint8_t page, uint32_t t, int32_t x0, int32_
                     th_lbuf.sl[ns].sx = (int16_t)s.x;
                     th_lbuf.sl[ns].sy = (int16_t)s.y;
                     th_lbuf.sl[ns].sf = (uint8_t)s.f;
+                    th_lbuf.sl[ns].x0 = (int16_t)(b[0] > 0 ? bx + b[0] : bx);
+                    th_lbuf.sl[ns].y0 = (int16_t)(b[1] > 0 ? by + b[1] : by);
+                    th_lbuf.sl[ns].x1 = (int16_t)(b[2] < bw ? bx + b[2] : bx + bw);
+                    th_lbuf.sl[ns].y1 = (int16_t)(b[3] < bh ? by + b[3] : by + bh);
                     ns++;
                 }
             }
@@ -1686,15 +1829,25 @@ TH_CODE static void th_layer_gather(uint8_t page, uint32_t t, int32_t x0, int32_
     th_lbuf.ns = ns;
 }
 
-// Writes the text of the see-through widgets that touch the rectangle again, only inside it (th_lbuf holds the layers for it).
-TH_CODE static void th_layer_ink(uint8_t page, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+// The see-through texts on the screen that a repaint of the rectangle reaches. Their pixels are left out of the repaint and
+// written by th_layer_ink alone, letters and background in one go: painting the background first made the letters blink.
+#define TH_INKS 12u
+struct th_inks {
+    uint32_t n;
+    uint8_t  widget[TH_INKS];
+};
+
+TH_CODE static void th_inks_find(struct th_inks *k, uint8_t page, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    k->n = 0;
     if (!th_state_now) {
         return;
     }
-    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
+    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u && k->n < TH_INKS; i++) {
         const uint8_t *w = th_widget_at(i);
-        if (!th_is_seethrough(w) || !th_drawn[i].w || (int32_t)th_drawn[i].x >= x1 || (int32_t)(th_drawn[i].x + th_drawn[i].w) <= x0 ||
-            (int32_t)th_u16(w + 6) >= y1 || (int32_t)(th_u16(w + 6) + th_drawn[i].h) <= y0) {
+        // one that reaches the screen's edge is not left out: a letter cut off there is not drawn at all
+        if (!th_is_seethrough(w) || !th_drawn[i].w || (uint32_t)th_drawn[i].x + th_drawn[i].w >= TH_W || (uint32_t)th_u16(w + 6) + th_drawn[i].h > TH_H ||
+            (int32_t)th_drawn[i].x >= x1 || (int32_t)(th_drawn[i].x + th_drawn[i].w) <= x0 || (int32_t)th_u16(w + 6) >= y1 ||
+            (int32_t)(th_u16(w + 6) + th_drawn[i].h) <= y0) {
             continue;
         }
         char     text[TH_TEXT_MAX + 1];
@@ -1702,8 +1855,30 @@ TH_CODE static void th_layer_ink(uint8_t page, int32_t x0, int32_t y0, int32_t x
         if (!th_content(w, th_state_now, text, &fg, &bg)) {
             text[0] = 0;
         }
-        if (th_hash(text, fg, bg) != th_drawn[i].hash) {
-            continue; // changed since it was drawn: th_draw writes it anew
+        if (th_hash(text, fg, bg) == th_drawn[i].hash) { // else it changed since it was drawn: th_draw writes it anew
+            k->widget[k->n++] = i;
+        }
+    }
+}
+
+TH_CODE static int th_inked(const struct th_inks *k, int32_t x, int32_t y) {
+    for (uint32_t n = 0; n < k->n; n++) {
+        uint32_t i = k->widget[n];
+        if ((uint32_t)x - th_drawn[i].x < th_drawn[i].w && (uint32_t)y - th_u16(th_widget_at((uint8_t)i) + 6) < th_drawn[i].h) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Writes those texts again, only inside the rectangle (th_lbuf holds the layers for it).
+TH_CODE static void th_layer_ink(const struct th_inks *k, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    for (uint32_t n = 0; n < k->n; n++) {
+        const uint8_t *w = th_widget_at(k->widget[n]);
+        char           text[TH_TEXT_MAX + 1];
+        uint16_t       fg, bg;
+        if (!th_content(w, th_state_now, text, &fg, &bg)) {
+            text[0] = 0;
         }
         uint32_t x, tw, th;
         th_clip_x0 = (uint32_t)x0;
@@ -1718,6 +1893,199 @@ TH_CODE static void th_layer_ink(uint8_t page, int32_t x0, int32_t y0, int32_t x
     }
 }
 
+// The pixels of a repaint that th_inked or th_taken leave out, as boxes clipped to the rectangle: found once per repaint instead of
+// pixel by pixel (that went through every widget of the page for every pixel). The runs drawn are exactly the same.
+#ifndef TH_HOLES // (a test may make it smaller, to run the fallback)
+#define TH_HOLES 16u
+#endif
+static struct {
+    uint32_t n;
+    int16_t  b[TH_HOLES][4]; // x0, y0, x1, y1 (exclusive)
+} th_holes;
+
+TH_CODE static int th_hole_add(int32_t bx0, int32_t by0, int32_t bx1, int32_t by1, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    bx0 = bx0 > x0 ? bx0 : x0;
+    by0 = by0 > y0 ? by0 : y0;
+    bx1 = bx1 < x1 ? bx1 : x1;
+    by1 = by1 < y1 ? by1 : y1;
+    if (bx0 >= bx1 || by0 >= by1) {
+        return 1;
+    }
+    if (th_holes.n >= TH_HOLES) {
+        return 0; // too many: the caller goes pixel by pixel
+    }
+    int16_t *h = th_holes.b[th_holes.n++];
+    h[0]       = (int16_t)bx0;
+    h[1]       = (int16_t)by0;
+    h[2]       = (int16_t)bx1;
+    h[3]       = (int16_t)by1;
+    return 1;
+}
+
+TH_CODE static int th_holes_find(const struct th_inks *k, uint8_t page, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    th_holes.n = 0;
+    for (uint32_t n = 0; n < k->n; n++) { // th_inked
+        uint32_t i = k->widget[n], wy = th_u16(th_widget_at((uint8_t)i) + 6);
+        if (!th_hole_add(th_drawn[i].x, (int32_t)wy, (int32_t)(th_drawn[i].x + th_drawn[i].w), (int32_t)(wy + th_drawn[i].h), x0, y0, x1, y1)) {
+            return 0;
+        }
+    }
+    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) { // th_taken, one pixel at a time
+        uint32_t b[4];
+        if (th_taken_box(i, b) && !th_hole_add((int32_t)b[0], (int32_t)b[1], (int32_t)(b[0] + b[2]), (int32_t)(b[1] + b[3]), x0, y0, x1, y1)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// What th_layer_move is repainting for: one moving picture on its way from one place or frame to the next, or the colour cycling. Pixels that it
+// cannot have changed are on the screen already (whatever else moved there repaints them itself) and are not sent again.
+static struct {
+    const uint8_t *w; // its widget; 0: repaint everything
+    struct th_spr  o, n;
+    uint8_t        ho, hn; // o / n is on the page
+} th_trim;
+
+// Widens lo..hi (screen x) to the pixels that copy s of a moving picture has in row y: from its first solid pixel to its last, and its trail.
+TH_HOT static void th_spr_extent(const uint8_t *w, const struct th_spr *s, int32_t y, int32_t *lo, int32_t *hi) {
+    int32_t  left = (int32_t)th_u16(w + 4) + s->x, dy = y - (int32_t)th_u16(w + 6) - s->y, sw = th_u16(w + 12);
+    uint32_t flags = th_u16(w + 20), mirror = (flags & 15u) == TS_LEFT, tl = flags & TS_TRAIL ? th_u16(w + 28) : 0u;
+    if (dy < 0 || dy >= (int32_t)th_u16(w + 14)) {
+        return;
+    }
+    const uint8_t *px = th_img + (th_u16(w + 16) | (uint32_t)th_u16(w + 18) << 16) + TH_FINE_PAL + (s->f * th_u16(w + 14) + (uint32_t)dy) * (uint32_t)sw;
+    int32_t        a = 0, b = sw;
+    while (a < b && !px[a]) {
+        a++;
+    }
+    while (b > a && !px[b - 1]) {
+        b--;
+    }
+    if (a < b) {
+        int32_t l = mirror ? sw - b : a, r = mirror ? sw - a : b;
+        *lo = left + l < *lo ? left + l : *lo;
+        *hi = left + r > *hi ? left + r : *hi;
+    }
+    if (tl && (uint32_t)dy - w[27] < 2u) {
+        int32_t l = mirror ? left + sw : left - (int32_t)tl, r = l + (int32_t)tl;
+        *lo = l < *lo ? l : *lo;
+        *hi = r > *hi ? r : *hi;
+    }
+}
+
+// Narrows a..b to the pixels of row y that may have changed (th_trim); 0: none.
+TH_HOT static int th_trim_row(int32_t y, int32_t *a, int32_t *b) {
+    const uint8_t *w = th_trim.w;
+    int32_t        lo = *b, hi = *a;
+    if (!w) {
+        return lo > hi;
+    }
+    if (w[0] == TW_CYCLE) {
+        if (th_back.kind != TB_PICTURE) {
+            return 0;
+        }
+        const uint8_t *px = th_back.pic + 512u + (uint32_t)y * TH_W;
+        uint32_t       first = th_cyc_first, all = (uint32_t)th_cyc_n * th_cyc_g;
+        lo = *a;
+        hi = *b;
+        while (lo < hi && px[lo] - first >= all) {
+            lo++;
+        }
+        while (hi > lo && px[hi - 1] - first >= all) {
+            hi--;
+        }
+    } else {
+        if (th_trim.ho) {
+            th_spr_extent(w, &th_trim.o, y, &lo, &hi);
+        }
+        if (th_trim.hn) {
+            th_spr_extent(w, &th_trim.n, y, &lo, &hi);
+        }
+        int32_t bx = th_u16(w + 4), be = bx + (int32_t)th_u16(w + 8);
+        lo = lo > bx ? lo : bx;
+        hi = hi < be ? hi : be;
+    }
+    *a = lo > *a ? lo : *a;
+    *b = hi < *b ? hi : *b;
+    return *a < *b;
+}
+
+// Sends a rectangle without holes. With th_trim: only what may have changed, as bands of rows; a band goes on as long as that sends
+// fewer needless pixels than a new window costs.
+#define TH_WINDOW_COST 32 // pixels (estimate: the two ranges and the header, sent on one line, take about as long as 30 pixels on four)
+TH_HOT static void th_rect_paint(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    for (int32_t y = y0; y < y1;) {
+        int32_t a = x0, b = x1, e = y + 1;
+        if (!th_trim.w) {
+            e = y1;
+        } else if (!th_trim_row(y, &a, &b)) {
+            y++;
+            continue;
+        } else {
+            for (; e < y1; e++) {
+                int32_t c = x0, d = x1;
+                if (!th_trim_row(e, &c, &d)) {
+                    break;
+                }
+                int32_t na = c < a ? c : a, nb = d > b ? d : b;
+                if (((nb - na) - (b - a)) * (e - y) + (nb - na) - (d - c) > TH_WINDOW_COST) {
+                    break;
+                }
+                a = na;
+                b = nb;
+            }
+        }
+        TH_WINDOW((uint32_t)a, (uint32_t)y, (uint32_t)(b - a), (uint32_t)(e - y));
+        for (; y < e; y++) {
+            uint16_t row[TH_SPAN];
+            for (int32_t x = a, n; x < b; x += n) {
+                n = b - x < (int32_t)TH_SPAN ? b - x : (int32_t)TH_SPAN;
+                th_layer_row(&th_lbuf, (uint32_t)x, (uint32_t)y, (uint32_t)n, row);
+                TH_PUTS(row, (uint32_t)n);
+            }
+        }
+        TH_END();
+    }
+}
+
+// The rectangle outside every hole. Between the rows where a hole starts or ends the same runs stay free, so each run is one rectangle.
+TH_CODE static void th_holes_paint(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    for (int32_t y = y0, ye; y < y1; y = ye) {
+        ye = y1;
+        for (uint32_t n = 0; n < th_holes.n; n++) {
+            const int16_t *h = th_holes.b[n];
+            ye = h[1] > y && h[1] < ye ? h[1] : ye;
+            ye = h[3] > y && h[3] < ye ? h[3] : ye;
+        }
+        int32_t x = x0;
+        while (x < x1) {
+            for (uint32_t moved = 1; moved;) { // past the holes that hold x (one may end inside another)
+                moved = 0;
+                for (uint32_t n = 0; n < th_holes.n; n++) {
+                    const int16_t *h = th_holes.b[n];
+                    if (y >= h[1] && y < h[3] && x >= h[0] && x < h[2]) {
+                        x     = h[2];
+                        moved = 1;
+                    }
+                }
+            }
+            if (x >= x1) {
+                break;
+            }
+            int32_t end = x1; // up to the nearest hole that starts after x on these rows
+            for (uint32_t n = 0; n < th_holes.n; n++) {
+                const int16_t *h = th_holes.b[n];
+                if (y >= h[1] && y < h[3] && h[0] > x && h[0] < end) {
+                    end = h[0];
+                }
+            }
+            th_rect_paint(x, y, end, ye);
+            x = end;
+        }
+    }
+}
+
 // Repaints the screen rectangle x0, y0, x1, y1 (exclusive) of a page with moving pictures as it is at step t, except where other widgets draw.
 TH_CODE static void th_layer_paint(uint8_t page, uint32_t t, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     x0 = x0 < 0 ? 0 : x0;
@@ -1727,40 +2095,53 @@ TH_CODE static void th_layer_paint(uint8_t page, uint32_t t, int32_t x0, int32_t
     if (x0 >= x1 || y0 >= y1) {
         return;
     }
+    if (th_trim.w) { // the box around what may have changed
+        int32_t lo = x1, hi = x0, top = y1, bottom = y0;
+        for (int32_t y = y0; y < y1; y++) {
+            int32_t a = x0, b = x1;
+            if (th_trim_row(y, &a, &b)) {
+                lo     = a < lo ? a : lo;
+                hi     = b > hi ? b : hi;
+                top    = y < top ? y : top;
+                bottom = y + 1;
+            }
+        }
+        if (lo >= hi) {
+            return;
+        }
+        x0 = lo;
+        x1 = hi;
+        y0 = top;
+        y1 = bottom;
+    }
     th_layer_gather(page, t, x0, y0, x1, y1);
     th_skip_text = 1;
     int taken    = th_taken(page, (uint32_t)x0, (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
-    if (!taken) {
-        TH_WINDOW((uint32_t)x0, (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
-        for (int32_t y = y0; y < y1; y++) {
-            for (int32_t x = x0; x < x1; x++) {
-                TH_PUT(th_layer_px(&th_lbuf, (uint32_t)x, (uint32_t)y));
-            }
-        }
-        TH_END();
+    struct th_inks inks;
+    th_inks_find(&inks, page, x0, y0, x1, y1);
+    if (!taken && !inks.n) {
+        th_rect_paint(x0, y0, x1, y1);
+    } else if (th_holes_find(&inks, page, x0, y0, x1, y1)) {
+        th_holes_paint(x0, y0, x1, y1);
     } else {
         for (int32_t y = y0; y < y1; y++) { // runs of pixels that no other widget draws over
             int32_t x = x0;
             while (x < x1) {
-                while (x < x1 && th_taken(page, (uint32_t)x, (uint32_t)y, 1, 1)) {
+                while (x < x1 && (th_inked(&inks, x, y) || th_taken(page, (uint32_t)x, (uint32_t)y, 1, 1))) {
                     x++;
                 }
                 int32_t from = x;
-                while (x < x1 && !th_taken(page, (uint32_t)x, (uint32_t)y, 1, 1)) {
+                while (x < x1 && !th_inked(&inks, x, y) && !th_taken(page, (uint32_t)x, (uint32_t)y, 1, 1)) {
                     x++;
                 }
                 if (x > from) {
-                    TH_WINDOW((uint32_t)from, (uint32_t)y, (uint32_t)(x - from), 1);
-                    for (int32_t i = from; i < x; i++) {
-                        TH_PUT(th_layer_px(&th_lbuf, (uint32_t)i, (uint32_t)y));
-                    }
-                    TH_END();
+                    th_rect_paint(from, y, x, y + 1);
                 }
             }
         }
     }
     th_skip_text = 0;
-    th_layer_ink(page, x0, y0, x1, y1);
+    th_layer_ink(&inks, x0, y0, x1, y1);
 }
 
 // Moves everything that moves on a page with moving pictures from step was to step t (fresh = 1: nothing of it is on the screen yet).
@@ -1769,9 +2150,12 @@ TH_CODE static void th_layer_move(uint8_t page, uint32_t t, uint32_t was, int fr
         const uint8_t *w = th_widget_at(i);
         if (w[0] == TW_CYCLE) {
             uint8_t sh = (uint8_t)(((t * w[31]) >> 5) % th_u16(w + 14));
-            if (fresh || sh != th_cyc_shift) {
-                th_cyc_shift = sh;
+            th_cyc_shift = sh; // th_set_page has just put it to 0
+            if (fresh || sh != th_cyc_shown) {
+                th_cyc_shown = sh;
+                th_trim.w    = fresh ? 0 : w;
                 th_layer_paint(page, t, th_u16(w + 4), th_u16(w + 6), (int32_t)(th_u16(w + 4) + th_u16(w + 8)), (int32_t)(th_u16(w + 6) + th_u16(w + 10)));
+                th_trim.w = 0;
             }
         }
     }
@@ -1800,9 +2184,15 @@ TH_CODE static void th_layer_move(uint8_t page, uint32_t t, uint32_t was, int fr
                 if (!fresh && o.x == n.x && o.y == n.y && o.f == n.f) {
                     continue;
                 }
+                th_trim.w  = fresh ? 0 : w;
+                th_trim.o  = o;
+                th_trim.n  = n;
+                th_trim.ho = (uint8_t)ho;
+                th_trim.hn = (uint8_t)hn;
                 if (hn && ho && bn[0] - bo[2] < 8 && bo[0] - bn[2] < 8 && bn[1] - bo[3] < 8 && bo[1] - bn[3] < 8) { // near: one repaint of both places
                     th_layer_paint(page, t, bx + (bn[0] < bo[0] ? bn[0] : bo[0]), by + (bn[1] < bo[1] ? bn[1] : bo[1]), bx + (bn[2] > bo[2] ? bn[2] : bo[2]),
                                    by + (bn[3] > bo[3] ? bn[3] : bo[3]));
+                    th_trim.w = 0;
                     continue;
                 }
                 if (ho) {
@@ -1811,62 +2201,34 @@ TH_CODE static void th_layer_move(uint8_t page, uint32_t t, uint32_t was, int fr
                 if (hn) {
                     th_layer_paint(page, t, bx + bn[0], by + bn[1], bx + bn[2], by + bn[3]);
                 }
+                th_trim.w = 0;
             }
         }
         TH_POLL();
     }
 }
 
-// Whether a page has moving pictures (then th_layer_move draws all its motion).
-TH_CODE static int th_has_sprites(uint8_t page) {
+// Whether anything moves on a page (dots, pictures or colours): then its see-through text is mixed with what is behind it.
+TH_CODE static int th_has_motion(uint8_t page) {
     for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
-        if (th_widget_at(i)[0] == TW_SPRITE || th_widget_at(i)[0] == TW_CYCLE) {
+        uint8_t t = th_widget_at(i)[0];
+        if (t == TW_MOTION || t == TW_SPRITE || t == TW_CYCLE) {
             return 1;
         }
     }
     return 0;
 }
 
-
-// Moves the dots of a theme page on to time ms (fresh = 1: none is on the screen yet).
+// Moves what moves on a theme page on to time ms (fresh = 1: none is on the screen yet).
 TH_CODE static void th_motion(uint8_t page, uint32_t ms, int fresh) {
     uint32_t t = ms / TH_MOTION_MS, was = th_motion_at;
     if (page >= th_pages || (!fresh && t == was)) {
         return;
     }
     th_motion_at = t;
-    if (th_has_sprites(page)) {
+    if (th_has_motion(page)) {
         th_set_page(page);
         th_layer_move(page, t, fresh ? t : was, fresh);
-        return;
-    }
-    for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
-        const uint8_t *w = th_widget_at(i);
-        if (w[0] != TW_MOTION) {
-            continue;
-        }
-        th_set_page(page);
-        for (uint32_t k = 0; k < w[25]; k++) {
-            struct th_dot n, o;
-            uint16_t      col = th_u16(w + ((k & 3u) == 3u && th_u16(w + 16) ? 16 : 12));
-            th_dot_at(w, k, t, &n);
-            if (!fresh) {
-                th_dot_at(w, k, was, &o);
-                if (o.x == n.x && o.y == n.y && o.lvl == n.lvl) {
-                    continue;
-                }
-                int32_t dx = o.x > n.x ? o.x - n.x : n.x - o.x, dy = o.y > n.y ? o.y - n.y : n.y - o.y;
-                if (dx <= 4 && dy <= 12) { // near: old and new place in one go, without a flash of background
-                    th_dot_paint(w, page, &n, col, o.x < n.x ? o.x : n.x, o.y < n.y ? o.y : n.y, (o.x > n.x ? o.x : n.x) + (int32_t)n.w,
-                                 (o.y > n.y ? o.y : n.y) + (int32_t)n.h);
-                    continue;
-                }
-                o.lvl = 0;
-                th_dot_paint(w, page, &o, col, o.x, o.y, o.x + (int32_t)o.w, o.y + (int32_t)o.h);
-            }
-            th_dot_paint(w, page, &n, col, n.x, n.y, n.x + (int32_t)n.w, n.y + (int32_t)n.h);
-        }
-        TH_POLL();
     }
 }
 
@@ -1891,12 +2253,12 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
     th_state_now = s;
     if (all) {
         th_motion_at = s->ms / TH_MOTION_MS; // the text is drawn over what moves at this step
-        if (th_cyc_n) {
-            for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
-                const uint8_t *cw = th_widget_at(i);
-                if (cw[0] == TW_CYCLE) {
-                    th_cyc_shift = (uint8_t)(((th_motion_at * cw[31]) >> 5) % th_u16(cw + 14));
-                }
+    }
+    if (th_cyc_n) { // and over the colours of that step
+        for (uint8_t i = th_page_at[page]; i < th_page_at[page + 1u] - 1u; i++) {
+            const uint8_t *cw = th_widget_at(i);
+            if (cw[0] == TW_CYCLE) {
+                th_cyc_shift = (uint8_t)(((th_motion_at * cw[31]) >> 5) % th_u16(cw + 14));
             }
         }
     }
@@ -1980,7 +2342,7 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
             continue;
         }
         uint32_t trans = (th_u16(w + 20) & TF_TRANS) != 0, x, tw, th, y = th_u16(w + 6);
-        int      layered = trans && th_has_sprites(page) ? (int)page : -1; // over moving pictures: drawn with them beneath
+        int      layered = trans && th_has_motion(page) ? (int)page : -1; // over what moves: drawn with them beneath
         uint32_t key = (uint32_t)(i + 1u) << 24 ^ (uint32_t)fg << 8 ^ bg;
         th_same      = w[0] == TW_TIME && th_drawn[i].hash && key == th_clock_key ? th_clock : 0; // hash 0: not on the screen
         th_text_paint(w, text, fg, bg, trans, layered, &x, &tw, &th);

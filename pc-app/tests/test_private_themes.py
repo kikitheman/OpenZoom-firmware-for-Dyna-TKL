@@ -97,9 +97,11 @@ def test_an_imported_theme_stays_when_other_settings_change(home, monkeypatch):
     f = home / "Mine.ozt"
     f.write_bytes(theme())
     b.importThemeFile(str(f))
-    scale = b.get("clock_scale")
-    b.set("clock_scale", scale + 1)
-    assert b.preset == "My: Mine" and b.get("clock_scale") == scale
+    big = b.get("big_clock")
+    b.set("big_clock", not big)                                  # needs the design that made the file: refused
+    assert b.preset == "My: Mine" and b.get("big_clock") == big
+    b.set("clock", "#ff0000")                                    # a look change is kept for this theme only
+    assert b.preset == "My: Mine" and b.get("clock") == "#ff0000" and b.o["clock"] != "#ff0000"
     b.set("x_city", "Cluj")
     assert b.preset == "My: Mine" and b.get("x_city") == "Cluj" and app is not None
 
@@ -123,3 +125,35 @@ def test_system_page_colours_reach_an_imported_theme():
     assert T.has_live_widgets(widgets)
     assert any(w.fg == T.hex565("#123456") for w in widgets)
     assert T.with_system_colours(out, T.options(sys_good="#ff00ff")) == out      # it has one now: not twice
+
+
+def test_clock_switches_reach_an_imported_theme():
+    img = T.theme_from_options(T.options("Classic", seconds=True, hour12=False)).build()
+    assert P.has(img, "seconds") and not P.has(img, "hour12")
+    out = P.with_items(img, {"seconds": False, "hour12": True})
+    assert not P.has(out, "seconds") and P.has(out, "hour12")
+    assert T.render(out) != T.render(img)
+
+
+def test_colours_and_fonts_change_in_an_imported_theme():
+    img = T.theme_from_options(T.options("Classic", clock_font="", text_font="")).build()
+    assert P.restyle(img, {}, T.options()) == img
+    out = P.restyle(img, {"clock": "#ff0000", "accent": "#00ff00", "bg": "#000040"}, T.options())
+    assert P.look_of(out, "clock") == "#ff0000" and P.look_of(out, "bg") != P.look_of(img, "bg")
+    assert T.render(out) != T.render(img)
+
+
+def test_imported_fonts_can_be_resized():
+    font = T.Font(20, 4, 32, [(10, bytes([0xF0] * 5 * 20))] * 96)
+    theme = T.Theme(widgets=[T.Widget(T.T_TIME, 10, 40, 1, 1, fg=0xFFFF)], fonts=[font])
+    out = P.restyle(theme.build(), {"clock_font_px": 40}, T.options())
+    _, _, widgets, fonts = T.parse(out)
+    assert fonts[widgets[0].font - 1].height == 40 and widgets[0].y == 30
+    assert fonts[widgets[0].font - 1].glyphs[0][0] == 20
+
+
+def test_letters_shared_by_two_texts_are_resized_once():
+    font = T.Font(20, 4, 32, [(10, bytes([0xF0] * 5 * 20))] * 96)
+    theme = T.Theme(widgets=[T.Widget(T.T_LAYER, 0, 0, 1, 1, fg=1, text="L "), T.Widget(T.T_OS, 100, 0, 1, 1, fg=1)], fonts=[font])
+    _, _, widgets, fonts = T.parse(P.restyle(theme.build(), {"text_size": 2}, T.options()))
+    assert [fonts[w.font - 1].height for w in widgets] == [24, 24]

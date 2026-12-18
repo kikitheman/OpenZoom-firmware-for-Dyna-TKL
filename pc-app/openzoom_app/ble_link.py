@@ -307,6 +307,8 @@ class BleLink:
         total = len(image)
         data = b"\xff\xff\xff\xff" + image[4:]          # the screen writes the magic last
         status, _ = await cmd(0x60, total.to_bytes(4, "little") + b"\x01")
+        if status == 1 and total > 0x40000 - 8:
+            raise LinkError("this theme needs newer screen firmware: before 2026-12-18 the screen kept only 256 KB")
         if status:
             raise LinkError("upload not started (%d)" % status)
         at = 0

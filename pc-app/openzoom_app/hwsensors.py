@@ -59,6 +59,23 @@ def is_ready():
     return is_installed() and not is_outdated()
 
 
+def _clean(d):
+    """The helper's answer with anything of the wrong kind taken out. Any program on this PC can take the port first
+    and answer in its place, so nothing in it is trusted."""
+    if not isinstance(d, dict) or d.get("v") != 1:
+        return None
+
+    def number(v):
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e5 else None
+
+    out = {"v": 1, "admin": d.get("admin") is True, "err": str(d.get("err") or "")[:200]}
+    out.update({k: number(d.get(k)) for k in ("cpu", "gpu", "fan", "gpufan")})
+    fans = d.get("fans")
+    out["fans"] = [[str(f[0])[:40], number(f[1])] for f in (fans if isinstance(fans, list) else [])[:16]
+                   if isinstance(f, list) and len(f) == 2 and number(f[1]) is not None]
+    return out
+
+
 class HelperClient:
     """Asks the helper for one reading. Starts it (scheduled task) when it does not answer, at most once a minute."""
 
@@ -109,12 +126,12 @@ class HelperClient:
             d = json.loads(data.decode("utf-8"))
         except ValueError:
             return None
-        return d if isinstance(d, dict) and d.get("v") == 1 else None
+        return _clean(d)
 
     @staticmethod
     def _start_task():
         try:
-            subprocess.Popen(["schtasks", "/Run", "/TN", TASK], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            subprocess.Popen([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "schtasks.exe"), "/Run", "/TN", TASK], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=_NO_WINDOW)
         except OSError:
             pass

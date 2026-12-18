@@ -1,17 +1,22 @@
-"""The Piri Piri picture design: one large portrait of the owner's cat, face and shoulders on the right of the screen.
+"""The Piri Piri picture design: one large portrait of the owner's cat on the right of the screen, and glossy 3D hearts that
+turn as they float up at three depths.
 
 The portrait (assets/piripiri.png, 172 x 172, 40 colours) is derived from the owner's own photo of their own cat: cropped,
-softened, posterised and colour-reduced by tools-side code of this project (no third-party artwork). Everything else (the warm
-dark background, the fade of the portrait into it, the drifting hearts and sparkles) is drawn by the code here; see designs.py."""
+softened, posterised and colour-reduced by tools-side code of this project (no third-party artwork). The hearts
+(assets/hearts.png) are ray-cast by tools/render_hearts.py. Everything else is drawn by the code here; see designs.py."""
 import os
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 import math
-from .designkit import CENTRE, LEFT, SS, WIDTH, HEIGHT, design
+from . import screentheme as T
+from .designkit import LEFT, SS, WIDTH, HEIGHT, design
 from .designs import grain, vignette, SANS, CLOCKF
 
 ASSET = os.path.join(os.path.dirname(__file__), "assets", "piripiri.png")
+HEARTS = os.path.join(os.path.dirname(__file__), "assets", "hearts.png")
+HEART_SIZES, HEART_FRAMES = ((38, 35), (26, 24), (16, 15)), 32        # tools/render_hearts.py's sheet: near, middle, far
 PX = 166                                    # where the portrait's left edge sits on the screen
-HEART = ("pp.pp\nppppp\n.ppp.\n..p..",)
+# each floating heart: (depth, left edge of its lane on the screen, speed, first frame). Far first, so near ones pass in front.
+FLOAT = ((2, 2, 5, 3), (2, 94, 6, 9), (2, 176, 4, 13), (2, 296, 6, 6), (1, 44, 9, 11), (1, 282, 8, 2), (0, 158, 13, 0))
 EYES = ((206, 85, 11), (249, 101, 15))      # her two eyes on the screen: centre of the dark pupil and half the width of the closed lid (found in the portrait)
 EW, EH, EY, LH = 32, 32, 21.5, 10.5         # a blink picture: width, height, the row of the eye's centre in it, half the lid's height
 
@@ -29,7 +34,7 @@ def _fur(im, cx, cy, hw, n=24):
 
 def _blink_frames(fur, hw):
     """Frame 0 is the closed eyelid: the fur round the eye carried smoothly over it (so its rim melts into the face), a soft bulge
-    lit from above, a shadow under the lid line and a fine curved lash line. Frames 1 to 3 are a heart rising (the open eye is the picture)."""
+    lit from above, a shadow under the lid line and a fine curved lash line. One frame: the open eye is the picture."""
     n, cx, cy, K = len(fur), EW / 2.0, EY, 4
     lid = Image.new("RGBA", (EW, EH), (0, 0, 0, 0))
     avg = tuple(sum(c[i] for c in fur) / n for i in range(3))
@@ -58,27 +63,70 @@ def _blink_frames(fur, hw):
                         acc[c] += col[c]
                     cov += 1
             if cov:
-                lid.putpixel((px, py), tuple(round(v / cov) for v in acc) + (255 if cov * 2 >= K * K else 0,))
-    out = [lid]
-    for rise in (10, 5, 0):                  # the heart climbs while the eye is open
-        fr = Image.new("RGBA", (EW, EH), (0, 0, 0, 0))
-        for dy, row in enumerate(("pp.pp", "ppppp", ".ppp.", "..p..")):
-            for dx, c in enumerate(row):
-                if c == "p":
-                    for ey in (0, 1):
-                        for ex in (0, 1):
-                            fr.putpixel((EW // 2 - 5 + 2 * dx + ex, rise + 2 * dy + ey), (244, 144, 156, 255))
-        out.append(fr)
-    return out
+                lid.putpixel((px, py), tuple(round(v / cov) for v in acc) + (round(255 * cov / (K * K)),))
+    return [lid]
 
 
-SPARK = ("..y..\n.....\nyyWyy\n.....\n..y..", "..y..\n..y..\nyyWyy\n..y..\n..y..", "..y..\n.....\n.yWy.\n.....\n..y..")
+def _heart_frames(depth):
+    """The turning heart of a depth as pictures."""
+    sheet = Image.open(HEARTS).convert("RGBA")
+    w, h = HEART_SIZES[depth]
+    y = sum(s[1] for s in HEART_SIZES[:depth])
+    return [sheet.crop((i * w, y, (i + 1) * w, y + h)) for i in range(HEART_FRAMES)]
+
+
+def _lane(width):
+    """The box width for a rising picture `width` wide whose sway (6 pixels either way) is never cut: the screen picks its place
+    across the box from a fixed number of the copy (screentheme._sprite_at), so take a width where that lands away from both sides."""
+    r = 2654435761
+    a = (r ^ r >> 15) & 0xFFFF
+    spare = next(n for n in range(12, 64) if 6 <= a % (n + 1) <= n - 6)
+    return width + spare, a % (spare + 1)
+
+
+def _backdrop_hearts(im):
+    """Large, faint, out-of-focus hearts far behind everything."""
+    layer = Image.new("L", im.size, 0)
+    d = ImageDraw.Draw(layer)
+    for cx, cy, r, a in ((34, 112, 17, 46), (112, 140, 27, 38), (150, 92, 10, 52), (78, 8, 13, 30), (176, 24, 15, 34)):
+        pts = []
+        for i in range(72):
+            t = 2 * math.pi * i / 72
+            x = 16 * math.sin(t) ** 3
+            y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+            pts.append(((cx + x * r / 16) * SS, (cy - y * r / 16) * SS))
+        d.polygon(pts, fill=a)
+    layer = layer.filter(ImageFilter.GaussianBlur(SS * 2.2))
+    return Image.composite(Image.new("RGB", im.size, "#ff6f94"), im, layer)
+
+
+def _script_font():
+    """A handwriting font of this PC, or None (the picture then has no name)."""
+    for name in ("segoesc.ttf", "Inkfree.ttf"):
+        path = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", name)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _name(im, path, text="Piri Piri"):
+    """Her name in a handwriting font, with a soft shadow, under the clock."""
+    if not path:
+        return im
+    font = ImageFont.truetype(path, 25 * SS)
+    for colour, dx, blur, alpha in (("#12060c", 1, 1.6, 1.0), ("#ffc3d2", 0, 0.0, 1.0)):
+        m = Image.new("L", im.size, 0)
+        ImageDraw.Draw(m).text(((14 + dx) * SS, (127 + dx) * SS), text, font=font, fill=round(255 * alpha), anchor="lm")
+        if blur:
+            m = m.filter(ImageFilter.GaussianBlur(SS * blur))
+        im = Image.composite(Image.new("RGB", im.size, colour), im, m)
+    return im
 
 
 def _portrait(im):
     """The photo portrait over the background, its left side and bottom edge fading into the dark."""
     p = Image.open(ASSET).convert("RGB")
-    p = ImageEnhance.Brightness(p).enhance(0.94)
+    p = ImageEnhance.Color(ImageEnhance.Brightness(p).enhance(1.02)).enhance(1.18)
     p = p.resize((172 * SS, 172 * SS), Image.LANCZOS).filter(ImageFilter.GaussianBlur(SS * 0.35))
     m = Image.new("L", (WIDTH, HEIGHT), 0)
     d = ImageDraw.Draw(m)
@@ -99,25 +147,29 @@ def _shade(im):
         a = max(0.88 * max(0.0, 1 - y / 46.0) ** 1.0, 0.6 * max(0.0, (y - 128) / 44.0) ** 1.1)
         m.putpixel((0, y), round(255 * a))
     m = m.resize(im.size, Image.BICUBIC)
-    return Image.composite(Image.new("RGB", im.size, "#1a110e"), im, m)
+    return Image.composite(Image.new("RGB", im.size, "#1c0a14"), im, m)
 
 
-@design("Piri Piri", text="#fff6ea", dim="#ffe6cc", back=("#8a4a1e", "#2a1c18"), accent="#ffb4c0", caps="#ffd870")
+@design("Piri Piri", text="#fff6f4", dim="#ffd9df", back=("#7a2e48", "#24101c"), accent="#ff9db6", caps="#ffd870")
 def piripiri(k):
-    im = k.gradient([(0, "#1e1512"), (0.55, "#2c1d17"), (1, "#3a2418")], 0)
-    im = k.glow(im, 245, 80, 220, "#8a5030", 0.35)
+    im = k.gradient([(0, "#1d0a16"), (0.5, "#3a1428"), (1, "#5a2430")], 0)
+    im = k.glow(im, 252, 74, 210, "#c8664a", 0.55)       # warm light behind her
+    im = k.glow(im, 40, 176, 150, "#8a2048", 0.45)
+    im = _backdrop_hearts(im)
     im = _portrait(im)
-    # warm shade on the left for the clock and rows, and a little dark along the bottom
-    im = k.panel(im, 0, 0, 150, 172, 0, "#1a110e", alpha=0.25)
     im = _shade(im)
     im = vignette(im, 0.3)
+    im = _name(im, _script_font())
     im = grain(im, 3, 1)
     k.paint(im)
-    k.motion("twinkle", "#ffe9c0", 8, 1, 8, box=(4, 100, 150, 46), second="#ffb4c0")
-    k.sprite(HEART, {"p": "#f4909c"}, "rise", 2, 6, box=(138, 60, 20, 80))
-    k.sprite(SPARK, {"y": "#ffe27a", "W": "#fffbe8"}, "bob", 2, 10, box=(132, 30, 50, 100))
+    k.motion("twinkle", "#ffe9c0", 3, 1, 8, box=(96, 126, 70, 24), second="#ffb4c0")
+    for depth, x, speed, first in FLOAT:
+        w = HEART_SIZES[depth][0]
+        box, col = _lane(w)
+        left = max(0, min(320 - box, x - col))
+        k.sprite(_heart_frames(depth), {}, "rise", 1, speed, box=(left, 0, box, 172), pace=1, first=2 * first)
     for cx, cy, hw in EYES:                  # both eyes blink together; a heart rises from each when it opens
         k.sprite(_blink_frames(_fur(im, cx, cy, hw), hw), {}, "blink", 1, 30, box=(cx - EW // 2, round(cy - EY), EW, EH))
-    k.rows(SANS, 14, 110, 157, 12, 308, conn="#ffd0a8", date="#fff0e0", value="#ffffff", battery="#fff6ea", label="#ffe6cc",
-           caps=("#2a1408", "#ffd870"))
+    k.rows(SANS, 14, 94, 157, 12, 308, conn="#ffb6c8", date="#fff0f0", value="#ffffff", battery="#fff6f4", label="#ffd9df",
+           caps=("#2a0814", "#ffd870"), mid_at=LEFT)
     k.clock(12, 22, 160, 60, CLOCKF, LEFT, "#ffffff")

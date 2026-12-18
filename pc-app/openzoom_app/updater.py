@@ -12,6 +12,8 @@ import time
 import urllib.request
 import zipfile
 
+from . import release_sig
+
 REPO = "kikitheman/OpenZoom-firmware-for-Dyna-TKL"
 API = "https://api.github.com/repos/%s/releases?per_page=10" % REPO
 DFU_ID = "2e3c:df11"
@@ -65,6 +67,26 @@ def parse_sha(text):
     return m.group(1).lower()
 
 
+def checksum(rel, asset, sasset):
+    """The SHA-256 the release gives for `asset`, from its checksum file. With a release key in the app, that file must
+    be signed with it and name this very asset."""
+    try:
+        data = _get(sasset["browser_download_url"])
+        if release_sig.required():
+            sig = next((a for a in rel.get("assets", []) if a["name"] == sasset["name"] + ".sig"), None)
+            if sig is None:
+                raise UpdateError("This release is not signed with the OpenZoom release key. Nothing was changed.")
+            named = data.decode("utf-8", "replace").split()[1:2]
+            if not release_sig.verify(data, _get(sig["browser_download_url"]), release_sig.release_key.MODULUS) \
+                    or named not in ([asset["name"]], ["*" + asset["name"]]):
+                raise UpdateError("The release's signature is wrong: it was not made by OpenZoom. Nothing was changed.")
+        return parse_sha(data.decode("utf-8", "replace"))
+    except UpdateError:
+        raise
+    except Exception as e:
+        raise UpdateError("Could not download the checksum: %s" % e)
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -107,12 +129,7 @@ def prepare(rel, workdir, progress=None):
     zasset, sasset = find_assets(rel)
     os.makedirs(workdir, exist_ok=True)
     zpath = os.path.join(workdir, zasset["name"])
-    try:
-        want = parse_sha(_get(sasset["browser_download_url"]).decode("utf-8", "replace"))
-    except UpdateError:
-        raise
-    except Exception as e:
-        raise UpdateError("Could not download the checksum: %s" % e)
+    want = checksum(rel, zasset, sasset)
     download(zasset["browser_download_url"], zpath, progress)
     if sha256_file(zpath) != want:
         raise UpdateError("The downloaded zip does not match its checksum. Nothing was flashed.")

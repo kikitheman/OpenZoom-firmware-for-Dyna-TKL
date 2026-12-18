@@ -103,6 +103,20 @@ extern unsigned char zd_shifts_held(void);
 #    define ZD_IDLE_SLEEP_24G_US 250
 #endif
 
+// Key-wake wait (docs/battery-optimizations.md): on battery, whenever no key is down and the radio has nothing to do, the
+// processor sleeps between scans right away, not only after ZD_IDLE_FAST_MS. All columns are held low meanwhile, so a key
+// press (or the knob, USB power, a byte from the radio or the screen) ends the sleep within microseconds: the time below
+// is only the longest gap between housekeeping passes, not a delay for keys. While a key is held the loop runs as before.
+// 0 = off (only the timed sleeps above). Not verified on hardware.
+#ifndef ZD_KEY_WAKE_US
+#    define ZD_KEY_WAKE_US 1000
+#endif
+// On battery: put the USB peripheral and its transceiver into low power this long after the cable left. Started afresh when
+// USB power comes back, as after a deep sleep. 0 = leave it running. Not verified on hardware.
+#ifndef ZD_USB_OFF_MS
+#    define ZD_USB_OFF_MS 2000
+#endif
+
 // Bluetooth-only battery savings (docs/bluetooth-battery.md). Active only on battery with a Bluetooth host selected
 // (zw_bt_on_battery); wired USB and 2.4 GHz never see them. All stages start from "no key or knob input for N ms" and
 // end at the first input, so typing is not slowed. 0 turns a stage off.

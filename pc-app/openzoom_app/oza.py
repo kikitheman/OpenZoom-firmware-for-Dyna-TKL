@@ -30,7 +30,7 @@ from .weather import crc16, screen_frame
 
 MAGIC = b"OZA1"
 HEADER_SIZE = 64
-AREA = 0x470000            # bytes the screen keeps for the animation (0xB40000..0xFB0000; themes follow)
+AREA = 0x2B0000            # bytes the screen keeps for the animation (0xB40000..0xDF0000; themes follow)
 MAX_IMAGE = AREA - 8
 CHUNK = 448                # data bytes per write command (a multiple of 8)
 MIN_SKIP = 8               # shorter unchanged stretches are sent again: a skip costs a new display window
@@ -462,6 +462,14 @@ class Cancelled(Exception):
     pass
 
 
+class WriteFailed(OzaError):
+    """The screen's flash did not hold what was written: it ends the upload. Seen about once in 2 to 3 MB; a new upload erases and starts over."""
+
+
+class LinkTrouble(OzaError):
+    """A report got lost between this PC and the keyboard (another program on the same cable, for one): worth another try."""
+
+
 class UsbLink:
     """Sends A5 frames to the screen through the keyboard and waits for the screen's answers, which the keyboard
     passes back in 0x1C reports after host traffic. Reports go out back to back; their ACKs are collected after."""
@@ -492,7 +500,7 @@ class UsbLink:
         while len(out) < count:
             r = self.t.read(0.5)
             if r is None:
-                raise OzaError("The keyboard did not answer.")
+                raise LinkTrouble("The keyboard did not answer.")
             if not r:
                 raise OzaError("Read from the keyboard failed (was it unplugged?).")
             if self._take(r):
@@ -507,13 +515,21 @@ class UsbLink:
                 raise OzaError("Write to the keyboard failed (was it unplugged?).")
         return self._acks(len(reports))
 
+    def settle(self, quiet: float = 0.15, most: float = 1.5):
+        """Forget half answers and late ACKs: read until the keyboard has been quiet for a moment."""
+        end = time.monotonic() + most
+        while time.monotonic() < end and self.t.read(quiet):
+            pass
+        self.rx = bytearray()
+        self.replies.clear()
+
     def preload(self, frame: bytes):
         """Send every fragment but the last: the keyboard keeps them until the last one arrives."""
         reps = fragments(frame)
         for _ in range(3):
             if all(self._write_all(reps[:-1])):
                 return
-        raise OzaError("The keyboard did not take the data.")
+        raise LinkTrouble("The keyboard did not take the data.")
 
     def finish(self, frame: bytes, tries: int = 50) -> bool:
         """Send the last fragment; the keyboard then passes the whole frame to the screen. It refuses while its
@@ -533,7 +549,7 @@ class UsbLink:
                 self.preload(frame)
             if self.finish(frame, tries=20):
                 return
-        raise OzaError("The keyboard did not take the data.")
+        raise LinkTrouble("The keyboard did not take the data.")
 
     def wait(self, cmd: int, timeout: float = 1.2, accept=None):
         """-> payload of the next answer to cmd (that accept(payload) likes), or None after timeout."""
@@ -568,9 +584,17 @@ def _status(a):
 
 
 def _command(link: UsbLink, cmd: int, payload: bytes, timeout: float = 1.2, tries: int = 4):
-    for _ in range(tries):
-        st = _status(link.request(cmd, b"\x00" + payload, timeout))
+    for n in range(tries):
+        try:
+            st = _status(link.request(cmd, b"\x00" + payload, timeout))
+        except LinkTrouble:
+            if n == tries - 1:
+                raise
+            link.settle()
+            continue
         if st:
+            if cmd == CMD_END and n and st[0] == 5:      # no upload open any more: the first try did arrive, its answer was lost
+                raise OzaError("The screen's last answer was lost. If it shows the new picture, all is well; if not, send it again.")
             return st
     raise OzaError("The screen did not answer (command %02x)." % cmd)
 
@@ -593,7 +617,7 @@ def set_speed(link: UsbLink, index: int, log=print) -> bool:
     return False
 
 
-MAX_THEME = 0x40000 - 8
+MAX_THEME = 0x200000 - 8
 
 
 def play_stats(link: UsbLink):
@@ -894,12 +918,33 @@ def exclusive_link():
 def upload(*args, **kwargs):
     """Upload an OZA1 image to the OpenZoom screen firmware (see _upload); marks UPLOAD_ACTIVE meanwhile."""
     if UPLOAD_ACTIVE.is_set():           # inside exclusive_link
-        return _upload(*args, **kwargs)
+        return _upload_tries(*args, **kwargs)
     UPLOAD_ACTIVE.set()
     try:
-        return _upload(*args, **kwargs)
+        return _upload_tries(*args, **kwargs)
     finally:
         UPLOAD_ACTIVE.clear()
+
+
+UPLOAD_TRIES = 5
+
+
+def _upload_tries(link, img, *args, **kwargs):
+    for n in range(1, UPLOAD_TRIES + 1):
+        try:
+            return _upload(link, img, *args, **kwargs)
+        except WriteFailed as e:
+            if n == UPLOAD_TRIES:
+                raise
+            cancel = kwargs.get("cancel")
+            if cancel is not None and cancel.is_set():
+                raise Cancelled("Upload cancelled")
+            kwargs.get("log", print)("%s. Starting over (try %d of %d)" % (e, n + 1, UPLOAD_TRIES))
+            time.sleep(RESTART_WAIT)         # both ends go back to the slow link speed by themselves after 3 s
+            link.settle()
+
+
+RESTART_WAIT = 4.0
 
 
 def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = None, log=print, fast: bool = True,
@@ -909,8 +954,12 @@ def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = 
     total = len(img)
     if total > (MAX_THEME if target == 1 else MAX_IMAGE):
         raise OzaError("The image is too large for the screen.")
-    if target == 1 and theme_area(link) is None:
-        raise OzaError("The screen firmware does not support themes (it needs v5).")
+    if target == 1:
+        area = theme_area(link)
+        if area is None:
+            raise OzaError("The screen firmware does not support themes (it needs v5).")
+        if total > area - 8:
+            raise OzaError("This theme needs newer screen firmware: the screen keeps %d KB, the theme is %d KB." % (area // 1024, total // 1024))
     data = b"\xff\xff\xff\xff" + img[4:]          # the screen writes the magic last
     crc = zlib.crc32(img[4:])
     status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total) + (b"\x01" if target == 1 else b""), timeout=3.0)
@@ -931,24 +980,39 @@ def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = 
     def size_at(o):
         return min(CHUNK, total - o)
 
-    expected, cur, misses = 0, None, 0
+    def exchange(c):
+        """-> (offset after chunk c, the next chunk's frame, already with the keyboard, the screen's answer to chunk c)."""
+        n = c + size_at(c)
+        pre = frame_at(n) if n < total else None
+        if pre is not None:
+            link.preload(pre)                        # overlaps the screen's work on chunk c
+        return n, pre, _status(link.wait(CMD_WRITE, 3.0, accept=lambda p: _status(p) is not None and (
+            _status(p)[0] != 0 or _status(p)[1] == n)))
+
+    expected, cur, misses, resend = 0, None, 0, False
     while True:
         if cancel is not None and cancel.is_set():
             _command(link, CMD_CONTROL, b"\x01")
             raise Cancelled("Upload cancelled")
-        if cur is None:
-            if expected >= total:
-                break
-            link.replies.clear()
-            link.send(frame_at(expected))
-            cur = expected
+        if cur is None and expected >= total:
+            break
+        try:
+            if cur is None:
+                link.replies.clear()
+                link.send(frame_at(expected))
+                cur = expected
+                continue
+            if resend:
+                link.send(frame_at(cur))             # the same chunk again: answered without writing twice
+                resend = False
+            nxt, pre, a = exchange(cur)
+        except LinkTrouble:
+            misses += 1
+            if misses > 6:
+                raise
+            link.settle()
+            resend = cur is not None
             continue
-        nxt = cur + size_at(cur)
-        pre = frame_at(nxt) if nxt < total else None
-        if pre is not None:
-            link.preload(pre)                        # overlaps the screen's work on chunk cur
-        a = _status(link.wait(CMD_WRITE, 3.0, accept=lambda p, c=cur: _status(p) is not None and (
-            _status(p)[0] != 0 or _status(p)[1] == c + size_at(c))))
         if a is None:
             misses += 1
             if misses > 6:
@@ -957,7 +1021,7 @@ def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = 
                 log("No answer at the fast link speed: going back to 115200")
                 time.sleep(3.5)                      # both ends fall back by themselves
                 speed = 0
-            link.send(frame_at(cur))                 # the same chunk again: answered without writing twice
+            resend = True
             continue
         misses = 0
         status, value = a
@@ -965,13 +1029,16 @@ def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = 
             expected, cur = value, None              # resynchronise on the screen's position
             continue
         if status:
-            raise OzaError("Write at %d failed: %s" % (cur, STATUS_TEXT.get(status, str(status))))
+            raise (WriteFailed if status == 3 else OzaError)("Write at %d failed: %s" % (cur, STATUS_TEXT.get(status, str(status))))
         if progress:
             progress(value / total)
         if pre is not None:
-            if not link.finish(pre, tries=20):
-                link.send(pre)                       # the keyboard lost the preloaded part: send it all again
             cur = nxt
+            try:
+                resend = not link.finish(pre, tries=20)     # the keyboard lost the preloaded part: send it all again
+            except LinkTrouble:
+                misses, resend = 1, True
+                link.settle()
         else:
             expected, cur = value, None
     status, _ = _command(link, CMD_END, struct.pack("<II", total, crc), timeout=3.0)

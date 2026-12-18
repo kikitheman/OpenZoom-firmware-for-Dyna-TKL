@@ -1,10 +1,25 @@
-"""Tests never reach the network on their own and never touch the user's real settings."""
+"""Tests never reach the network or the plugged-in keyboard on their own and never touch the user's real settings."""
 import os
 import sys
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+
+def _no_keyboard(*a, **k):
+    return None
+
+
+# The plugged-in keyboard is never found (and the radio never used), for the whole session: a test that wants one sets its own fake. Not per test,
+# as a thread a test leaves behind (a live feed, the brightness retries of 15 s) would find the real one again after it.
+from openzoom_app import hid  # noqa: E402
+hid.find_raw_path = _no_keyboard
+if sys.platform == "win32":
+    from openzoom_app import hid_win  # noqa: E402
+    hid_win.find_raw_path = _no_keyboard
+from openzoom_app import ble_feed  # noqa: E402
+ble_feed.fallback = lambda: False       # nor the screen radio (each test also sets this below)
 
 
 @pytest.fixture(autouse=True)
@@ -14,3 +29,7 @@ def _no_background_checks(monkeypatch, tmp_path):
     monkeypatch.setattr(theme_tab.ThemeTab, "check_fw", lambda self, force=False: None)     # the daily look at GitHub
     monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "settings.json"))
     yield
+    from openzoom_app import screenbright
+    if screenbright._sync is not None:                          # a brightness retry still waiting would push into a later test
+        screenbright._sync._gen += 1
+        screenbright._sync = None

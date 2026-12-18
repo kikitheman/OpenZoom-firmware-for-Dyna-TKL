@@ -12,7 +12,7 @@ them over the USB cable; the format below is for anyone who wants to write their
 
 | Item | Value |
 |---|---|
-| Flash area | `0xFB0000` to `0xFF0000` (256 KB, 255.99 KB usable) in the screen module's flash; the animation area ends at `0xFB0000`; the stock dial record at `0xFFA000` is never touched |
+| Flash area | `0xDF0000` to `0xFF0000` (2 MB, 8 bytes less usable; until 2026-12-18 `0xFB0000`, 256 KB) in the screen module's flash; the animation area ends at `0xDF0000`; the stock dial record at `0xFFA000` is never touched |
 | Written by | the same upload commands as animations (`0x60`-`0x62`), with the target byte below; the magic word is written last, so a broken upload leaves no theme |
 | Read by | the screen firmware at power-up and after an upload; it checks every offset and size (`th_valid`) and falls back to the built-in theme if anything is wrong |
 
@@ -112,18 +112,21 @@ Presets with their own fonts use fonts installed on the PC (none are shipped); w
 - **Moving dots**, widget 23: kind (fall, rise, twinkle, drift, rain), number (up to 32), size, speed, area and two colours.
   The positions follow from the time, so nothing is kept in RAM. Dots pass behind text. Only the dots are redrawn; a whole
   picture takes about 0.15 s, so full-screen video behind live text is not possible this way.
-- **Moving pictures**, widget 25: small own pictures (up to 32 x 32 pixels, 15 colours plus see-through, up to 8 frames that play in
+- **Moving pictures**, widget 25: small own pictures (up to 128 x 128 pixels, 254 colours with soft edges, up to 64 frames that play in
   turn) that travel inside a box: right or left (a light cycle, with a trail of light that fades behind it, up to 96 pixels),
-  fall or rise (they sway as they go), a shooting star that crosses now and then, a bob in place, or a bird drifting across.
+  fall or rise (they sway as they go), a shooting star that crosses now and then, a bob in place, a bird drifting across, or turning at the box's corner without moving (path 10, since 2026-12-18).
   Up to 8 copies per widget. Fields: flags = path | 16 for a trail, fg and bg = the picture's width and height, alt + alt2 << 16 =
-  the offset of its data in the theme (32 byte palette, little endian RGB565, entry 0 see-through and entry 15 the trail colour,
-  then 4 bits a pixel, frames stacked, rows padded to whole bytes), dec = copies, warn = frames | trail row << 8, crit = trail
-  length, aperiod = speed. A page is drawn in layers: background, all dots, then the pictures; so on a page the dots come
+  the offset of its data in the theme: a 1024 byte palette (256 times colour as little endian RGB565, strength 0 see-through to
+  16 solid, 0; entry 0 see-through, entry 255 the trail colour), then a byte a pixel, frames stacked. dec = copies, warn = frames | trail row << 8
+  (without a trail: the frame to start with), crit = trail length, aperiod = speed, slot = steps of 50 ms a frame stays (0: 2). Flag 32 is
+  always set: the 16 colour form used before 2026-12-18 had no such flag and is refused, by the screen and by the app. A page is drawn in layers: background, all dots, then the pictures; so on a page the dots come
   before the pictures (the screen refuses a theme that does otherwise). Moving things never cut holes in each other and pass
   behind live text. Positions follow from the time, so nothing is kept in RAM.
 - **Spiral fall**, path 7 of a moving picture: the picture spirals in from the edge of its box to the centre, faster and faster, and is gone
   there (a ship falling into a black hole). Its frames are the picture at each stage of the fall (use shrinking and reddening copies on one
   canvas); the picture is centred on the path; aperiod sets how long a fall takes (about 2400 / aperiod steps of 50 ms).
+- **Photo background**, background kind 9: x | y << 16 = offset of 320 x 172 RGB565 colours, high byte first. Every pixel has its own colour. The
+  designs use it for all pictures that do not cycle colours; kind 8 (256 colours) remains for those that do, and for themes made before.
 - **Colour cycling**, widget 26: a page with a picture background comes alive by rotating colours. Box x y w h = where it is redrawn each step,
   fg = the first palette index that cycles, bg = the length n of one ramp, alt = the number of ramps, aperiod = speed. Index first + g * n + p is
   shown as first + g * n + (p + shift) mod n, with shift = (step * aperiod >> 5) mod n. Every ramp must be periodic. This is how a picture

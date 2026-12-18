@@ -1,10 +1,13 @@
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Window
 
 PageScroll {
     id: page
     property real frame: 0
-    Timer { interval: gifModel.delayAt(Math.floor(page.frame)); repeat: true; running: gifModel.frameCount > 1 && page.visible
+    // the preview plays only while it can be seen: not on another page, not with the window in the tray or minimised
+    readonly property bool shown: page.visible && Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+    Timer { interval: gifModel.delayAt(Math.floor(page.frame)); repeat: true; running: gifModel.frameCount > 1 && page.shown
         onTriggered: page.frame = (page.frame + 1) % gifModel.frameCount }
     Connections { target: gifModel
         function onProgressChanged(f) { up.progress = f }

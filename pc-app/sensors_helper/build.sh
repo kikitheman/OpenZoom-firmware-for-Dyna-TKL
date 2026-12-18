@@ -11,6 +11,18 @@ libs="LibreHardwareMonitorLib.dll HidSharp.dll DiskInfoToolkit.dll RAMSPDToolkit
 for l in $libs; do cp "$lhm/$l" "$out/"; done
 cp "$here/THIRD-PARTY-NOTICES.txt" "$out/"
 cd "$out"
+# the hashes --install checks the libraries against
+hashes="$here/LibraryHashes.cs"
+{
+  echo "// Written by build.sh: SHA-256 of the libraries this helper is built with."
+  echo "internal static class LibraryHashes"
+  echo "{"
+  echo "    internal static readonly System.Collections.Generic.Dictionary<string, string> All = new System.Collections.Generic.Dictionary<string, string>"
+  echo "    {"
+  for l in $libs; do echo "        { \"$l\", \"$(sha256sum "$l" | cut -c1-64)\" },"; done
+  echo "    };"
+  echo "}"
+} > "$hashes"
 "$csc" -nologo -optimize+ -platform:x64 -target:winexe -out:OpenZoomSensors.exe \
   -r:LibreHardwareMonitorLib.dll -r:System.dll -r:System.Core.dll \
-  "$(cygpath -w "$here/OpenZoomSensors.cs")"
+  "$(cygpath -w "$here/OpenZoomSensors.cs")" "$(cygpath -w "$hashes")"

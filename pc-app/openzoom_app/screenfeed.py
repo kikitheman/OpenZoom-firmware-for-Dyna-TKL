@@ -337,6 +337,7 @@ def usb_sender():
             finally:
                 t.close()
     # over Bluetooth the same commands go over the radio (ble_feed.screen)
+    send.ready = lambda: bool(hidt.find_raw_path()) or radio() is not None      # cheap: is there anything to send to?
     send.cover = lambda cover: (oza.put_cover(radio().screen_link, cover) if radio()
                                 else connected(lambda link: oza.put_cover(link, cover, before=lambda: fast.tick(link))))
     send.page = lambda cmd, img: (oza.put_page(radio().screen_link, cmd, img) if radio()
@@ -361,6 +362,7 @@ class Feeder:
         self._cover_id, self._cover_at, self._cover_kept = 0, -1e9, False
         self._read_sent = (None, -1e9)
         self._pages_sent = {}                       # command -> (image, when)
+        self._failed = False                        # the last send did not get through
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -414,6 +416,13 @@ class Feeder:
             self._cover_kept = True                        # it can, this one only got lost: not the small picture instead
             raise
 
+    @staticmethod
+    def _reachable(ready):
+        try:
+            return bool(ready())
+        except Exception:
+            return True                             # cannot tell: try as before
+
     def run(self):
         while not self._stop.is_set():
             t0 = time.monotonic()
@@ -421,11 +430,22 @@ class Feeder:
                 self.note = "Paused during the upload."
                 self._sleep(0.2)
                 continue
+            ready = getattr(self.send, "ready", None)
+            if self._failed and ready is not None and not self._reachable(ready):
+                # nothing to send to (keyboard unplugged): the sensors are not read and nvidia-smi is not started every
+                # few seconds for nothing; the banners are only taken, so that old ones do not all come at the next plug-in
+                try:
+                    getattr(self.collector, "banners", lambda: [])()
+                except Exception:
+                    pass
+                self._sleep(self.interval)
+                continue
             try:
                 frames = value_frames(self.collector.values())
                 strs = self.collector.strings() if hasattr(self.collector, "strings") else {}
+                again = time.monotonic() - self._strings_at >= 5.0           # every 5 s all of them, in case the screen lost them
                 for slot, text in strs.items():
-                    if self._strings.get(slot) != text or time.monotonic() - self._strings_at >= 5.0:
+                    if self._strings.get(slot) != text or again:
                         frames.append(string_frame(slot, text))
                 ex = getattr(self.collector, "extra_frames", None)
                 if ex and not self._cover_kept and time.monotonic() - self._art_at >= ART_EVERY_S:   # the screen's page redraw wipes the art: send it again
@@ -436,15 +456,18 @@ class Feeder:
                 if periodic and time.monotonic() - self._periodic_at >= 30.0:
                     frames += periodic()
                     self._periodic_at = time.monotonic()
-                self._strings_at = time.monotonic() if frames and strs else self._strings_at
-                self._strings = dict(strs)
                 self.send(frames)
+                self._failed = False
+                if again and strs:          # (this was reset by every value frame, so the 5 s repeat never came)
+                    self._strings_at = time.monotonic()
+                self._strings = dict(strs)  # only once sent: a change that did not get through goes out again
                 self._page()
                 self._read()
                 self._cover()
                 self.sent += 1
                 self.note = "Sending every %g s (%d sent)." % (self.interval, self.sent)
             except Exception as e:                     # the keyboard is often just not connected
+                self._failed = True
                 self.note = str(e)
                 from . import ble_feed
                 if ble_feed.fallback():

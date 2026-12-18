@@ -54,10 +54,10 @@ def split_values(payload: bytes):
     return out
 
 
-def _note(text: str):
-    """Why the radio link had trouble: a short log beside the settings (no payloads, no key)."""
+def _note(text: str, name: str = "bluetooth.log"):
+    """Why a link had trouble: a short log beside the settings (no payloads, no key)."""
     try:
-        p = os.path.join(os.path.dirname(settings.path()), "bluetooth.log")
+        p = os.path.join(os.path.dirname(settings.path()), name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "a" if not os.path.exists(p) or os.path.getsize(p) < 100000 else "w", encoding="utf-8") as f:
             f.write("%s %s\n" % (time.strftime("%H:%M:%S"), text[:300]))
@@ -178,7 +178,7 @@ class Radio:
         return self._submit(self._job(lambda link: link.request(cmd, payload, timeout=timeout))).result(30)
 
     def upload_theme(self, image: bytes, progress=None):
-        self._submit(self._job(lambda link: link.upload_theme(image, progress))).result(300)
+        self._submit(self._job(lambda link: link.upload_theme(image, progress))).result(300 + len(image) // 1500)     # about 4 to 7 KB/s
 
     def close(self):
         if self._loop is not None:

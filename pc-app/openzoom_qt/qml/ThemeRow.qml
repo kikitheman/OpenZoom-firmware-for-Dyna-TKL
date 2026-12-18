@@ -24,8 +24,10 @@ Item {
     Component { id: pck; Dropdown { width: Math.max(160, r.width - lab.width - 16); model: r.choices
         current: r.choices[Math.max(0, Math.min(r.choices.length - 1, Number(r.value)))]
         onPicked: (v) => themeModel.set(r.key, r.choices.indexOf(v)) } }
-    Component { id: txt; Field { width: Math.max(140, r.width - lab.width - 16); text: String(r.value); onTextChanged: if (text !== String(r.value)) themeModel.set(r.key, text) } }
+    Component { id: txt; Field { id: tf; width: Math.max(140, r.width - lab.width - 16); text: String(r.value); onTextChanged: if (text !== String(r.value)) themeModel.set(r.key, text)
+        Connections { target: r; function onValueChanged() { if (tf.text !== String(r.value)) tf.text = String(r.value) } } } }     // typing breaks the binding above
     Component { id: col; Row { spacing: 8
         Rectangle { width: 36; height: 36; radius: 9; color: String(r.value); border.color: Theme.border }
-        Field { width: 110; text: String(r.value); onTextChanged: if (/^#[0-9a-fA-F]{6}$/.test(text) && text.toLowerCase() !== String(r.value).toLowerCase()) themeModel.set(r.key, text) } } }
+        Field { id: cf; width: 110; text: String(r.value); onTextChanged: if (/^#[0-9a-fA-F]{6}$/.test(text) && text.toLowerCase() !== String(r.value).toLowerCase()) themeModel.set(r.key, text)
+            Connections { target: r; function onValueChanged() { if (cf.text.toLowerCase() !== String(r.value).toLowerCase()) cf.text = String(r.value) } } } } }
 }

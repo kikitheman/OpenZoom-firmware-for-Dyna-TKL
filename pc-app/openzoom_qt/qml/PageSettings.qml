@@ -57,7 +57,7 @@ PageScroll {
         Card { Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
             Column { spacing: 8; width: parent.width
                 Text { text: "Defaults"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
-                SettingRow { kind: "spin"; key: "default_gif_speed"; label: "Default GIF speed (0 = last used)"; from: 0; to: 10 }
+                SettingRow { kind: "spin"; key: "default_gif_speed"; label: "Default GIF speed (0 = last used)"; from: 0; to: gifModel.speedLevels }
                 SettingRow { kind: "spin"; key: "weather_interval_min"; label: "Weather refresh"; from: 5; to: 720; unit: "min" }
                 SettingRow { kind: "choice"; key: "weather_units"; label: "Temperature units"; choices: ["C", "F"] }
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)

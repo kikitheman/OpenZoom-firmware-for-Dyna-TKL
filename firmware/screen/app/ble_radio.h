@@ -160,7 +160,7 @@ static uint8_t ble_state;           // BLE_*
 static uint8_t ble_stage;           // where it failed (1 PMU, 2 memory, 3 init, 4 reset, 5 advertising)
 static volatile uint8_t ble_held;   // the radio interrupt is masked for a flash operation
 static uint8_t ble_in_svc;
-static uint32_t ble_last_pump, ble_ms_c, ble_ms, ble_seen_conn, ble_speed_t;
+static uint32_t ble_last_pump, ble_seen_conn, ble_speed_t;
 // The 2M PHY is not asked for: tried on hardware, the link stopped working (the radio set-up is only proven at 1M).
 static uint8_t  ble_speed_step; // after a connection: 0 ask for long packets, 1 ask for a short interval, 2 done
 static uint32_t ble_rb_words[OZ_RB_COUNT];
@@ -513,7 +513,7 @@ static void ble_acl_service(void) {
         ble_tx_pos       = 0;
         ble_tx_active    = 1;
         ble_acl_inflight = 1;
-        ble_tx_t0        = br_cyc();
+        ble_tx_t0        = ms_now; // not the cycle counter: the core sleeps between events
         ble_txq_r++;
     }
     while (ble_tx_active && ble_rd_cb) {
@@ -535,7 +535,7 @@ static void ble_acl_service(void) {
         }
         cb(d, 0);
     }
-    if ((ble_acl_inflight || ble_tx_active) && br_cyc() - ble_tx_t0 > BR_MHZ * 1000000u) {
+    if ((ble_acl_inflight || ble_tx_active) && ms_now - ble_tx_t0 > 1000u) {
         ble_acl_inflight = 0;
         ble_tx_active    = 0;
         ble_ncp_to++;
@@ -627,11 +627,8 @@ static int ble_hci_cmd(uint16_t opcode, const void *params, uint32_t n) {
 // ---------------------------------------------------------------- start-up (called once from app(), when the first page is up)
 #define BR_NOTICE(text) toast_show((text), 5u) // the only indicator of this stage: a toast on the page that shows
 
-static uint32_t ble_ms_now(void) { // a monotonic millisecond clock from the cycle counter (the screen's ms_now lags while it draws)
-    uint32_t d = br_cyc() - ble_ms_c, whole = d / (BR_MHZ * 1000u);
-    ble_ms += whole;
-    ble_ms_c += whole * (BR_MHZ * 1000u);
-    return ble_ms;
+static uint32_t ble_ms_now(void) { // the screen's millisecond clock (SysTick): the cycle counter stops while the core dozes
+    return ms_now;
 }
 
 static const uint8_t ble_adv_par[15] = {BR_ADV_INT & 0xFF, BR_ADV_INT >> 8, BR_ADV_INT & 0xFF, BR_ADV_INT >> 8, 0x00 /* ADV_IND */, 0x00 /* public */, 0x00, 0, 0, 0, 0, 0, 0, 0x07, 0x00};
@@ -811,7 +808,6 @@ __attribute__((noinline)) static uint32_t ble_start(void) {
     ble_cn_state     = 0;
     ble_cn_handle    = 0xFFFFu;
     ble_seen_conn    = ble_cn_conn_n;
-    ble_ms_c         = br_cyc();
     BR_NOTICE("BLE ON");
     return 0;
 }

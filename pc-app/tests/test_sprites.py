@@ -10,8 +10,9 @@ from openzoom_app import screentheme as T  # noqa: E402
 from test_screentheme import _picture_theme, c_picture, c_renderer, own_font  # noqa: E402,F401
 
 
-def bike_frames(frames=2, w=18, h=9):
-    from PIL import Image, ImageDraw
+def bike_frames(frames=2, w=18, h=9, soft=False):
+    """A light cycle; soft: with half-clear pixels all round and a fade, as rendered 3D objects have."""
+    from PIL import Image, ImageDraw, ImageFilter
     out = []
     for f in range(frames):
         im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -21,17 +22,17 @@ def bike_frames(frames=2, w=18, h=9):
         d.ellipse([0, h - 4, 4, h - 1], fill=(240, 240, 240, 255))
         d.ellipse([w - 6, h - 4, w - 2, h - 1], fill=(240, 240, 240, 255))
         d.point([6 + f, 1], fill=(255, 255, 255, 255))
+        if soft:
+            im.putalpha(im.getchannel("A").filter(ImageFilter.BoxBlur(1)))
+            im.putdata([(r, min(255, g + 3 * i % 60), b, a) for i, (r, g, b, a) in enumerate(im.getdata())])
         out.append(im)
     return out
 
 
-def sprite(kind, trail=0, count=3, frames=2, box=(10, 5, 300, 160), speed=30, **kw):
-    data, w, h, n = T.sprite_data(bike_frames(frames))
-    pal = list(__import__("struct").unpack("<16H", data[:32]))
-    pal[15] = T.hex565("#40f0ff")                                  # the trail colour
-    data = __import__("struct").pack("<16H", *pal) + data[32:]
-    flags = kind | (T.S_TRAIL if trail else 0)
-    return T.Widget(T.T_SPRITE, box[0], box[1], 0, 1, T.LEFT, w=box[2], h=box[3], fg=w, bg=h, flags=flags, dec=count, warn=n | 6 << 8,
+def sprite(kind, trail=0, count=3, frames=2, box=(10, 5, 300, 160), speed=30, soft=True, first=0, **kw):
+    data, w, h, n = T.sprite_data(bike_frames(frames, soft=soft), T.hex565("#40f0ff"))       # the trail colour
+    flags = kind | T.S_FINE | (T.S_TRAIL if trail else 0)
+    return T.Widget(T.T_SPRITE, box[0], box[1], 0, 1, T.LEFT, w=box[2], h=box[3], fg=w, bg=h, flags=flags, dec=count, warn=n | (6 if trail else first) << 8,
                     crit=trail, aperiod=speed, pic=data, **kw)
 
 
@@ -43,7 +44,7 @@ def test_roundtrip_and_data():
     img = T.Theme(0, 0, [w]).build()
     back = T.parse(img)[2][0]
     assert (back.type, back.fg, back.bg, back.dec, back.crit, back.flags, back.warn, back.pic) == (T.T_SPRITE, w.fg, w.bg, 3, 40, w.flags, w.warn, w.pic)
-    assert T.sprite_bytes(18, 9, 2) == len(w.pic) == 32 + 2 * 9 * 9
+    assert T.sprite_bytes(18, 9, 2) == len(w.pic) == 1024 + 2 * 9 * 18
 
 
 @pytest.mark.parametrize("kind", range(T.S_KINDS))
@@ -62,16 +63,16 @@ def test_sprites_match_the_firmware_and_leave_no_trace(c_renderer, tmp_path, kin
         assert all(last[y * 320 + x] == still[y * 320 + x] for y in range(8, 32) for x in range(260, 304))      # the battery is untouched
 
 
-@pytest.mark.parametrize("change", ["dec0", "dec9", "kind9", "frames0", "frames9", "size33", "trail97", "trail_on_fall", "box_off", "data_cut"])
+@pytest.mark.parametrize("change", ["dec0", "dec9", "kind9", "frames0", "frames65", "size129", "old_form", "fine_cut", "trail97", "trail_on_fall", "box_off", "data_cut"])
 def test_bad_moving_pictures_are_refused(c_renderer, tmp_path, change):
     w = sprite(T.S_RIGHT, 20)
     img = bytearray(T.Theme(0, 0, [w]).build())
     woff = int.from_bytes(img[16:20], "little")
     p = woff
-    edit = {"dec0": (p + 25, 1, 0), "dec9": (p + 25, 1, 9), "kind9": (p + 20, 2, 9), "frames0": (p + 26, 1, 0), "frames9": (p + 26, 1, 9),
-            "size33": (p + 12, 2, 33), "trail97": (p + 28, 2, 97), "trail_on_fall": (p + 20, 2, T.S_FALL | T.S_TRAIL), "box_off": (p + 4, 2, 310)}
-    if change == "data_cut":
-        img = img[:len(img) - 20]
+    edit = {"dec0": (p + 25, 1, 0), "dec9": (p + 25, 1, 9), "kind9": (p + 20, 2, 10 | T.S_FINE), "frames0": (p + 26, 1, 0), "frames65": (p + 26, 1, 65),
+            "size129": (p + 12, 2, 129), "old_form": (p + 20, 2, T.S_RIGHT | T.S_TRAIL), "trail97": (p + 28, 2, 97), "trail_on_fall": (p + 20, 2, T.S_FALL | T.S_TRAIL | T.S_FINE), "box_off": (p + 4, 2, 310)}
+    if change in ("data_cut", "fine_cut"):
+        img = img[:len(img) - (20 if change == "data_cut" else 400)]
         img[4:8] = len(img).to_bytes(4, "little")
     else:
         at, n, v = edit[change]
@@ -168,3 +169,33 @@ def test_bad_colour_cycling_is_refused():
         kw.update(bad)
         with pytest.raises(T.ThemeError):
             T.Theme(0, 0, [back, T.Widget(T.T_CYCLE, kw.pop("x"), kw.pop("y"), **kw)]).build()
+
+
+def test_colours_edges_and_shared_frames():
+    from PIL import Image
+    im = Image.new("RGBA", (40, 30))
+    im.putdata([(x * 6, y * 8, 255 - x * 6, 255 if 5 < x < 35 else x * 6 % 256) for y in range(30) for x in range(40)])
+    data, w, h, n = T.sprite_data([im])
+    used = set(data[T.FINE_PAL:])
+    assert len(used) > 200 and 255 not in used and len(data) == T.sprite_bytes(w, h, n)             # many colours; 255 is the trail's
+    assert {data[4 * i + 2] for i in used if i} >= {1, T.FINE_SOLID}                              # and strengths between clear and solid
+    err = 0
+    for i, (r, g, b, a) in enumerate(im.getdata()):
+        k = data[T.FINE_PAL + i]
+        c = data[4 * k] | data[4 * k + 1] << 8
+        if a == 255:
+            err = max(err, abs((c >> 11) * 8.2 - r), abs((c >> 5 & 63) * 4.05 - g), abs((c & 31) * 8.2 - b))
+    assert err < 24
+    one = sprite(T.S_RISE, 0, 1)
+    two = sprite(T.S_RISE, 0, 1, first=1)
+    assert len(T.Theme(0, 0, [one, two]).build()) == len(T.Theme(0, 0, [one]).build()) + 32          # stored once
+
+
+@pytest.mark.parametrize("pace,first", [(1, 0), (1, 5), (3, 40), (0, 1)])
+def test_pace_and_first_frame_match_the_firmware(c_renderer, tmp_path, pace, first):
+    w = sprite(T.S_FLOAT, 0, 2, frames=48, first=first, slot=pace)
+    img = _picture_theme([w] + TEXT, [own_font()]).build()
+    a, b = T.State(ms=1000), T.State(ms=6150)
+    assert list(T.render(img, b)) == c_picture(c_renderer, tmp_path, img, a, extra_env={"TH_MOTION_TO": "6150"})
+    turn = [T._sprite_at(w, 0, t)[2] for t in range(0, 20)]
+    assert turn[pace or 2] == (turn[0] + 1) % 48

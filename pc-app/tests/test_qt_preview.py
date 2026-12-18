@@ -47,6 +47,8 @@ def window(app, tmp_path, monkeypatch):
     backend.themeb = ThemeBridge()
     engine.rootContext().setContextProperty("themeModel", backend.themeb)
     engine.addImageProvider("themepreview", PreviewProvider(backend.themeb))
+    from openzoom_qt.fontnames import FontNameProvider
+    engine.addImageProvider("fontname", FontNameProvider(backend.themeb))
     from openzoom_qt.gifbridge import GifBridge, GifProvider
     backend.gifb = GifBridge()
     engine.rootContext().setContextProperty("gifModel", backend.gifb)
@@ -68,6 +70,12 @@ def window(app, tmp_path, monkeypatch):
     assert engine.rootObjects(), warnings
     win = engine.rootObjects()[0]
     yield win, backend, warnings
+    # stop the background timers: left running, the system monitor of this window kept sending reports (with the real
+    # send_report once the test's stubs are undone) while later tests ran, as Windows messages reach Qt timers through tk too
+    sv = backend.services
+    for t in list(sv._timers) + [sv._mon_timer, sv._weather_timer]:
+        t.stop()
+    backend.kbdb.shutdown()
     del win
     engine.deleteLater()
     app.processEvents()
@@ -414,7 +422,7 @@ def test_theme_extras_pages_banner_timer_brightness(app, window, monkeypatch):
         def start(self): self.started = True
         def stop(self): self.started = False
     monkeypatch.setattr(screenfeed, "Feeder", FakeFeeder)
-    monkeypatch.setattr(screenfeed, "usb_sender", lambda: (lambda fr: None))
+    monkeypatch.setattr(screenfeed, "usb_sender", lambda: (lambda fr: frames.append(list(fr))))
     tb.set("bp_weather", False)                       # the page toggle tells the screen (debounced)
     assert _wait(app, lambda: frames, 40)
     n = len(frames)
@@ -433,6 +441,8 @@ def test_theme_extras_pages_banner_timer_brightness(app, window, monkeypatch):
     assert "30" in tb.extrasMessage
     tb.set("live_feed", True)
     assert tb.feedNote in ("fake", "Off.")
+    # the frames sent before did not make the live feed: the one switched on now has the system monitor and the extra sources
+    assert tb.feeder.collector.monitor is not None and getattr(tb.feeder.collector, "periodic", None) is not None
     tb.shutdown()
     win.setProperty("page", 3)
     pump(app, .5)

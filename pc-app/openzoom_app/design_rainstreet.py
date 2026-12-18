@@ -158,7 +158,8 @@ def rain_street(k):
         px, py = rp.uniform(0, 320), rp.uniform(136, 168)
         im = line(im, px, py, px + rp.uniform(5, 14), py, "#8fb0d8", 0.12, 0.7)
     rect(238, 90, 246, 92, "#050a14")
-    im = blob(im, 160, 99, 120, 11, "#070d1a", 0.72, 5)   # calm dark band for the middle row of text
+    im = blob(im, 160, 99, 120, 11, "#070d1a", 0.8, 5)   # calm dark band for the middle row of text
+    im = blob(im, 30, 99, 26, 10, "#070d1a", 0.6, 4)      # and over the neon behind its left end
     im = vignette(im, 0.28)
     im = grain(im, 4, 1)
     k.paint(im)
@@ -175,5 +176,5 @@ def rain_street(k):
     k.sprite(list(_CAR_L), {"b": "#5a3a5a", "B": "#9a6a8a", "g": "#9ac8e8", "k": "#0a0e18", "w": "#5a4a68", "h": "#fff0b0", "l": "#c8b878", "r": "#ff4a4a"},
              "left", 1, 20, box=(0, 146, 320, 9), trail=40, trail_colour="#a02830", trail_row=4)
 
-    k.rows(SANS, 17, 98, 157, 12, 308, conn="#ffb86b", date="#eaf1fb", value="#ffffff", battery="#eaf1fb", label="#a8bcd8", caps=("#08101e", "#ffb86b"))
+    k.rows(SANS, 17, 98, 157, 12, 308, conn="#ffb86b", date="#eaf1fb", value="#ffffff", battery="#eaf1fb", label="#b6cae4", caps=("#08101e", "#ffb86b"))
     k.clock(160, 26, 290, 62, CLOCKF, CENTRE, "#f4f8ff", big=(28, 76))

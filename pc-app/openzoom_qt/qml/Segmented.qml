@@ -1,6 +1,7 @@
 import QtQuick
 
-// A segmented tab strip with a gliding highlight (the leading edge moves first).
+// A segmented tab strip with a gliding highlight (the leading edge moves first). A click only asks (picked): the owner sets
+// `current`, so the strip keeps following it when it changes elsewhere (another page opening a tab, a reset).
 Item {
     id: s
     property var model: []
@@ -38,7 +39,7 @@ Item {
                     Behavior on color { ColorAnimation { duration: Theme.d(160) } }
                 }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: { s.toRight = index > s.current; s.current = index; s.picked(index) } }
+                    onClicked: { s.toRight = index > s.current; s.picked(index) } }
             }
         }
     }

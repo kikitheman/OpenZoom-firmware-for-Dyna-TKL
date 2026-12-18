@@ -107,12 +107,7 @@ def prepare(rel, workdir, progress=None):
     """Download and check the screen firmware of the release. -> (path, sha256)."""
     asset, sasset = find_screen_assets(rel)
     os.makedirs(workdir, exist_ok=True)
-    try:
-        want = U.parse_sha(U._get(sasset["browser_download_url"]).decode("utf-8", "replace"))
-    except U.UpdateError:
-        raise
-    except Exception as e:
-        raise U.UpdateError("Could not download the checksum: %s" % e)
+    want = U.checksum(rel, asset, sasset)
     path = os.path.join(workdir, asset["name"])
     U.download(asset["browser_download_url"], path, progress)
     got = U.sha256_file(path)

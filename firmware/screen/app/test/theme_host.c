@@ -61,7 +61,7 @@ static void load_bands(const char *v, uint32_t ms) {
 }
 
 int main(int argc, char **argv) {
-    static uint8_t img[0x40000];
+    static uint8_t img[0x200000];
     const uint8_t *theme = 0;
     if (argc > 2 && argv[2][0] && argv[2][0] != '-') {
         FILE *f = fopen(argv[2], "rb");

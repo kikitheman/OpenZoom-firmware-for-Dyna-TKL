@@ -14,11 +14,15 @@
 #define PAGE_UPLOAD 0xFFu // the page variable while an upload runs (0 status, 1 picture, 2 and up: the theme's pages)
 #define PAGE_IS_THEME(p) ((p) != 1u && (p) != PAGE_UPLOAD)
 
+#ifndef FL_SLOW // the flash set-up for repeats, and back (screen.c)
+#define FL_SLOW() ((void)0)
+#define FL_FAST() ((void)0)
+#endif
 #define SECTOR 0x1000UL
 #define OZA_ADDR 0xB40000UL  // after the largest animation the stock app stores (9 frames from 0xA4C000)
-#define OZA_AREA 0x470000UL  // up to 0xFB0000; themes and fonts follow (0xFB0000 to 0xFF0000)
-#define THEME_ADDR 0xFB0000UL // themes and their fonts
-#define THEME_AREA 0x40000UL  // up to 0xFF0000; the stock dial record at 0xFFA000 stays untouched
+#define OZA_AREA 0x2B0000UL  // up to 0xDF0000; themes and fonts follow (0xDF0000 to 0xFF0000)
+#define THEME_ADDR 0xDF0000UL // themes and their fonts
+#define THEME_AREA 0x200000UL // up to 0xFF0000; the stock dial record at 0xFFA000 stays untouched
 #define BLOCK 0x10000UL
 
 // The flash keeps all blocks protected (status register 1 = 0x7C). A volatile status write lifts the protection
@@ -37,7 +41,7 @@ __attribute__((noinline)) static void flash_protect(int on) {
     FL_DONE();
 }
 
-static int same(const uint8_t *flash, const uint8_t *ram, uint32_t n) {
+__attribute__((noinline)) static int same(const uint8_t *flash, const uint8_t *ram, uint32_t n) {
     while (n--) {
         if (*flash++ != *ram++) {
             return 0;
@@ -45,6 +49,12 @@ static int same(const uint8_t *flash, const uint8_t *ram, uint32_t n) {
     }
     return 1;
 }
+
+// Seen on the module (2026-12-18): about once in 2 to 3 MB a chunk did not read back as written. Which of the two went
+// wrong is not known, so both are counted (command 0x63 n = 7) and repeated: read again, then write the same bytes again
+// (NOR flash: writing the same data twice is harmless, bits only go from 1 to 0).
+#define STORE_TRIES 4
+static uint16_t store_again[2]; // since the start: read again, written again
 
 // Erases sectors from *erased_to (a sector-aligned flash offset, advanced here) up to the end of the write, then
 // writes and reads back. offset and buf are 8-byte aligned, n is a multiple of 8. Runs from RAM: the
@@ -67,8 +77,18 @@ __attribute__((noinline)) static int flash_store(uint32_t offset, const uint8_t 
         }
     }
     if (n) {
-        FL_WRITE(offset, n, buf);
-        ok = same(FL_PTR(offset), buf, n);
+        for (uint32_t i = 0;; i++) { // even rounds write, odd ones only read again
+            if (!(i & 1u)) {
+                FL_WRITE(offset, n, buf);
+            }
+            ok = same(FL_PTR(offset), buf, n);
+            if (ok || i == 2u * STORE_TRIES - 1u) {
+                break;
+            }
+            store_again[i & 1u]++;
+            FL_SLOW();
+        }
+        FL_FAST();
     }
     FL_DONE();
     return ok;
@@ -97,7 +117,10 @@ static const uint32_t crc_nibble[16] = {
     0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,
     0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C, 0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C,
 };
-static uint32_t crc32_add(uint32_t crc, const uint8_t *p, uint32_t n) { // CRC-32 (zlib), running form
+#ifndef TH_CODE
+#define TH_CODE // the PC test
+#endif
+TH_CODE __attribute__((noinline)) static uint32_t crc32_add(uint32_t crc, const uint8_t *p, uint32_t n) { // CRC-32 (zlib), running form
     while (n--) {
         crc ^= *p++;
         crc = (crc >> 4) ^ crc_nibble[crc & 15u];
@@ -265,6 +288,9 @@ __attribute__((noinline)) static void upload_command(void) { // main loop only: 
     } else if (cmd == 0x63 && up_len >= 2 && p[1] == 6) { // frames measured | frames late << 16
         status = UP_OK;
         value  = play_counts();
+    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 7) { // chunks read again | chunks written again << 16, since the start
+        status = UP_OK;
+        value  = store_again[0] | (uint32_t)store_again[1] << 16;
     } else if (cmd == 0x63 && up_len >= 2 && p[1] == 1) { // cancel the upload
         status = up.active ? UP_OK : UP_NO_SESSION;
         if (up.active) {

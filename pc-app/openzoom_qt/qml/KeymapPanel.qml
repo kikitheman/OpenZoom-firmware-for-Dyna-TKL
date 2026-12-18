@@ -8,7 +8,7 @@ Column {
     property int rev: 0
     property string cat: "Basic"
     property int flashIdx: -1
-    Connections { target: kbd; function onDataChanged() { p.rev++ }
+    Connections { target: kbd; function onDataChanged() { p.rev++; if (p.lyr >= Math.max(1, kbd.layerCount)) { p.lyr = 0; p.sel = -1 } }   // a keyboard with fewer layers
         function onKeyWritten(i) { p.flashIdx = i; flashTimer.restart() } }
     Timer { id: flashTimer; interval: 600; onTriggered: p.flashIdx = -1 }
     Card { width: parent.width

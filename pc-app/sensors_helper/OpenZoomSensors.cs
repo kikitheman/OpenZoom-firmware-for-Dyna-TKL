@@ -21,6 +21,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
@@ -244,14 +245,28 @@ internal static class OpenZoomSensors
         Directory.CreateDirectory(dst);
         string exe = Path.Combine(dst, "OpenZoomSensors.exe");
         File.Copy(Path.Combine(src, "OpenZoomSensors.exe"), exe, true);
-        foreach (string lib in Libraries) File.Copy(Path.Combine(src, lib), Path.Combine(dst, lib), true);
+        // The source folder is writable without administrator rights. A library is copied into the protected folder
+        // first and then checked there (nothing can change it any more); one that is not the file this helper was
+        // built with is removed, and nothing is registered to run.
+        foreach (string lib in Libraries)
+        {
+            string copy = Path.Combine(dst, lib);
+            File.Copy(Path.Combine(src, lib), copy, true);
+            string want;
+            if (!LibraryHashes.All.TryGetValue(lib, out want) || Sha256(copy) != want)
+            {
+                File.Delete(copy);
+                Console.Error.WriteLine(lib + " is not the library this helper was built with");
+                return 3;
+            }
+        }
         string notice = Path.Combine(src, "THIRD-PARTY-NOTICES.txt");
         if (File.Exists(notice)) File.Copy(notice, Path.Combine(dst, "THIRD-PARTY-NOTICES.txt"), true);
 
         // Runs as the signed-in user with highest privileges, only while that user is signed in.
         // The app starts it on demand (schtasks /run); the logon trigger starts it once at sign-in too.
         string user = WindowsIdentity.GetCurrent().Name;
-        int rc = Run("schtasks.exe", "/Create /F /TN \"" + TaskName + "\" /TR \"\\\"" + exe + "\\\"\" /SC ONLOGON /RU \"" + user +
+        int rc = Run(Schtasks(), "/Create /F /TN \"" + TaskName + "\" /TR \"\\\"" + exe + "\\\"\" /SC ONLOGON /RU \"" + user +
                      "\" /IT /RL HIGHEST");
         return rc;
     }
@@ -259,11 +274,24 @@ internal static class OpenZoomSensors
     private static int Uninstall()
     {
         if (!IsAdmin()) { Console.Error.WriteLine("--uninstall needs administrator rights"); return 2; }
-        Run("schtasks.exe", "/Delete /F /TN \"" + TaskName + "\"");
+        Run(Schtasks(), "/Delete /F /TN \"" + TaskName + "\"");
         StopOthers();
         string dst = InstallDir();
         try { if (Directory.Exists(dst)) Directory.Delete(dst, true); } catch (Exception) { }
         return 0;
+    }
+
+    // Full path: by name alone Windows looks in this program's own folder first, so a planted schtasks.exe there would run as administrator.
+    private static string Schtasks()
+    {
+        return Path.Combine(Environment.SystemDirectory, "schtasks.exe");
+    }
+
+    private static string Sha256(string path)
+    {
+        using (SHA256 h = SHA256.Create())
+        using (FileStream f = File.OpenRead(path))
+            return BitConverter.ToString(h.ComputeHash(f)).Replace("-", "").ToLowerInvariant();
     }
 
     private static void StopOthers()
