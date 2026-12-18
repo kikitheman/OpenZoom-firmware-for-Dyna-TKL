@@ -59,6 +59,11 @@ screen and radio modules keep their own proprietary firmware; the screen cannot 
 [To do](docs/todo-features.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Third party](THIRD_PARTY.md)
 
 ## License and credits
+Thanks to [ozwaldorf](https://github.com/ozwaldorf), for [zoom-sync](https://github.com/ozboar/zoom-sync) and its Zoom TKL Dyna screen
+work, and to [Mark Hooijberg (MHooijberg)](https://github.com/MHooijberg), for the open firmware research in
+[Zoom75-Wireless-Firmware](https://github.com/MHooijberg/Zoom75-Wireless-Firmware). Their earlier work helped lay the
+foundations of this project.
+
 Our own code is GPL-3.0-or-later ([LICENSE](LICENSE)). Files derived from QMK keep their GPL-2.0-or-later headers; adapted
 ChibiOS-Contrib files keep their Apache-2.0 notices. Third-party list: [THIRD_PARTY.md](THIRD_PARTY.md).
 Screen protocol knowledge comes from [zoom-sync](https://github.com/ozboar/zoom-sync) (MIT) by Ossian Mapes. The original
