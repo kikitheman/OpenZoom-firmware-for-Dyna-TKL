@@ -15,6 +15,7 @@
 #include "zd_extras.h"
 #include "zd_appmap.h"
 #include "zd_layerlight.h"
+#include "zd_themelight.h"
 #include "zd_provision.h"
 #include "ws2812.h"
 #include <hal.h>
@@ -186,6 +187,7 @@ void keyboard_pre_init_kb(void) {
     zd_socd_load();
     zd_extras_load();
     zd_layerlight_load();
+    zd_themelight_load();
     gpio_set_pin_output(LED_POWER_PIN);
     gpio_write_pin_low(LED_POWER_PIN);
     keyboard_pre_init_user();
@@ -332,6 +334,7 @@ void housekeeping_task_kb(void) {
     dfu_fallback_task();
 #endif
     zd_tune_task(); // Enter DFU from the PC app
+    zd_themelight_task();
     housekeeping_task_user();
 
 #if ZD_IDLE_YIELD

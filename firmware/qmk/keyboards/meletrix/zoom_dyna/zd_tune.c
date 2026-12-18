@@ -16,6 +16,7 @@
 #include "zd_extras.h"
 #include "zd_appmap.h"
 #include "zd_layerlight.h"
+#include "zd_themelight.h"
 #include "eeprom.h"
 #include "bootloader.h"
 #include "timer.h"
@@ -35,6 +36,7 @@
 #define EXTRAS_VALUE_ID 6 // OpenZoom: tap dance, combos, leader, key overrides, see zd_extras.h
 #define APPMAP_VALUE_ID 7 // OpenZoom: per-program key replacements (RAM only), see zd_appmap.h
 #define LAYERLIGHT_VALUE_ID 8 // OpenZoom: lighting per layer, see zd_layerlight.h
+#define THEMELIGHT_VALUE_ID 9 // OpenZoom: the picture of the theme on the screen for the lights, see zd_themelight.h
 #define SOCD_VALUE_ID 5// OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
@@ -147,6 +149,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         }
         if (data[2] == LAYERLIGHT_VALUE_ID) {
             if (data[0] == id_custom_set_value ? zd_layerlight_set(data[3], &data[4]) : zd_layerlight_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
+            return;
+        }
+        if (data[2] == THEMELIGHT_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_themelight_set(data[3], &data[4]) : zd_themelight_get(data[3], &data[4])) return;
             data[0] = id_unhandled;
             return;
         }

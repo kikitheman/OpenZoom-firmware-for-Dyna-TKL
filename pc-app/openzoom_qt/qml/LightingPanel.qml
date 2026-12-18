@@ -16,6 +16,8 @@ Column {
                     model: kbd.effects.map(function (e) { return e[1] })
                     current: { p.rev; var e = kbd.effects.filter(function (x) { return x[0] === kbd.rgbValue("effect") }); return e.length ? e[0][1] : "Effect " + kbd.rgbValue("effect") }
                     onPicked: (v) => { var e = kbd.effects.filter(function (x) { return x[1] === v })[0]; kbd.setRgb("effect", e[0]) } } }
+            Text { visible: { p.rev; return kbd.rgbValue("effect") === 12 } width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
+                text: "Shows the picture of the theme on the screen, with every key as one pixel, and changes by itself when you send another theme. Speed, hue and saturation are not used." }
             LabeledSlider { label: "Brightness"; value: { p.rev; return kbd.rgbValue("brightness") } onMoved: (v) => kbd.setRgb("brightness", v) }
             LabeledSlider { label: "Speed"; value: { p.rev; return kbd.rgbValue("speed") } onMoved: (v) => kbd.setRgb("speed", v) }
             LabeledSlider { label: "Saturation"; value: { p.rev; return kbd.rgbValue("sat") } onMoved: (v) => kbd.setRgb("sat", v) }

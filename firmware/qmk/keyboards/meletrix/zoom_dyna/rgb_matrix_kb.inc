@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Custom RGB Matrix effects (rules.mk: RGB_MATRIX_CUSTOM_KB). QMK numbers them after the built-in effects, in this
-// order: ZD_PERKEY, ZD_SNOW, ZD_AUDIO_PULSE, ZD_AUDIO_BARS. The PC app (via.py EFFECTS) relies on that order.
+// order: ZD_PERKEY, ZD_SNOW, ZD_AUDIO_PULSE, ZD_AUDIO_BARS, ZD_THEME. The PC app (via.py EFFECTS) relies on that order.
 // Built, not hardware-tested.
 //
 // ZD_PERKEY: every LED shows its own colour from zd_perkey (set in the PC app).
@@ -11,10 +11,13 @@ RGB_MATRIX_EFFECT(ZD_SNOW)
 // ZD_AUDIO_PULSE / ZD_AUDIO_BARS: driven by the audio level the PC app sends (zd_audio.c, raw HID 0x2B).
 RGB_MATRIX_EFFECT(ZD_AUDIO_PULSE)
 RGB_MATRIX_EFFECT(ZD_AUDIO_BARS)
+// ZD_THEME: the picture of the theme on the screen, every LED one pixel, moving (zd_themelight.c).
+RGB_MATRIX_EFFECT(ZD_THEME)
 #ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
 
 #    include "zd_perkey.h"
 #    include "zd_audio.h"
+#    include "zd_themelight.h"
 
 static bool ZD_PERKEY(effect_params_t* params) {
     RGB_MATRIX_USE_LIMITS(led_min, led_max);
@@ -103,6 +106,27 @@ static bool ZD_AUDIO_BARS(effect_params_t* params) {
         } else {
             rgb_matrix_set_color(i, 0, 0, 0);
         }
+    }
+    return rgb_matrix_check_finished_leds(led_max);
+}
+
+static bool ZD_THEME(effect_params_t* params) {
+    RGB_MATRIX_USE_LIMITS(led_min, led_max);
+
+    const uint8_t* b = zd_themelight();
+    uint8_t        v = rgb_matrix_config.hsv.v;
+    uint8_t        c[3];
+    zd_tl_pos_t    p = {0};
+    if (b) {
+        p = zd_tl_at(b, g_rgb_timer);
+    } else { // no theme was sent yet: the user's own colour
+        rgb_t own = rgb_matrix_hsv_to_rgb(rgb_matrix_config.hsv);
+        c[0] = own.r, c[1] = own.g, c[2] = own.b;
+    }
+    for (uint8_t i = led_min; i < led_max; i++) {
+        RGB_MATRIX_TEST_LED_FLAGS();
+        if (b) zd_tl_led(&p, i, v, c);
+        rgb_matrix_set_color(i, c[0], c[1], c[2]);
     }
     return rgb_matrix_check_finished_leds(led_max);
 }

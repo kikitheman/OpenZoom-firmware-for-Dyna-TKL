@@ -134,13 +134,13 @@ def _firmware_effect_order():
 
 def test_effect_ids_match_firmware_order():
     order = _firmware_effect_order()
-    assert order == ["ZD_PERKEY", "ZD_SNOW", "ZD_AUDIO_PULSE", "ZD_AUDIO_BARS"]
+    assert order == ["ZD_PERKEY", "ZD_SNOW", "ZD_AUDIO_PULSE", "ZD_AUDIO_BARS", "ZD_THEME"]
     names = dict(V.EFFECTS)
     first = 8  # built-ins 0..7 (Off, solid, six listed animations), so the first custom effect is 8
     for i, n in enumerate(order):
         if n == "ZD_PERKEY":
             assert first + i not in names  # set from the per-key tab, not in the combobox
-    assert names[9] == "Snow" and names[10] == "Audio pulse" and names[11] == "Audio bars"
+    assert names[9] == "Snow" and names[10] == "Audio pulse" and names[11] == "Audio bars" and names[V.THEME_EFFECT] == "Theme picture" and V.THEME_EFFECT == first + 4
     ids = [i for i, _ in V.EFFECTS]
     assert len(ids) == len(set(ids))
 

@@ -33,6 +33,8 @@ SOCD_VALUE_ID = 5  # zd_tune.c SOCD_VALUE_ID: sub 0 = [mode, enabled], sub 1..4 
 APPMAP_MAX = 24  # zd_appmap.h ZD_APPMAP_MAX
 LAYERLIGHT_VALUE_ID = 8  # zd_tune.c LAYERLIGHT_VALUE_ID: lighting per layer, saved with the tool settings (zd_layerlight.h)
 LAYERLIGHT_LAYERS = 3  # layers 1..3
+THEMELIGHT_VALUE_ID = 9  # zd_tune.c THEMELIGHT_VALUE_ID: the LED frames of the theme on the screen (zd_themelight.h)
+THEME_EFFECT = 12  # ZD_THEME, below in EFFECTS
 APPMAP_VALUE_ID = 7  # zd_tune.c APPMAP_VALUE_ID: per-program key replacements in RAM (zd_appmap.h)
 EXTRAS_VALUE_ID = 6  # zd_tune.c EXTRAS_VALUE_ID: sub = (table << 4) | index, then the entry bytes (zd_extras.h)
 SOCD = {"pairs": 4, "modes": [(0, "Off"), (1, "Last key wins"), (2, "Neutral (both = nothing)"), (3, "First key wins")]}
@@ -42,10 +44,10 @@ RGB_BRIGHTNESS, RGB_EFFECT, RGB_SPEED, RGB_COLOR = 1, 2, 3, 4
 # RGB matrix effect ids: QMK enum order of the effects enabled in keyboard.json
 # (solid_color is always compiled in). Derived by reading, NOT hardware-verified.
 # Custom effects (rules.mk RGB_MATRIX_CUSTOM_KB) come after the built-ins, in rgb_matrix_kb.inc order:
-# 8 = ZD_PERKEY (set from the per-key tab, not listed here), 9..11 = the effects below (built, not hardware-tested).
+# 8 = ZD_PERKEY (set from the per-key tab, not listed here), 9..12 = the effects below (built, not hardware-tested).
 EFFECTS = [(0, "Off"), (1, "Solid colour"), (2, "Breathing"), (3, "Cycle all"),
            (4, "Cycle left-right"), (5, "Cycle up-down"), (6, "Rainbow chevron"),
-           (7, "Reactive (simple)"), (9, "Snow"), (10, "Audio pulse"), (11, "Audio bars")]
+           (7, "Reactive (simple)"), (9, "Snow"), (10, "Audio pulse"), (11, "Audio bars"), (THEME_EFFECT, "Theme picture")]
 DEBOUNCE_MODES = [(0, "None"), (1, "Eager"), (2, "Deferred")]
 USB_RATES = [(1, "1000 Hz"), (2, "2000 Hz"), (4, "4000 Hz"), (8, "8000 Hz")]  # firmware rounds others down
 
@@ -272,6 +274,51 @@ class Via:
     def layerlight_set(self, layer, d):
         """One layer's lighting (RAM; tool_save keeps it). layer 1..3."""
         self.custom_set(CH_TOOL, LAYERLIGHT_VALUE_ID, layer, 1 if d["on"] else 0, d["effect"], d["hue"], d["sat"], d["brightness"])
+
+    def themelight_get(self):
+        """(frames, checksum) of the theme picture the keyboard holds for the lights, (0, 0) for none, or None when the firmware lacks the effect."""
+        try:
+            r = self.custom_get(CH_TOOL, THEMELIGHT_VALUE_ID, 0)
+        except ViaError:
+            return None
+        return (r[7], int.from_bytes(r[10:14], "little")) if r[4] == 1 else None
+
+    def themelight_load(self, data, count, step_ms, crc):
+        """The LED frames of a theme (zd_themelight.h) into the keyboard, which goes on showing the old ones until themelight_show()."""
+        self.custom_set(CH_TOOL, THEMELIGHT_VALUE_ID, 1, count, *step_ms.to_bytes(2, "little"), *crc.to_bytes(4, "little"))
+        self._many([pad(bytes((CUSTOM_SET, CH_TOOL, THEMELIGHT_VALUE_ID, 2)) + at.to_bytes(2, "little") + data[at:at + 26])
+                    for at in range(0, len(data), 26)])
+
+    def themelight_show(self):
+        """Shows the loaded frames. The keyboard checks their checksum and stores them itself."""
+        self.custom_set(CH_TOOL, THEMELIGHT_VALUE_ID, 3)
+
+    def _many(self, reports, window=8):
+        """Reports that may be repeated and differ in their first 6 bytes, a few at a time: one by one each costs about 30 ms, because exchange()
+        first waits for stray reports."""
+        if not (hasattr(self.t, "write") and hasattr(self.t, "read")):      # over the radio
+            for r in reports:
+                self._x(*r)
+            return
+        for i in range(0, len(reports), window):
+            part = reports[i:i + window]
+            for _ in range(4):
+                for r in part:
+                    if not self.t.write(r):
+                        raise TransportError("Write to the keyboard failed (was it unplugged?).")
+                while part:
+                    a = self.t.read(0.5)
+                    if a is None:
+                        break                                               # an answer was lost: the rest of this group again
+                    if not a:
+                        raise TransportError("Read from the keyboard failed (was it unplugged?).")
+                    if a[0] == UNHANDLED and any(a[1:6] == r[1:6] for r in part):
+                        raise ViaError("the keyboard refused the data")
+                    part = [r for r in part if a[:6] != r[:6]]              # anything else is a stray report
+                if not part:
+                    break
+            else:
+                raise TransportError("The keyboard did not answer.")
 
     def enter_dfu(self):
         """Ask the firmware to start its DFU bootloader. The keyboard then leaves USB, so a late or missing reply is normal."""

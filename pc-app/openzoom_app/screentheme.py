@@ -1665,6 +1665,29 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
     return cv.px
 
 
+def scene(theme, keep=lambda w: True):
+    """Only the picture of the status page: background, colour cycling and the moving dots and pictures that keep(widget) wants, without clock and
+    text. -> a function ms -> 320 x 172 RGB565 values."""
+    theme = theme.build() if isinstance(theme, Theme) else theme
+    bg, _, widgets, _f = parse(theme)
+    bg, widgets = split_pages(widgets, bg)[0]
+    back = next(((w.flags, w.pic if w.flags in BACK_BYTES else w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
+    cyc = next((w for w in widgets if w.type == T_CYCLE), None)
+
+    def at(ms):
+        global _CYCLE
+        _CYCLE = (cyc.fg, cyc.bg, cyc.alt, ((ms // 50) * cyc.aperiod >> 5) % cyc.bg) if cyc else None
+        try:
+            cv = _Canvas(bg, back)
+            for w in widgets:
+                if w.type in (T_MOTION, T_SPRITE) and keep(w):
+                    (_motion if w.type == T_MOTION else _sprite)(cv, w, ms, [])
+            return cv.px
+        finally:
+            _CYCLE = None
+    return at
+
+
 # RGB565 -> RGB888 as byte tables, so to_image works on whole rows of bytes (about 10 times faster than a loop per pixel). Each
 # value is the same as (v >> 11) << 3 | v >> 14, ((v >> 5) & 63) << 2 | ((v >> 5) & 63) >> 4, (v & 31) << 3 | (v & 31) >> 2.
 _TO_R = bytes((h >> 3) << 3 | h >> 6 for h in range(256))                # from the high byte

@@ -10,6 +10,10 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+### Added
+- Lighting effect **Theme picture**: the keys show the moving picture of the theme on the screen, every LED one pixel, with its snow, rain, bats and ships moving over the keys, and change by themselves when you send another theme. The keyboard stores it, so it works without the PC afterwards. Needs the new app and the new keyboard firmware. Tested on hardware over the cable (2026-12-18); on battery and sent over Bluetooth not yet.
+- The list of theme presets in the app is in alphabetical order.
+
 ## v1.0.0 (Release 1.0, 2026-12-18)
 
 The first full release: a new PC app, animated themes up to 2 MB, and lower power use. This list covers everything new since v1.0.0-rc.9.

@@ -163,7 +163,7 @@ class ThemeBridge(QObject):
 
     @Property("QStringList", notify=optionsChanged)
     def presetNames(self):
-        return list(designkit.DESIGNS) + [p for p in T.PRESETS if p not in designkit.DESIGNS] + private_themes.names() + ["Custom"]
+        return sorted({*designkit.DESIGNS, *T.PRESETS, *private_themes.names()} - {"Custom"}, key=str.casefold) + ["Custom"]
 
     @Property(bool, notify=optionsChanged)
     def hasThemeChanges(self):
@@ -523,7 +523,7 @@ class ThemeBridge(QObject):
                         link = oza.UsbLink(t)
                         if not oza.is_openzoom_screen(link):
                             raise oza.OzaError("The screen does not run the OpenZoom screen firmware.")
-                        job(link)
+                        text += job(link) or ""
                     finally:
                         hid_guard.close_transport(t)
             except Exception as e:
@@ -552,7 +552,7 @@ class ThemeBridge(QObject):
             from openzoom_app import ble_feed
             ok, text = True, "Theme sent over Bluetooth."
             try:
-                ble_feed.radio.upload_theme(img, lambda f: self.progress.emit(f))
+                text += self._with_lights(img, ble_feed.ViaOverRadio(), lambda: ble_feed.radio.upload_theme(img, lambda f: self.progress.emit(f)), True)
             except Exception as e:
                 ok, text = False, str(e)
             self._finish(ok, text)
@@ -567,16 +567,57 @@ class ThemeBridge(QObject):
         if ble_feed.fallback():
             self._send_radio(img)
             return
-        self._run(lambda link: oza.upload(link, img, progress=lambda f: self.progress.emit(f), target=1, log=lambda m: None),
-                  "Theme sent. The status page shows it now.")
+        def job(link):
+            return self._with_lights(img, getattr(link, "t", None),
+                                     lambda: oza.upload(link, img, progress=lambda f: self.progress.emit(f), target=1, log=lambda m: None))
+        self._run(job, "Theme sent. The status page shows it now.")
+
+    def _with_lights(self, img, transport, upload, radio=False):
+        """Runs upload(), which puts img on the screen, and the Theme picture lighting with it: the keyboard gets the frames before and shows
+        them right after. A problem with the lights never stops the theme. -> text to add to the message, "" when all went well."""
+        from openzoom_app import ble_feed, themelight, via
+        v, fr, due, trouble = via.Via(transport), None, False, None
+        try:
+            whole = themelight.frames(img)
+            fr = themelight.frames(img, themelight.FRAMES_RADIO) if radio else whole
+            due = themelight.load(v, fr)
+        except Exception as e:
+            trouble = e
+        upload()
+        try:
+            if fr:
+                themelight.remember(whole)
+            if trouble is not None and fr:
+                themelight.push(v, fr)              # once more, from the start
+                trouble = None
+            elif due:
+                themelight.show(v, fr)
+        except Exception as e:
+            trouble = e
+        if trouble is None:
+            return ""
+        ble_feed._note("theme lights: %s" % trouble, "screen.log")
+        return " The keyboard lights did not follow: %s" % trouble
+
+    def lightFrames(self):
+        """(the LED frames of the last theme that was sent, True), or of the one selected here and False when none was sent since this was added."""
+        from openzoom_app import themelight
+        try:
+            fr = themelight.remembered()
+            return (fr, True) if fr else (themelight.frames(self._img), False) if self._img else None
+        except Exception:
+            return None
 
     @Slot()
     def resetDefault(self):
         def job(link):
             if oza.theme_area(link) is None:
                 raise oza.OzaError("The screen firmware does not support themes (it needs v5).")
-            if not oza.delete_theme(link):
-                raise oza.OzaError("The screen did not delete the theme.")
+
+            def delete():
+                if not oza.delete_theme(link):
+                    raise oza.OzaError("The screen did not delete the theme.")
+            return self._with_lights(T.theme_from_options(T.options()).build(), getattr(link, "t", None), delete)
         self._run(job, "The screen shows its built-in look again.")
 
 

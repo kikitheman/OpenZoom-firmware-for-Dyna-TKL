@@ -37,7 +37,7 @@ QMK has no AT32 support in its main tree yet; the build needs pull request qmk/q
 ([development.md](development.md)).
 
 ### Flash layout used by OpenZoom
-2 KB sectors. Application 0x08000000 to 0x0803BFFF (240 KB). Settings (QMK wear-levelling EEPROM, VIA keymap and
+2 KB sectors. Application 0x08000000 to 0x08033FFF (208 KB). Theme picture for the lights: sectors 104 to 113, 0x08034000 to 0x08038FFF (`zd_themelight.c`). Settings (QMK wear-levelling EEPROM, VIA keymap and
 other settings): sectors 120 to 123, 0x0803C000 to 0x0803DFFF. Sectors 124 to 127 (0x0803E000 to 0x0803FFFF) are not
 touched. A backup of the original flash is 256 KB and also holds the original settings pages.
 

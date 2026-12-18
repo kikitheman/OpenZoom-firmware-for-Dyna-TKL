@@ -12,6 +12,7 @@ Choose them in the PC app, Keyboard page, Lighting, Effects (the Effect list). T
 | 9 | Snow (`ZD_SNOW`) | Flakes start in the top row and fall down the keys, fading as they go, in the hue and saturation of the colour setting (low saturation gives white flakes). |
 | 10 | Audio pulse (`ZD_AUDIO_PULSE`) | All keys light with the sound level, in your chosen colour. |
 | 11 | Audio bars (`ZD_AUDIO_BARS`) | 15 columns of keys rise from the bottom with the sound level, each column in its own hue. |
+| 12 | Theme picture (`ZD_THEME`) | The moving picture of the theme on the screen, every LED one pixel. |
 
 Brightness, speed and colour work as for the other effects. Snow speed: one fall takes about 8 s at speed 0 and about 1 s at speed 255 (estimate from the code, not measured).
 
@@ -38,6 +39,27 @@ Without it the checkbox is disabled and says why. The rest of the app works as b
 On Windows the app captures what the default output device plays (WASAPI loopback). On other systems it opens the default input device; on Linux this is the monitor source if you have set it up that way. Neither path has been tested on hardware.
 
 Set the effect to Audio pulse or Audio bars. The checkbox stops itself if the keyboard disconnects or does not take levels (older firmware).
+
+## Theme picture
+
+When the app sends a theme to the screen, it also works out what the theme's picture looks like with every LED as one pixel, and sends that to the
+keyboard (VIA custom value id 9, protocol in `zd_themelight.h`). Choose the effect once; after that it changes with every theme you send: the
+keyboard gets the frames before the upload and switches when the screen has the new theme. If it missed one, the app sends it again when it connects
+over the cable.
+
+- **What is shown:** the background, moving pictures, moving dots and colour cycling of the status page, without the clock and the text. The keyboard's
+  area is laid over the whole picture (18 x 6 keys on 320 x 172 pixels), so things sit where they sit on the screen. A theme that is only letters on
+  black shows the whole page instead.
+- **Small moving things** (snowflakes, rain, bats, birds, ships) would vanish in the average of a key, so each is drawn on the keys by itself: at least
+  half a key large, bright things at full brightness, dark ones as a dark key. At most 12 falling dots, and 6 stars as a faint hint. Slow glows swing up
+  to 4 times wider than on the screen, else nobody would see them on an LED.
+- **Movement:** a loop of 16 s: 64 frames over the cable, 32 over Bluetooth. The keyboard fades from frame to frame. It plays at the theme's own
+  speed, but is not in step with the screen.
+- **Stored on the keyboard:** in 20 KB of flash of its own (sectors 104 to 113), written in small steps while nobody types. The effect needs no PC and
+  also works on Bluetooth and 2.4 GHz.
+- Brightness works as usual. Speed, hue and saturation are not used; before the first theme was sent the keys show your own colour.
+- A theme sent with another program or an older app does not change the lights: the keyboard cannot see pictures in what passes through it.
+- The effect is in the list only when the keyboard's firmware has it.
 
 ## Limits
 

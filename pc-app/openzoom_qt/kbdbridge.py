@@ -130,6 +130,7 @@ class KeyboardBridge(QObject):
         self._close()
 
         def work():
+            from openzoom_app import ble_feed
             tr, via = self._open()
             if tr is None:
                 return None
@@ -150,6 +151,15 @@ class KeyboardBridge(QObject):
                 r["rgb"] = via.rgb_get()
                 r["tool"] = via.tool_get()
                 r["ll"] = via.layerlight_get()
+                r["tl"] = via.themelight_get()
+                if r["tl"] is not None and self.themeFrames and not isinstance(tr, ble_feed.ViaOverRadio):
+                    from openzoom_app import themelight       # the keyboard missed the last theme (new firmware, trouble on the way)
+                    fr = self.themeFrames()
+                    if fr and (fr[1] or r["tl"] == (0, 0)):
+                        try:
+                            themelight.push(via, fr[0])
+                        except Exception as e:
+                            ble_feed._note("theme lights: %s" % e, "screen.log")
                 return r
             except Exception:
                 try:
@@ -184,6 +194,7 @@ class KeyboardBridge(QObject):
             self.lopts, self.tool = r["lopts"], r["tool"]
             self.toolChanged.emit()
             self.ll_ok = r["ll"] is not None
+            self.tl_ok = r["tl"] is not None
             if r["ll"]:
                 self.ll = r["ll"]
             self._set_state(True, "Firmware %s, %d layers%s" % (self.fw, self.layers, " (Bluetooth)" if self.overRadio else ""))
@@ -323,9 +334,12 @@ class KeyboardBridge(QObject):
     def rgbValue(self, key):
         return int(self.rgb.get(key, 0))
 
-    @Property("QVariantList", constant=True)
+    tl_ok = False              # the keyboard's firmware has the Theme picture effect
+    themeFrames = None         # set in main.py: the LED frames of the last theme (ThemeBridge.lightFrames)
+
+    @Property("QVariantList", notify=dataChanged)
     def effects(self):
-        return [[i, n] for i, n in V.EFFECTS]
+        return [[i, n] for i, n in V.EFFECTS if i != V.THEME_EFFECT or self.tl_ok]
 
     @Slot(str, int)
     def setRgb(self, key, value):

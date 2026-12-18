@@ -72,6 +72,7 @@ Bluetooth battery reporting to the computer, are not yet tested.
 | Hue (Fn+P / Fn+;), saturation (Fn+[ / Fn+'), effect speed (Fn+Left / Fn+Right), on/off (Fn+\) | Built, not yet hardware-tested |
 | Battery level on the number row while Fn+Insert is held; overrides lights-off | Tested on hardware (owner 2026-12-07) |
 | Per-key page in the PC app switches the keyboard to the per-key effect by itself | Built, not yet hardware-tested |
+| Effect Theme picture: the theme on the screen as an animated picture, every LED one pixel, with its snow, bats and other small things moving over the keys (see [lighting.md](lighting.md)) | Tested on hardware over the cable (owner 2026-12-18); on battery and sent over Bluetooth not yet tested |
 | Effects Snow, Audio pulse and Audio bars (see [lighting.md](lighting.md)) | Built, not hardware-tested |
 | Caps Lock indicator on the Caps key LED | Tested on hardware |
 | Link lights: the selected host key blinks green while connecting, and flashes blue while pairing | Partly tested on hardware |

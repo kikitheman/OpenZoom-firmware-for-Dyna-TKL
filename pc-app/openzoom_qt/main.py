@@ -49,6 +49,7 @@ def main(argv=None):
     kbdb = KeyboardBridge()
     backend.attach_keyboard(kbdb)
     themeb.kbd = kbdb
+    kbdb.themeFrames = themeb.lightFrames
     engine.rootContext().setContextProperty("kbd", kbdb)
     from .updatebridge import register as register_updater
     updater = register_updater(engine, backend, kbdb)
