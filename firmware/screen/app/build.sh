@@ -11,12 +11,15 @@ if [ -n "$BLE" ]; then
     # when it is paired) and no radio words: their block is empty, and the PC app fills it from the user's own module or backup when it writes the image.
     # The build below it is the older, smaller one without both.
     $CC -mcpu=cortex-m3 -mthumb -Os -Wall -Wextra -Werror -ffreestanding -nostdlib -fno-common -ffunction-sections -fdata-sections -DBLE -DOZ_MTU=247u -DOZL_MSG=512u -T screen_ble.ld -o screen_ble.elf screen.c
-    $OBJCOPY -O binary screen_ble.elf screen_ble_raw.bin
+    $OBJCOPY -O binary --gap-fill 0xff screen_ble.elf screen_ble_raw.bin
     $PYTHON -c "
 d = open('screen_ble_raw.bin', 'rb').read()
-assert len(d) <= 0x2FF00, 'image content reaches the radio-words block'
-open('screen_ble.bin', 'wb').write(d + b'\xff' * (0x30000 - len(d)))
-print('screen_ble.bin: %d bytes of image, padded to 0x30000' % len(d))
+assert len(d) <= 0xB40000, 'image reaches the animations'
+if len(d) > 0x2FF00:
+    assert d[0x2FF00:0x30000] == b'\xff' * 256, 'image content reaches the radio-words block'
+size = max(0x30000, (len(d) + 0xFFF) & ~0xFFF)
+open('screen_ble.bin', 'wb').write(d + b'\xff' * (size - len(d)))
+print('screen_ble.bin: %d bytes of image, padded to 0x%X' % (len(d), size))
 "
     exit 0
 fi

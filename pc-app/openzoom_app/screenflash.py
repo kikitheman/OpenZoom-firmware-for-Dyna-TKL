@@ -20,6 +20,11 @@ from . import updater as U
 FW_END = 0x26000                 # the firmware area of the module
 FW_BIG = radiowords.FW_BIG       # the area of our image with the radio (needs keyboard firmware that allows it)
 BLOCK, PAGE = 0x1000, 256
+FW_MAX = 0xB40000                # the firmware area may grow up to here: the GIF animations start at this address
+FLASH_SIZE = 0x1000000           # the module's whole flash chip
+CHUNK = 0x10000                  # piece size of the full backup
+KEYS = (0xFFB000, 0xFFD000)      # the Bluetooth key store: the keyboard never reads it out (zd_screen_rom.c)
+FULL_PREFIX = "screen_full_backup_"
 TAG = b"OpenZoom screen firmware v5"     # in every image of ours (firmware/screen/app/screen.c, fw_tag)
 ASSET = re.compile(r"^openzoom_screen_[\w.\-]+\.bin$")
 HID_ID = 0x2C
@@ -34,7 +39,7 @@ ERRORS = ("none", "The screen module did not greet the keyboard within 2 minutes
 
 
 STEPS = ("Disconnect the screen: remove the top half of the keyboard, then put it back on",
-         "Read the firmware on the screen module",
+         "Read the screen module (the first time: a full backup, about an hour)",
          "Write the changed parts and check them",
          "Start the screen")
 
@@ -97,7 +102,7 @@ def update_state(installed_sha, installed_tag, info):
 
 def check_image(data: bytes):
     """Only ever write what is the right size and ours."""
-    if len(data) not in (FW_END, FW_BIG):
+    if not (len(data) == FW_END or FW_BIG <= len(data) <= FW_MAX and len(data) % BLOCK == 0):
         raise U.UpdateError("The screen firmware has the wrong size (%d bytes, not %d). Nothing was written." % (len(data), FW_END))
     if data.count(TAG) != 1:
         raise U.UpdateError("This file is not an OpenZoom screen firmware. Nothing was written.")
@@ -197,6 +202,16 @@ class Rom:
             raise FlashError("The keyboard refused to write at 0x%X." % addr)
         self.wait_open(WAIT_WRITE, "Writing 0x%X" % addr)
 
+    def md5(self, addr, n):
+        """The module's own MD5 of n bytes of its flash (at most 1 MB)."""
+        if self.ask(12, addr.to_bytes(4, "little") + n.to_bytes(4, "little"))[2] != 1:
+            raise NotSupported("This keyboard's firmware cannot check the screen's storage. Update the keyboard firmware first.")
+        r = self.wait_open(WAIT_HASH, "Checking 0x%X" % addr, 10.0)
+        digest = self.fetch(16) if r[3] & 0x80 else b""
+        if len(digest) != 16:
+            raise FlashError("Checking failed at 0x%X." % addr)
+        return digest
+
     def status(self):
         """-> (SR1, SR2) of the flash chip."""
         if self.ask(10, bytes([0x1B]))[2] != 1:
@@ -227,16 +242,105 @@ def save_backup(data, folder, when=time.strftime):
     return path
 
 
+# ---------------------------------------------------------------- the full backup
+
+def backup_chunks():
+    """(address, length) of every piece of the flash a full backup holds: all of it but the key store."""
+    for a in range(0, FLASH_SIZE, CHUNK):
+        end = a + CHUNK
+        if a < KEYS[1] and end > KEYS[0]:
+            for lo, hi in ((a, KEYS[0]), (KEYS[1], end)):
+                if hi > lo:
+                    yield lo, hi - lo
+        else:
+            yield a, CHUNK
+
+
+def full_backups(folder):
+    """The finished full backups in folder, newest first: 16 MB files that match their .sha256."""
+    try:
+        names = sorted((n for n in os.listdir(folder) if n.startswith(FULL_PREFIX) and n.endswith(".bin")), reverse=True)
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        path = os.path.join(folder, n)
+        try:
+            with open(path + ".sha256") as f:
+                want = f.read().split()[0]
+            if os.path.getsize(path) == FLASH_SIZE and U.sha256_file(path) == want:
+                out.append(path)
+        except (OSError, IndexError):
+            continue
+    return out
+
+
+def _md5(data):
+    return hashlib.md5(data).digest()
+
+
+def full_backup(rom, folder, progress, cancelled, when=time.strftime):
+    """Saves the module's whole flash. -> the file. A backup of this module that is already there is kept (told by 1 MB of the maker's
+    data). Blank pieces are not read, only checked. An interrupted run goes on where it stopped: every piece is compared with the
+    module's own checksum."""
+    probe = (0x80000, 0x100000)
+    have = full_backups(folder)
+    if have:
+        now = rom.md5(*probe)
+        for path in have:
+            with open(path, "rb") as f:
+                f.seek(probe[0])
+                if _md5(f.read(probe[1])) == now:
+                    return path
+    os.makedirs(folder, exist_ok=True)
+    part = os.path.join(folder, FULL_PREFIX + "unfinished.part")
+    if not os.path.exists(part) or os.path.getsize(part) != FLASH_SIZE:
+        with open(part, "wb") as f:
+            f.write(b"\xff" * FLASH_SIZE)
+    chunks = list(backup_chunks())
+    with open(part, "r+b") as f:
+        for k, (a, n) in enumerate(chunks):
+            if cancelled():
+                raise Cancelled("Cancelled. Nothing was written to the screen; the backup goes on from here next time.")
+            want = rom.md5(a, n)
+            f.seek(a)
+            if _md5(f.read(n)) != want:
+                data = bytearray()
+                for b in range(a, a + n, BLOCK):
+                    if cancelled():
+                        raise Cancelled("Cancelled. Nothing was written to the screen; the backup goes on from here next time.")
+                    data += rom.read_block(b)
+                    progress((k + (b - a) / n) / len(chunks))
+                if _md5(data) != want:
+                    raise FlashError("The backup of 0x%X did not match the module. Nothing was written; try again." % a)
+                f.seek(a)
+                f.write(data)
+                f.flush()
+            progress((k + 1) / len(chunks))
+    sha = U.sha256_file(part)
+    path = os.path.join(folder, "%s%s_%s.bin" % (FULL_PREFIX, when("%Y%m%d_%H%M%S"), sha[:8]))
+    os.replace(part, path)
+    with open(path + ".sha256", "w") as f:
+        f.write("%s  %s\n" % (sha, os.path.basename(path)))
+    return path
+
+
 def flash(transport, image, progress=lambda fraction, text: None, cancel=None, backup_dir=None, clock=time.monotonic, sleep=time.sleep):
-    """Writes the image (FW_END or FW_BIG bytes, ours) to the module. progress(0..1, text). cancel: threading.Event, honoured until the first
+    """Writes the image (ours) to the module. progress(0..1, text). cancel: threading.Event, honoured until the first
     write. -> a sentence about what happened. Raises FlashError; after a write that did not finish the module stays in its boot
     loader and the same call repairs it."""
     try:
         check_image(bytes(image))
     except U.UpdateError as e:
         raise FlashError(str(e))
-    rom = Rom(transport, clock, sleep)
     cancelled = lambda: cancel is not None and cancel.is_set()
+    return _armed(transport, clock, sleep,
+                  lambda rom, ended: _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended))
+
+
+def _armed(transport, clock, sleep, session):
+    """Arms the keyboard, runs session(rom, ended) and ends the keyboard's session whatever happens."""
+    rom = Rom(transport, clock, sleep)
     stale = rom.ask(1)
     if stale[2] not in (IDLE, DONE, FAILED, STUCK):      # a session of an earlier, interrupted run: one clean abort, then look again
         abort_session(rom)
@@ -247,7 +351,7 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
         raise FlashError("The keyboard is busy with another screen session. Unplug and re-plug its USB cable, then try again.")
     ended = [False]                                       # True once the keyboard's session is over (left, or aborted)
     try:                                                  # from here on ANY exit (error, cancel, Ctrl+C, SystemExit) ends the session
-        return _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended)
+        return session(rom, ended)
     finally:
         if not ended[0]:
             abort_session(rom)
@@ -276,7 +380,7 @@ def _leave(rom, ended):
     ended[0] = True
 
 
-def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
+def _wait_for_module(rom, progress, cancelled, clock, sleep, ended):
     if not rom.step()[1] & 0x40:
         rom.ask(3)
         ended[0] = True
@@ -297,16 +401,60 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
         left = max(0, int(ARM_WAIT_S - (clock() - start)))
         progress(0.0, "Waiting for the module: put the top half of the keyboard back on (%d s left)" % left)
         sleep(0.3)
+
+
+class _Untouched(FlashError):
+    """Refused before the first block was changed."""
+
+
+class _CancelledUntouched(Cancelled, _Untouched):
+    pass
+
+
+def _write_blocks(rom, image, order, progress, cancelled):
+    """Erases, writes and reads back the blocks of image listed in order (flash unlocked)."""
+    for n, a in enumerate(order):
+        if cancelled() and n == 0:
+            rom.protect(True)
+            raise _CancelledUntouched("Cancelled. Nothing was written.")
+        want = bytes(image[a:a + BLOCK])
+        for attempt in (1, 2):
+            try:
+                rom.erase(a)
+            except FlashError:
+                if n == 0 and a >= FW_END:
+                    rom.protect(True)
+                    raise _Untouched("Update the keyboard firmware first: this screen firmware is bigger than the keyboard allows. "
+                                     "Nothing was written.")
+                raise
+            for p in range(0, BLOCK, PAGE):
+                page = want[p:p + PAGE]
+                if page != b"\xff" * PAGE:
+                    rom.write(a + p, page)
+            if rom.read_block(a) == want:
+                break
+        else:
+            raise FlashError("Block 0x%05X could not be written correctly." % a)
+        progress(0.25 + 0.72 * (n + 1) / len(order), "Writing the screen firmware (%d of %d)" % (n + 1, len(order)))
+
+
+def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
+    _wait_for_module(rom, progress, cancelled, clock, sleep, ended)
     modified = False
     try:
         progress(0.02, "Reading the firmware on the module")
         current = bytearray()
         size = len(image)
-        for a in range(0, size, BLOCK):
+        for a in range(0, min(size, FW_BIG), BLOCK):
             if cancelled():
                 raise Cancelled("Cancelled. Nothing was written.")
             current += rom.read_block(a)
-            progress(0.02 + 0.2 * (a + BLOCK) / size, "Reading the firmware on the module")
+            progress(0.02 + 0.08 * (a + BLOCK) / min(size, FW_BIG), "Reading the firmware on the module")
+        for a in range(FW_BIG, size, BLOCK):          # a bigger image: the module only says which blocks differ
+            if cancelled():
+                raise Cancelled("Cancelled. Nothing was written.")
+            want = bytes(image[a:a + BLOCK])
+            current += want if rom.md5(a, BLOCK) == _md5(want) else bytes(b ^ 0xFF for b in want)
         current = bytes(current)
         source = current
         if size == FW_END and TAG in current and radiowords.words_from_module(current)[1] == "none":
@@ -318,8 +466,15 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
             return "The screen already has this firmware. Nothing was written. " + radio_note
         saved = ""
         if TAG not in current and current != b"\xff" * size and backup_dir:
-            saved = save_backup(current, backup_dir)
-            progress(0.23, "Saved the module's own firmware to " + saved)
+            # first change away from the maker's firmware: the whole flash is saved before anything is written
+            t0 = clock()
+
+            def part(f):
+                left = (clock() - t0) * (1 - f) / f / 60 if f > 0.05 else None
+                progress(0.1 + 0.135 * f, "Full backup of the screen module: %d%%%s. Leave it connected." %
+                         (100 * f, "" if left is None else ", about %d min left" % (left + 1)))
+            saved = full_backup(rom, backup_dir, part, cancelled)
+            progress(0.24, "Saved the whole screen module to " + saved)
         sr1, sr2 = rom.status()
         if sr2 != 0x02:
             raise FlashError("The module's flash chip answers differently than expected (SR2 0x%02X). Nothing was written." % sr2)
@@ -329,39 +484,15 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
             rom.protect(True)
             raise FlashError("The flash chip did not unlock. Nothing was written.")
         # blocks above FW_END first: older keyboard firmware refuses them, and then nothing has been touched yet
-        order = [a for a in list(range(FW_END, size, BLOCK)) + list(range(BLOCK, FW_END, BLOCK)) + [0]   # header last
+        order = [a for a in list(range(size - BLOCK, FW_END - 1, -BLOCK)) + list(range(BLOCK, FW_END, BLOCK)) + [0]   # header last
                  if current[a:a + BLOCK] != bytes(image[a:a + BLOCK])]                 # blocks that are already right are left alone
         modified = True
-        for n, a in enumerate(order):
-            if cancelled() and n == 0:
-                modified = False
-                rom.protect(True)
-                raise Cancelled("Cancelled. Nothing was written.")
-            want = bytes(image[a:a + BLOCK])
-            for attempt in (1, 2):
-                try:
-                    rom.erase(a)
-                except FlashError:
-                    if n == 0 and a >= FW_END:
-                        modified = False
-                        rom.protect(True)
-                        raise FlashError("Update the keyboard firmware first: this screen firmware is bigger than the keyboard allows. "
-                                         "Nothing was written.")
-                    raise
-                for p in range(0, BLOCK, PAGE):
-                    page = want[p:p + PAGE]
-                    if page != b"\xff" * PAGE:
-                        rom.write(a + p, page)
-                if rom.read_block(a) == want:
-                    break
-            else:
-                raise FlashError("Block 0x%05X could not be written correctly." % a)
-            progress(0.25 + 0.72 * (n + 1) / len(order), "Writing the screen firmware (%d of %d)" % (n + 1, len(order)))
+        _write_blocks(rom, image, order, progress, cancelled)
         rom.protect(True)
         progress(0.98, "Starting the screen")
         _leave(rom, ended)
     except FlashError as e:
-        if modified:
+        if modified and not isinstance(e, _Untouched):
             raise FlashError("%s\n\nThe module stays in its boot loader and the screen stays dark. Nothing is broken for good: take the "
                              "top half of the keyboard off, start the update again and put it back on." % e)
         try:
@@ -371,4 +502,69 @@ def _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended):
         raise
     progress(1.0, "Done")
     return "Written and read back identical: %d of %d blocks (the others were already right).%s %s" % (
-        len(order), size // BLOCK, (" The module's own firmware is saved in " + saved) if saved else "", radio_note)
+        len(order), size // BLOCK, (" A full backup of the screen module is saved in " + saved) if saved else "", radio_note)
+
+
+# ---------------------------------------------------------------- back to the maker's firmware
+
+def read_full_backup(path):
+    """The 16 MB of a full backup that may be written back, or raise."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(path + ".sha256") as f:
+            want = f.read().split()[0]
+    except (OSError, IndexError):
+        raise FlashError("The backup or its checksum file could not be read. Nothing was written.")
+    if len(data) != FLASH_SIZE or hashlib.sha256(data).hexdigest() != want:
+        raise FlashError("The backup is damaged (size or checksum). Nothing was written.")
+    if TAG in data[:FW_BIG] or data[:BLOCK] == b"\xff" * BLOCK:
+        raise FlashError("This backup does not hold the original screen firmware. Nothing was written.")
+    return data
+
+
+def restore(transport, path, progress=lambda fraction, text: None, cancel=None, clock=time.monotonic, sleep=time.sleep):
+    """Writes the maker's firmware and data back from a full backup: every block below FW_MAX that differs. The pairing key and the
+    GIF and theme areas above are not touched (the maker's firmware does not use what OpenZoom stored there)."""
+    data = read_full_backup(path)
+    cancelled = lambda: cancel is not None and cancel.is_set()
+
+    def session(rom, ended):
+        _wait_for_module(rom, progress, cancelled, clock, sleep, ended)
+        modified = False
+        try:
+            order = []
+            for a in range(0, FW_MAX, CHUNK):
+                if cancelled():
+                    raise Cancelled("Cancelled. Nothing was written.")
+                progress(0.02 + 0.22 * a / FW_MAX, "Comparing the screen module with the backup")
+                if rom.md5(a, CHUNK) != _md5(data[a:a + CHUNK]):
+                    order += [b for b in range(a, a + CHUNK, BLOCK) if rom.md5(b, BLOCK) != _md5(data[b:b + BLOCK])]
+            if not order:
+                _leave(rom, ended)
+                return "The screen already holds the original firmware. Nothing was written."
+            order.sort(reverse=True)                      # block 0 (the header) last
+            if rom.status()[1] != 0x02:
+                raise FlashError("The module's flash chip answers differently than expected. Nothing was written.")
+            rom.protect(False)
+            sr1, sr2 = rom.status()
+            if sr1 & 0x7C or sr2 != 0x02:
+                rom.protect(True)
+                raise FlashError("The flash chip did not unlock. Nothing was written.")
+            modified = True
+            _write_blocks(rom, data, order, progress, cancelled)
+            rom.protect(True)
+            progress(0.98, "Starting the screen")
+            _leave(rom, ended)
+        except FlashError as e:
+            if modified and not isinstance(e, _Untouched):
+                raise FlashError("%s\n\nThe screen stays dark until this has finished: take the top half off, start the restore "
+                                 "again and put it back on." % e)
+            try:
+                _leave(rom, ended)
+            except FlashError:
+                pass
+            raise
+        progress(1.0, "Done")
+        return "The original screen firmware is back: %d blocks written and read back identical." % len(order)
+    return _armed(transport, clock, sleep, session)

@@ -56,3 +56,16 @@ The app keeps the live feed and the spectrum quiet while this runs (they hold th
 `pc-app/openzoom_app/screenflash.py` (the protocol and the checks), `screenflash_dialog.py` (the window),
 `tests/test_screenflash.py` (the model of the keyboard, the retry and failure paths, the file checks),
 `.github/workflows/release.yml` (builds and attaches the screen firmware).
+
+## Full backup and going back to the original firmware (not yet tried on hardware)
+
+The first time the app replaces firmware that is not OpenZoom, it saves the module's whole 16 MB flash to `OpenZoom\backups` in your
+user folder before it writes anything (about an hour; an interrupted backup continues the next time). The 8 KB at 0xFFB000, where
+OpenZoom keeps the Bluetooth pairing key, cannot be read through the keyboard and is left out.
+
+**Restore original screen firmware...** (Settings, Firmware update) writes back every block below 0xB40000 that differs from the backup.
+The animation and theme areas above are left as they are.
+
+The firmware area may be up to 0xB40000 (11.25 MB). Not 16 MB: the animations, themes, pairing key and the maker's settings are above.
+Images bigger than 0x30000 keep the radio-words block at 0x2FF00 and need the keyboard firmware of the same change.
+

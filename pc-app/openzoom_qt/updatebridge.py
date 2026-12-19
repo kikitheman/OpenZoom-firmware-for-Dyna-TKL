@@ -17,6 +17,13 @@ from openzoom_app import hid_guard, oza, screenflash as F, settings, updater as 
 SCREEN_STEPS = list(F.STEPS)
 
 
+def keep_awake(on):
+    """Keeps Windows from sleeping while a long write or backup runs (for the calling thread)."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+
+
 def register(engine, backend, kbd):
     """Creates the bridge and exposes it to QML as 'updater'. -> the bridge (keep it alive; call shutdown() when the app quits)."""
     b = UpdateBridge(kbd)
@@ -45,6 +52,7 @@ class UpdateBridge(QObject):
         self._sc = dict(stage="idle", text="", tag="", note="", digest="", file="", frac=0.0, step=-1, ok=True, saved=False)
         self._sc_rel = None
         self._sc_path = None
+        self._sc_restore = ""             # the full backup to write back, when that was asked for
         self._sc_cancel = threading.Event()
         self._sc_t0 = 0.0
         self._sc_thread = None
@@ -256,6 +264,41 @@ class UpdateBridge(QObject):
         return SCREEN_STEPS
 
     @Property(bool, notify=changed)
+    def scHasFullBackup(self):
+        """A full backup of a screen module is there (cheap look: names only; the file is checked before it is written)."""
+        try:
+            return any(n.startswith(F.FULL_PREFIX) and n.endswith(".bin") for n in os.listdir(self.backup_dir()))
+        except OSError:
+            return False
+
+    @Property(str, constant=True)
+    def scBackupFolder(self):
+        """Where the backups of the original screen firmware are, as the user's file manager shows it."""
+        return os.path.normpath(self.backup_dir())
+
+    @Property(bool, notify=changed)
+    def scRestoring(self):
+        return bool(self._sc_restore)
+
+    @Slot()
+    def scRestoreAsk(self):
+        """Back to the maker's screen firmware: show what will happen; scWrite does it after the confirmation."""
+        if self._busy:
+            return
+        self._set_busy(True)
+        self._set("sc", stage="checking", text="Checking the backup...", tag="", digest="", saved=False)
+
+        def done(r, err):
+            self._set_busy(False)
+            if err or not r:
+                self._set("sc", stage="failed", ok=False, step=-1, text=str(err or "No usable full backup was found."))
+                return
+            self._sc_restore = r[0]
+            self._set("sc", stage="ready", ok=True, file=os.path.basename(r[0]), tag="",
+                      text="This writes the original screen firmware and its data back from your full backup.")
+        self._bg(lambda: F.full_backups(self.backup_dir()), done)
+
+    @Property(bool, notify=changed)
     def scCanCancel(self):
         """Cancelling is possible until the module is being written (the step after reading)."""
         return self._sc["stage"] == "writing" and self._sc["step"] < 2 and not self._sc_cancel.is_set()
@@ -272,7 +315,7 @@ class UpdateBridge(QObject):
     def scCheck(self):
         if self._busy:
             return
-        self._sc_rel, self._sc_path = None, None
+        self._sc_rel, self._sc_path, self._sc_restore = None, None, ""
         self._set_busy(True)
         self._set("sc", stage="checking", text="Looking for the newest release...", tag="", digest="", saved=False)
 
@@ -315,7 +358,8 @@ class UpdateBridge(QObject):
             path, digest = r
             self._sc_path = path
             self._set("sc", stage="ready", digest=digest,
-                      text="Downloaded and checked %s. This replaces the firmware of the screen module. It takes about 3 minutes." % tag)
+                      text="Downloaded and checked %s. This replaces the firmware of the screen module. It takes a few minutes; the first time, "
+                      "a full backup of the screen is made before that, which takes about an hour." % tag)
         self._bg(lambda: F.prepare(rel, work, prog), done)
 
     @Slot()
@@ -323,17 +367,20 @@ class UpdateBridge(QObject):
         """The user said no before anything was written."""
         if self._busy:
             return
-        self._sc_rel, self._sc_path = None, None
+        self._sc_rel, self._sc_path, self._sc_restore = None, None, ""
         self._set("sc", stage="idle", text="Screen update cancelled; nothing was changed.", tag="", digest="")
 
     @Slot()
     def scWrite(self):
         """After the explicit confirmation (the disconnect/reconnect steps were shown): the write itself."""
-        if self._busy or self._sc["stage"] != "ready" or not self._sc_path:
+        restore = self._sc_restore
+        if self._busy or self._sc["stage"] != "ready" or not (self._sc_path or restore):
             return
         tag, digest = self._sc["tag"], self._sc["digest"]
-        with open(self._sc_path, "rb") as f:
-            image = f.read()
+        image = b""
+        if not restore:
+            with open(self._sc_path, "rb") as f:
+                image = f.read()
         self._sc_cancel = threading.Event()
         cancel = self._sc_cancel
         self._sc_t0 = time.monotonic()
@@ -355,8 +402,12 @@ class UpdateBridge(QObject):
                     raise F.FlashError("Keyboard not found (USB cable).")
                 t = hid_guard.open_transport(p)                  # also closed at exit if the program is killed
                 try:
+                    keep_awake(True)                             # a full backup takes about an hour
+                    if restore:
+                        return F.restore(t, restore, progress, cancel)
                     return F.flash(t, image, progress, cancel, backup)
                 finally:
+                    keep_awake(False)
                     hid_guard.close_transport(t)
 
         def done(r, err):
@@ -364,6 +415,11 @@ class UpdateBridge(QObject):
             self._set_busy(False)
             if err:
                 self._set("sc", stage="failed", ok=False, text=str(err))
+                return
+            if restore:
+                self._sc_restore = ""
+                settings.update(screen_fw_sha="", screen_fw_tag="")
+                self._set("sc", stage="done", ok=True, frac=1.0, step=len(SCREEN_STEPS), text=r)
                 return
             same = "already has" in r                                          # nothing was written: no restart, no theme to send again
             text = r if same else ("%s\n\nThe screen restarts with the new firmware. Send your theme to the screen again if it shows its "

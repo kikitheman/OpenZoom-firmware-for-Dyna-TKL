@@ -87,7 +87,8 @@ def words_from_module(current, known=None):
 
 def backup_with_words(folder, known=None):
     """The newest backup of the module in `folder` that holds the words, or None."""
-    for path in sorted(glob.glob(os.path.join(glob.escape(folder), "screen_firmware_backup_*.bin")), reverse=True):
+    there = [p for pre in ("screen_firmware_backup_", "screen_full_backup_") for p in glob.glob(os.path.join(glob.escape(folder), pre + "*.bin"))]
+    for path in sorted(there, key=os.path.getmtime, reverse=True):
         try:
             with open(path, "rb") as f:
                 data = f.read(FW_BIG)
@@ -109,9 +110,10 @@ def patch_image(image, current, known=None, backups=None):
     If the words can be taken from the module they are put into the image's block (in memory), otherwise the image is returned
     unchanged and the radio stays off. The sentence never contains a word."""
     image = bytes(image)
-    if len(image) not in (FW_END, FW_BIG):
+    if len(image) != FW_END and len(image) < FW_BIG:
         raise ValueError("wrong image size")
-    if not block_is_empty(image):                     # a local test image that already carries its words: leave it alone
+    end = min(len(image), FW_BIG)                     # the block stays where it is when an image is bigger than FW_BIG
+    if not block_is_empty(image[:end]):                     # a local test image that already carries its words: leave it alone
         return image, "Bluetooth radio data: already in the image."
     words, where = words_from_module(current, known)
     if words is None and backups:
@@ -122,6 +124,6 @@ def patch_image(image, current, known=None, backups=None):
         return image, ("Bluetooth radio data: not found on this module (its firmware is a version this app does not know), "
                        "so the radio stays off. Everything else works.")
     out = bytearray(image)
-    out[len(out) - BLOCK_SIZE:] = block_from_words(words)     # the end of the image: 0x25F00, or 0x2FF00 in the big one
+    out[end - BLOCK_SIZE:end] = block_from_words(words)       # 0x25F00, or 0x2FF00 in the big one
     src = {"maker": "the module's own firmware", "own": "the firmware already on the module", "backup": "your backup of the module's own firmware"}[where]
     return bytes(out), "Bluetooth radio data: taken from %s (it stays on this module)." % src

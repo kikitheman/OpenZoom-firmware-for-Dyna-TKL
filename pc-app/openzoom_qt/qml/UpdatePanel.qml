@@ -34,11 +34,17 @@ Column { id: p
                 color: updater.scStage === "failed" ? Theme.bad : updater.scStage === "done" ? Theme.good : Theme.fg; text: updater.scText }
             Column { visible: updater.scStage === "ready"; spacing: 6; width: parent.width
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
-                    text: "File: " + updater.scFile + "\nSHA-256: " + updater.scDigest }
+                    text: "File: " + updater.scFile + (updater.scRestoring ? "" : "\nSHA-256: " + updater.scDigest) }
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: Theme.fs(13)
                     text: "What you do:\n 1. Keep the keyboard on its USB cable and close other programs that use the screen.\n 2. Remove the top half of the keyboard so the screen is disconnected.\n 3. Hold the button below. When this page asks, put the top half back on within 2 minutes and wait until it says Done." }
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
-                    text: "If the screen module has firmware that is not OpenZoom (the original one), the app first saves a copy of it in your user folder, OpenZoom\\backups. Keep that file: it is the only way back to the original look. If something goes wrong halfway the screen stays dark, but nothing is broken for good: do the same steps again." } }
+                    text: "If the screen module has firmware that is not OpenZoom (the original one), the app first saves the whole screen module (16 MB, about an hour) in your user folder, OpenZoom\\backups. Keep that file: it is the only way back to the original look. If something goes wrong halfway the screen stays dark, but nothing is broken for good: do the same steps again." } }
+            Rectangle { visible: !updater.scRestoring && ["ready", "writing", "done"].indexOf(updater.scStage) >= 0
+                width: parent.width; height: warn.implicitHeight + 20; radius: 8; color: "transparent"; border.color: Theme.bad; border.width: 1
+                Text { id: warn; x: 10; y: 10; width: parent.width - 20; wrapMode: Text.WordWrap; color: Theme.fg; font.pixelSize: Theme.fs(13)
+                    text: "⚠ Original screen firmware backup: " + updater.scBackupFolder + "\n" + (updater.scHasFullBackup
+                        ? "Keep a copy of it somewhere safe: without it you cannot go back to the original firmware."
+                        : "If the screen still has the original firmware, it is saved there before anything is written. Keep that file: without it you cannot go back. A screen that already runs OpenZoom is not backed up again.") } }
             Column { visible: updater.scStage === "writing" || updater.scStage === "done" || (updater.scStage === "failed" && updater.scStep >= 0); spacing: 4; width: parent.width
                 Text { visible: updater.scStage === "writing"; width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
                     text: "Keep the keyboard on its USB cable and do not close the app. " + updater.closeWarning }
@@ -56,7 +62,9 @@ Column { id: p
                     onClicked: updater.scCheck() }
                 MorphButton { visible: updater.scStage === "found"; text: "Download and check"; width: 230; enabled: !updater.busy
                     onClicked: updater.scDownload() }
-                HoldButton { visible: updater.scStage === "ready"; text: "Write screen firmware " + updater.scTag; enabled: !updater.busy
+                MorphButton { visible: updater.scHasFullBackup && !p.scAsk && updater.scStage !== "writing"; text: "Restore original screen firmware..."; width: 320
+                    enabled: !updater.busy; onClicked: updater.scRestoreAsk() }
+                HoldButton { visible: updater.scStage === "ready"; text: updater.scRestoring ? "Restore original screen firmware" : "Write screen firmware " + updater.scTag; enabled: !updater.busy
                     onConfirmed: updater.scWrite() }
                 MorphButton { visible: p.scAsk; text: "Cancel"; width: 140; enabled: !updater.busy; onClicked: updater.scCancelAsk() }
                 MorphButton { visible: updater.scStage === "writing"; text: "Cancel the write"; width: 200; enabled: updater.scCanCancel

@@ -25,6 +25,10 @@ The first full release: a new PC app, animated themes up to 2 MB, and lower powe
 - It is now a folder instead of a single file: unzip all of it.
 
 ### Screen themes
+- **Full screen backup:** before the app first replaces the original screen firmware it saves the whole 16 MB module. **[built]**
+- **Restore original screen firmware** button in the app. **[built]**
+- The screen firmware area can be up to 11.25 MB (was 192 KB); needs the keyboard firmware of the same change. **[built]**
+- The app shows where that backup is kept when the screen firmware is written. **[built]**
 - **Outlined digits:** the screen firmware can draw a dark edge around a theme's clock. Themes have to ask for it; the built-in designs do not.
 - The notification count shown on a theme now reads "Alerts" (it was "NEW").
 - The clock size settings ("Clock size", "Large clock") now also apply to imported themes.

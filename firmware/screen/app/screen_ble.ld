@@ -10,6 +10,7 @@
      (screen.c, BLE). The notification store at 0x1100C000 is untouched. */
 MEMORY {
     FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 0x30000
+    FAR (r)    : ORIGIN = 0x10030000, LENGTH = 0xB10000  /* large read-only data, after the radio-words block, up to the animations */
     RAM (rwx)  : ORIGIN = 0x11003000, LENGTH = 0x2C00   /* up to 0x11005C00, where the clock code sits */
     HIRAM (rwx) : ORIGIN = 0x11005C00, LENGTH = 0x400
     RADIO (rw) : ORIGIN = 0x11006000, LENGTH = 0x6000
@@ -23,6 +24,7 @@ SECTIONS {
         *(.rodata.ble_*) *(.rodata.br_*) *(.rodata.oz_*) *(.rodata.ozl_*) *(.rodata.ozw_*) *(.rodata.oks_*) *(.rodata.oprx_*)
     } > FLASH
     ASSERT(. <= 0x1002FF00, "image content reaches the radio-words block at 0x2FF00")
+    .far : ALIGN(4) { KEEP(*(.far*)) } > FAR
     .vtab (NOLOAD) : ALIGN(256) { *(.vtab) } > RAM
     .ram : ALIGN(4) {
         __ram_start = .;

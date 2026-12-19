@@ -81,6 +81,10 @@ class Keyboard:
                 for i in range(n):
                     self.flash[a + i] &= data[i]                    # a flash chip can only clear bits
             self.step, self.data_ok, r[2] = F.WAIT_WRITE, False, 1
+        elif sub == 12 and self.step == F.OPEN:
+            a, n = word(2), word(6)
+            self.data = hashlib.md5(bytes(self.flash[a:a + n]).ljust(n, b"\xff")).digest()
+            self.data_ok, self.step, r[2] = False, F.WAIT_HASH, 1
         elif sub == 10 and self.step == F.OPEN:
             self.info, self.step, self.data_ok, r[2] = bytes([0x1C, 0, 0, 0, 0, self.sr[0], self.sr[1]]), F.WAIT_INFO, False, 1
         elif sub == 11 and self.step == F.OPEN:
@@ -104,8 +108,8 @@ def test_an_update_from_somebody_elses_firmware_saves_it_first(tmp_path):
     kb = Keyboard(STOCK)
     result, log = run(kb, backup_dir=str(tmp_path))
     assert bytes(kb.flash) == IMAGE and "identical" in result
-    saved = list(tmp_path.iterdir())
-    assert len(saved) == 1 and saved[0].read_bytes() == STOCK                  # the backup is the stock firmware, written before anything else
+    saved = F.full_backups(str(tmp_path))
+    assert len(saved) == 1 and open(saved[0], "rb").read()[:F.FW_END] == STOCK                  # the backup is the stock firmware, written before anything else
     assert kb.protect_calls == [False, True] and kb.step == F.DONE                # unlocked once, locked again
     assert kb.writes[-1] < 0x1000 and kb.writes[0] >= 0x1000                      # the image header is the last thing written
     assert [f for f, _ in log] == sorted(f for f, _ in log) and log[-1][0] == 1.0
@@ -348,3 +352,41 @@ def test_the_bigger_radio_image_is_written_whole(tmp_path):
     run(kb, bytes(big), backup_dir=str(tmp_path))
     assert bytes(kb.flash[:F.FW_BIG]) == bytes(big)
     assert kb.writes[0] >= F.FW_END and kb.writes[-1] < 0x1000      # high blocks first, header last
+
+
+def _module():
+    """A 16 MB module with the maker's firmware, some of the maker's data and a key store."""
+    flash = bytearray(b"\xff" * F.FLASH_SIZE)
+    flash[:F.FW_END] = STOCK
+    flash[0x90000:0x92000] = os.urandom(0x2000)
+    flash[0xFFA000:0xFFA100] = os.urandom(0x100)
+    flash[0xFFB000:0xFFB010] = b"k" * 16
+    return bytes(flash)
+
+
+def test_the_first_write_saves_the_whole_flash_and_it_can_be_restored(tmp_path):
+    stock = _module()
+    kb = Keyboard(stock)
+    big = bytearray(b"\xff" * 0x92000)                    # an image reaching over the maker's data
+    big[:len(IMAGE)] = IMAGE
+    big[0x90000:0x92000] = os.urandom(0x2000)
+    run(kb, bytes(big), backup_dir=str(tmp_path))
+    path, = F.full_backups(str(tmp_path))
+    with open(path, "rb") as f:
+        saved = f.read()
+    assert saved[:0xFFB000] == stock[:0xFFB000] and saved[0xFFD000:] == stock[0xFFD000:]
+    assert saved[0xFFB000:0xFFD000] == b"\xff" * 0x2000      # the key is never read out
+    assert bytes(kb.flash[0x90000:0x92000]) == bytes(big[0x90000:])
+    after = Keyboard(bytes(kb.flash))
+    F.restore(after, path, sleep=lambda s: None)
+    assert bytes(after.flash) == stock and after.writes[-1] < 0x1000
+
+
+def test_a_damaged_full_backup_is_not_restored(tmp_path):
+    p = tmp_path / (F.FULL_PREFIX + "x.bin")
+    p.write_bytes(_module())
+    (tmp_path / (F.FULL_PREFIX + "x.bin.sha256")).write_text("0" * 64)
+    kb = Keyboard(STOCK)
+    with pytest.raises(F.FlashError):
+        F.restore(kb, str(p), sleep=lambda s: None)
+    assert not kb.sent
