@@ -70,6 +70,11 @@ PageScroll {
                     Dropdown { anchors.verticalCenter: parent.verticalCenter; width: 160; model: ["Small", "Medium", "Large"]
                         current: ["", "", "Small", "Medium", "Large"][themeModel.get("np_time_size")] || "Medium"
                         onPicked: (v) => themeModel.set("np_time_size", model.indexOf(v) + 2) } }
+                Row { spacing: 12; height: 38
+                    Text { anchors.verticalCenter: parent.verticalCenter; width: 110; text: "Colour theme"; color: Theme.fg; font.pixelSize: 14 }
+                    Dropdown { id: nps; anchors.verticalCenter: parent.verticalCenter; width: 200; model: themeModel.nowSets; current: themeModel.nowSetNow()
+                        Connections { target: themeModel; function onOptionsChanged() { nps.current = themeModel.nowSetNow() } }
+                        onPicked: (v) => { themeModel.setNowSet(model.indexOf(v)); nps.current = themeModel.nowSetNow() } } }
                 ThemeRow { kind: "colour"; key: "np_c1"; label: "Artist colour" }
                 ThemeRow { kind: "colour"; key: "np_c2"; label: "Song name colour" }
                 ThemeRow { kind: "colour"; key: "np_c3"; label: "Elapsed time colour" }

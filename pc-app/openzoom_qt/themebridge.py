@@ -668,6 +668,24 @@ class ThemeBridge(QObject):
             for key, c in zip(D.KEYS, D.SETS[names[i]]):
                 self.set(key, c)
 
+    @Property("QStringList", constant=True)
+    def nowSets(self):
+        from openzoom_app import nowplaying_colour_sets as D
+        return list(D.SETS) + ["Custom"]
+
+    @Slot(result=str)
+    def nowSetNow(self):
+        from openzoom_app import nowplaying_colour_sets as D
+        return D.which(self.o)
+
+    @Slot(int)
+    def setNowSet(self, i):
+        from openzoom_app import nowplaying_colour_sets as D
+        names = list(D.SETS)
+        if 0 <= i < len(names):
+            for key, c in zip(D.KEYS, D.SETS[names[i]]):
+                self.set(key, c)
+
     @Property(str, notify=extrasChanged)
     def extrasMessage(self):
         return getattr(self, "_xmsg", "")
