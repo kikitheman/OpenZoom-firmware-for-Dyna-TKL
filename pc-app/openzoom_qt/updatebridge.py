@@ -53,6 +53,7 @@ class UpdateBridge(QObject):
         self._sc_rel = None
         self._sc_path = None
         self._sc_restore = ""             # the full backup to write back, when that was asked for
+        self._sc_pick = ""                # the file in the picker
         self._sc_cancel = threading.Event()
         self._sc_t0 = 0.0
         self._sc_thread = None
@@ -280,9 +281,44 @@ class UpdateBridge(QObject):
     def scRestoring(self):
         return bool(self._sc_restore)
 
+    @Property(str, notify=changed)
+    def scRestorePath(self):
+        return self._sc_pick
+
+    @Property(str, constant=True)
+    def scBackupUrl(self):
+        """The backup folder as a URL, for the file dialog."""
+        from PySide6.QtCore import QUrl
+        return QUrl.fromLocalFile(self.scBackupFolder).toString()
+
     @Slot()
-    def scRestoreAsk(self):
-        """Back to the maker's screen firmware: show what will happen; scWrite does it after the confirmation."""
+    def scRestorePickFile(self):
+        """First step of going back to the maker's screen firmware: the user picks the backup file. The newest one in the folder the
+        app saves them to is already filled in."""
+        if self._busy or self._sc["stage"] == "writing":
+            return
+        self._sc_restore = ""
+        self._sc_pick = F.default_backup(self.backup_dir())
+        self._set("sc", stage="restorepick", ok=True, step=-1, tag="", digest="", saved=False,
+                  text="Choose the backup file of the original screen firmware." if self._sc_pick else
+                  "Choose the backup file of the original screen firmware (a 16 MB file). The app saves it in %s when it first replaces "
+                  "that firmware; no backup was found there." % self.scBackupFolder)
+
+    @Slot(str)
+    def scRestoreSetPath(self, path):
+        """The file the user typed or chose (a file:/// URL from the dialog is fine)."""
+        from PySide6.QtCore import QUrl
+        path = path.strip().strip('"')
+        if path.startswith("file:"):
+            path = QUrl(path).toLocalFile()
+        self._sc_pick = path
+        self.changed.emit()
+
+    @Slot(str)
+    def scRestoreAsk(self, path):
+        """The user chose the file: check it, then show what will happen; scWrite does it after the confirmation."""
+        self.scRestoreSetPath(path)
+        path = self._sc_pick
         if self._busy:
             return
         self._set_busy(True)
@@ -290,13 +326,14 @@ class UpdateBridge(QObject):
 
         def done(r, err):
             self._set_busy(False)
-            if err or not r:
-                self._set("sc", stage="failed", ok=False, step=-1, text=str(err or "No usable full backup was found."))
+            if err:
+                self._set("sc", stage="restorepick", ok=False, text=str(err))
                 return
-            self._sc_restore = r[0]
-            self._set("sc", stage="ready", ok=True, file=os.path.basename(r[0]), tag="",
-                      text="This writes the original screen firmware and its data back from your full backup.")
-        self._bg(lambda: F.full_backups(self.backup_dir()), done)
+            self._sc_restore = path
+            self._set("sc", stage="ready", ok=True, file=path, tag="",
+                      text="This writes the original screen firmware and its data back from this backup. Your themes, animations and "
+                      "pairing key stay.")
+        self._bg(lambda: F.read_full_backup(path) and None, done)
 
     @Property(bool, notify=changed)
     def scCanCancel(self):

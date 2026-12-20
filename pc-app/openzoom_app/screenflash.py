@@ -512,15 +512,26 @@ def read_full_backup(path):
     try:
         with open(path, "rb") as f:
             data = f.read()
+    except OSError:
+        raise FlashError("The backup file could not be read. Nothing was written.")
+    if len(data) != FLASH_SIZE:
+        raise FlashError("This is not a full backup of the screen module (it must be exactly 16 MB). Nothing was written.")
+    try:                                              # the checksum file the app saves beside it; a backup from elsewhere may not have one
         with open(path + ".sha256") as f:
             want = f.read().split()[0]
     except (OSError, IndexError):
-        raise FlashError("The backup or its checksum file could not be read. Nothing was written.")
-    if len(data) != FLASH_SIZE or hashlib.sha256(data).hexdigest() != want:
-        raise FlashError("The backup is damaged (size or checksum). Nothing was written.")
+        want = None
+    if want is not None and hashlib.sha256(data).hexdigest() != want:
+        raise FlashError("The backup is damaged (its checksum does not match). Nothing was written.")
     if TAG in data[:FW_BIG] or data[:BLOCK] == b"\xff" * BLOCK:
         raise FlashError("This backup does not hold the original screen firmware. Nothing was written.")
     return data
+
+
+def default_backup(folder):
+    """The newest full backup in the folder the app saves them to, or '' (it is offered when the user picks the file to restore)."""
+    found = full_backups(folder)
+    return found[0] if found else ""
 
 
 def restore(transport, path, progress=lambda fraction, text: None, cancel=None, clock=time.monotonic, sleep=time.sleep):

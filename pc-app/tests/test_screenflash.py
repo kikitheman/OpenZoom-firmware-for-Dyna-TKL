@@ -390,3 +390,24 @@ def test_a_damaged_full_backup_is_not_restored(tmp_path):
     with pytest.raises(F.FlashError):
         F.restore(kb, str(p), sleep=lambda s: None)
     assert not kb.sent
+
+
+def test_a_backup_without_a_checksum_file_can_be_picked_but_a_wrong_one_cannot(tmp_path):
+    p = tmp_path / "dump.bin"
+    p.write_bytes(_module())
+    assert len(F.read_full_backup(str(p))) == F.FLASH_SIZE            # from somewhere else: no .sha256 beside it
+    (tmp_path / "dump.bin.sha256").write_text("0" * 64)
+    with pytest.raises(F.FlashError):
+        F.read_full_backup(str(p))
+    short = tmp_path / "short.bin"
+    short.write_bytes(b"\x00" * 1000)
+    with pytest.raises(F.FlashError):
+        F.read_full_backup(str(short))
+
+
+def test_the_newest_backup_in_the_default_folder_is_offered(tmp_path):
+    assert F.default_backup(str(tmp_path)) == ""
+    stock = _module()
+    run(Keyboard(stock), IMAGE, backup_dir=str(tmp_path))
+    found = F.default_backup(str(tmp_path))
+    assert found.startswith(str(tmp_path)) and found.endswith(".bin") and os.path.dirname(found) == str(tmp_path)

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 
 Column { id: p
     spacing: 14
@@ -25,6 +26,8 @@ Column { id: p
                     onConfirmed: updater.kbFlash() }
                 MorphButton { visible: p.kbAsk; text: "Cancel"; width: 140; enabled: !updater.busy; onClicked: updater.kbCancel() } }
         } }
+    FileDialog { id: restoreDlg; nameFilters: ["Screen backup (*.bin)", "All files (*)"]; currentFolder: updater.scBackupUrl
+        onAccepted: updater.scRestoreSetPath(selectedFile.toString()) }
     Card { width: parent.width
         Column { spacing: 10; width: parent.width
             Text { text: "Screen firmware"; color: Theme.fg; font.pixelSize: Theme.fs(17); font.bold: true }
@@ -32,6 +35,14 @@ Column { id: p
                 text: "Writes the OpenZoom firmware of the screen module through the keyboard. Needs the USB cable and a keyboard firmware that supports it (update the keyboard first if it says so). Use at your own risk, see the disclaimer." }
             Text { visible: updater.scStage !== "idle" || updater.scText !== ""; width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: Theme.fs(13)
                 color: updater.scStage === "failed" ? Theme.bad : updater.scStage === "done" ? Theme.good : Theme.fg; text: updater.scText }
+            Column { visible: updater.scStage === "restorepick"; spacing: 8; width: parent.width
+                Row { spacing: 10; width: parent.width
+                    Field { id: rpath; width: parent.width - 150; text: updater.scRestorePath; placeholder: "Backup file (.bin)"
+                        onAccepted: updater.scRestoreAsk(text) }
+                    MorphButton { text: "Browse..."; width: 140; onClicked: restoreDlg.open() } }
+                Row { spacing: 10
+                    MorphButton { text: "Use this backup"; width: 220; enabled: !updater.busy && rpath.text !== ""; onClicked: updater.scRestoreAsk(rpath.text) }
+                    MorphButton { text: "Cancel"; width: 140; onClicked: updater.scCancelAsk() } } }
             Column { visible: updater.scStage === "ready"; spacing: 6; width: parent.width
                 Text { width: parent.width; wrapMode: Text.WordWrap; color: Theme.dim; font.pixelSize: Theme.fs(12)
                     text: "File: " + updater.scFile + (updater.scRestoring ? "" : "\nSHA-256: " + updater.scDigest) }
@@ -58,12 +69,12 @@ Column { id: p
                     Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; font.pixelSize: Theme.fs(12); color: Theme.dim
                         text: updater.scStage === "writing" ? (updater.scStep > 0 ? Math.round(updater.scFrac * 100) + "%" : "") + "  " + updater.scElapsed : "" } } }
             Flow { width: parent.width; spacing: 10
-                MorphButton { text: "Check for a new version"; width: 260; enabled: !updater.busy && updater.scStage !== "writing"
+                MorphButton { visible: updater.scStage !== "restorepick"; text: "Check for a new version"; width: 260; enabled: !updater.busy && updater.scStage !== "writing"
                     onClicked: updater.scCheck() }
                 MorphButton { visible: updater.scStage === "found"; text: "Download and check"; width: 230; enabled: !updater.busy
                     onClicked: updater.scDownload() }
-                MorphButton { visible: updater.scHasFullBackup && !p.scAsk && updater.scStage !== "writing"; text: "Restore original screen firmware..."; width: 320
-                    enabled: !updater.busy; onClicked: updater.scRestoreAsk() }
+                MorphButton { visible: !p.scAsk && ["writing", "restorepick"].indexOf(updater.scStage) < 0; text: "Restore original screen firmware..."; width: 320
+                    enabled: !updater.busy; onClicked: updater.scRestorePickFile() }
                 HoldButton { visible: updater.scStage === "ready"; text: updater.scRestoring ? "Restore original screen firmware" : "Write screen firmware " + updater.scTag; enabled: !updater.busy
                     onConfirmed: updater.scWrite() }
                 MorphButton { visible: p.scAsk; text: "Cancel"; width: 140; enabled: !updater.busy; onClicked: updater.scCancelAsk() }
