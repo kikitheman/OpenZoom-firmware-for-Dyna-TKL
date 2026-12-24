@@ -10,14 +10,19 @@
      (screen.c, BLE). The notification store at 0x1100C000 is untouched. */
 MEMORY {
     FLASH (rx) : ORIGIN = 0x10000000, LENGTH = 0x30000
-    FAR (r)    : ORIGIN = 0x10030000, LENGTH = 0xB10000  /* large read-only data, after the radio-words block, up to the animations */
+    FAR (r)    : ORIGIN = 0x10030000, LENGTH = 0x1CF000  /* large read-only data, after the radio-words block; a firmware has 2 MB less a sector (oza_upload.h) */
     RAM (rwx)  : ORIGIN = 0x11003000, LENGTH = 0x2C00   /* up to 0x11005C00, where the clock code sits */
+    LOWRAM (rwx) : ORIGIN = 0x11001000, LENGTH = 0x2000  /* only the test build of the page menu (menu_hw.h) puts something here */
     HIRAM (rwx) : ORIGIN = 0x11005C00, LENGTH = 0x400
     RADIO (rw) : ORIGIN = 0x11006000, LENGTH = 0x6000
+    FWUP (rwx) : ORIGIN = 0x1100C000, LENGTH = 0x1000    /* the copy of a new firmware (fwup.h), over the notifications, just before the restart */
 }
 SECTIONS {
     .header : { KEEP(*(.header)) } > FLASH
     .boot 0x10000100 : { *(.boot*) } > FLASH
+    .fwup : ALIGN(4) { __fwup_start = .; *(.fwup.text*) . = ALIGN(4); __fwup_end = .; } > FWUP AT > FLASH
+    __fwup_load = LOADADDR(.fwup);
+    ASSERT(LOADADDR(.fwup) + SIZEOF(.fwup) <= 0x10001000, "the copy of a new firmware must be in the first 4 KB: they are replaced last")
     .xip : ALIGN(4) {
         *(.xip.text*) *(.xip.rodata*)
         *(.text.ble_*) *(.text.br_*) *(.text.oz_*) *(.text.ozl_*) *(.text.ozw_*) *(.text.oks_*) *(.text.oprx_*)
@@ -35,6 +40,9 @@ SECTIONS {
     __ram_load = LOADADDR(.ram);
     .hi : ALIGN(4) { __hi_start = .; *(.hi.text*) . = ALIGN(4); __hi_end = .; } > HIRAM AT > FLASH
     __hi_load = LOADADDR(.hi);
+    .low : ALIGN(4) { __low_start = .; *(.low.text*) *(.low.rodata*) . = ALIGN(4); __low_end = .; } > LOWRAM AT > FLASH
+    __low_load = LOADADDR(.low);
+    .low_bss (NOLOAD) : ALIGN(4) { *(.low_bss*) } > LOWRAM
     .ble_stack (NOLOAD) : ALIGN(8) {
         __ble_stack_low = .;
         . += 0x2000;

@@ -5,5 +5,6 @@ screen_ble.elf
 screen_ble_raw.bin
 screen_ble.bin
 *_local.bin
+*_local.elf
 ble_key_private.h
 *.key

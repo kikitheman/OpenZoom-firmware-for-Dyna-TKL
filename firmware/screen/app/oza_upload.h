@@ -19,11 +19,19 @@
 #define FL_FAST() ((void)0)
 #endif
 #define SECTOR 0x1000UL
-#define OZA_ADDR 0xB40000UL  // after the largest animation the stock app stores (9 frames from 0xA4C000)
-#define OZA_AREA 0x2B0000UL  // up to 0xDF0000; themes and fonts follow (0xDF0000 to 0xFF0000)
-#define THEME_ADDR 0xDF0000UL // themes and their fonts
-#define THEME_AREA 0x200000UL // up to 0xFF0000; the stock dial record at 0xFFA000 stays untouched
+// The flash, 16 MB: the firmware to 0x200000, a new one on its way (fwup.h) to 0x400000, the animation, one theme with its fonts; from 0xFF0000 on the
+// stock dial record (0xFFA000) and our key store (ble_key_store.h), never touched here. Of the stock firmware's pictures nothing is left: a full backup has them.
+#define OZA_ADDR 0x400000UL
+#define OZA_AREA 0x2B0000UL   // up to 0x6B0000
+#define THEME_ADDR 0x6B0000UL
+#define THEME_AREA 0x940000UL // up to 0xFF0000: 9.25 MB
+#define OZA_OLD 0xB40000UL    // where both were before 2026-12-25: what is stored there is still shown until something new comes
+#define THEME_OLD 0xDF0000UL
+#define THEME_OLD_AREA 0x200000UL
 #define BLOCK 0x10000UL
+#define FWU_STAGE 0x200000UL // OZ_FWUP (fwup.h)
+#define FWU_AREA 0x200000UL  // so a firmware may have 2 MB less a sector
+#define FWU_MAGIC 0x3155574FUL // "OWU1"
 
 // The flash keeps all blocks protected (status register 1 = 0x7C). A volatile status write lifts the protection
 // until the next power-up or the matching write back (status 2 = 0x02 keeps quad mode), the same values the
@@ -60,14 +68,22 @@ static uint16_t store_again[2]; // since the start: read again, written again
 // writes and reads back. offset and buf are 8-byte aligned, n is a multiple of 8. Runs from RAM: the
 // flash cannot be read while it erases or writes, so the cache is off meanwhile and invalidated afterwards.
 __attribute__((noinline)) static int flash_store(uint32_t offset, const uint8_t *buf, uint32_t n, uint32_t *erased_to) {
+#ifdef OZ_FWUP // a new firmware on its way (fwup.h)
+    if (offset >= FWU_STAGE && offset < FWU_STAGE + FWU_AREA && n <= FWU_STAGE + FWU_AREA - offset &&
+        (!erased_to || (*erased_to >= FWU_STAGE && *erased_to <= FWU_STAGE + FWU_AREA && !(*erased_to & (SECTOR - 1u))))) {
+    } else
+#endif
     if (offset < OZA_ADDR || n > THEME_ADDR + THEME_AREA - OZA_ADDR || offset + n > THEME_ADDR + THEME_AREA ||
         (erased_to && (*erased_to < OZA_ADDR || *erased_to > THEME_ADDR + THEME_AREA || (*erased_to & (SECTOR - 1u))))) {
-        return 0; // only the animation and theme areas are ever erased or written
+        return 0; // only the animation and theme areas (and that one) are ever erased or written
     }
     int ok = 1;
     FL_BEGIN();
     while (erased_to && *erased_to < offset + n) {
         uint32_t area_end = *erased_to < THEME_ADDR ? OZA_ADDR + OZA_AREA : THEME_ADDR + THEME_AREA;
+#ifdef OZ_FWUP
+        area_end = *erased_to < OZA_ADDR ? FWU_STAGE + FWU_AREA : area_end;
+#endif
         if ((*erased_to & (BLOCK - 1u)) == 0 && *erased_to + BLOCK <= area_end) {
             FL_ERASE_BLOCK(*erased_to); // about 5 times faster per byte than 4 KB sectors
             *erased_to += BLOCK;
@@ -158,7 +174,16 @@ __attribute__((noinline)) static uint8_t upload_begin(const uint8_t *p, uint16_t
     uint32_t total  = get32(p + 1);
     uint8_t  target = n >= 6 ? p[5] : 0;
     uint32_t base = target == 1 ? THEME_ADDR : OZA_ADDR, area = target == 1 ? THEME_AREA : OZA_AREA;
-    if (target > 1 || total < 64u || total > area - 8u) {
+#ifdef OZ_FWUP
+    if (target == 2 && FWU_ALLOWED()) {
+        base   = FWU_STAGE;
+        area   = FWU_AREA;
+    } else
+#endif
+    if (target > 1) {
+        return UP_BAD_REQUEST;
+    }
+    if (total < 64u || total > area - 8u) {
         return UP_BAD_REQUEST;
     }
     flash_protect(0);
@@ -189,7 +214,12 @@ __attribute__((noinline)) static uint8_t upload_begin(const uint8_t *p, uint16_t
     return UP_OK;
 }
 
-__attribute__((noinline)) static uint8_t upload_write(const uint8_t *p, uint32_t n, uint32_t *value) {
+#ifdef OZ_FWUP
+#define UP_CODE TH_CODE // from the flash: the RAM is full, and this one only calls what works on the flash
+#else
+#define UP_CODE __attribute__((noinline))
+#endif
+UP_CODE static uint8_t upload_write(const uint8_t *p, uint32_t n, uint32_t *value) {
     *value = up.next;
     if (!up.active) {
         return UP_NO_SESSION;
@@ -246,17 +276,47 @@ __attribute__((noinline)) static uint8_t upload_end(const uint8_t *p, uint32_t *
     }
     uint32_t *b     = up_buf;
     uint32_t  magic = up.target == 1 ? THEME_MAGIC_WORD : OZA_MAGIC;
+#ifdef OZ_FWUP
+    magic = up.target == 2 ? FWU_MAGIC : magic;
+#endif
     b[0]            = magic;
     b[1]            = 0xFFFFFFFFu;
     FL_BEGIN();
     FL_WRITE(up.base, 8, (const uint8_t *)b);
     int ok = get32(FL_PTR(up.base)) == magic;
     FL_DONE();
+#ifdef OZ_FWUP
+    if (up.target == 2 && ok) { // the page stays: the PC says "install" next (or nothing: screen.c, up_left)
+        flash_protect(1);
+        up.active = 0;
+        up.at     = ms_now;
+        return UP_OK;
+    }
+#endif
     upload_stop(up.target == 1 ? 0 : 1); // a new theme shows on the status page, an animation on the picture page
     return ok ? UP_OK : UP_FLASH_FAILED;
 }
 
-__attribute__((noinline)) static void upload_command(void) { // main loop only: never while the display is being drawn
+#ifdef OZ_FWUP
+#include "fwup.h"
+static uint32_t fwu_size FWU_BSS; // a checked firmware waits for the main loop to copy it
+#endif
+
+// Deletes the animation or the theme: the first block goes, and that of one from before the areas moved, unless a new theme lies there by now.
+UP_CODE static uint8_t area_delete(int theme) {
+    uint32_t base = theme ? THEME_ADDR : OZA_ADDR, old = theme ? THEME_OLD : OZA_OLD, at = base;
+    flash_protect(0);
+    (void)flash_store(base + SECTOR, 0, 0, &at); // writes nothing, only erases up to there
+    uint32_t end = get32(FL_PTR(THEME_ADDR)) == THEME_MAGIC_WORD ? THEME_ADDR + get32(FL_PTR(THEME_ADDR + 4u)) : 0u;
+    if (end <= old && get32(FL_PTR(old)) == (theme ? THEME_MAGIC_WORD : OZA_MAGIC)) {
+        at = old;
+        (void)flash_store(old + SECTOR, 0, 0, &at);
+    }
+    flash_protect(1);
+    return get32(FL_PTR(base)) == 0xFFFFFFFFu ? UP_OK : UP_FLASH_FAILED;
+}
+
+UP_CODE static void upload_command(void) { // main loop only: never while the display is being drawn
     const uint8_t *p     = (const uint8_t *)up_buf;
     uint8_t        cmd   = up_cmd;
     uint32_t       value = 0;
@@ -291,25 +351,30 @@ __attribute__((noinline)) static void upload_command(void) { // main loop only: 
     } else if (cmd == 0x63 && up_len >= 2 && p[1] == 7) { // chunks read again | chunks written again << 16, since the start
         status = UP_OK;
         value  = store_again[0] | (uint32_t)store_again[1] << 16;
+#ifdef OZ_FWUP
+    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 8) {
+        uint32_t size = up_len >= 10 ? get32(p + 6) : 0u; // p is the buffer that is used meanwhile
+        status        = fwu_arm(p, up_len);
+        fwu_size      = status == UP_OK ? size : 0u;
+    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 9) {
+        status = fwu_which(p, up_len, &value);
+    } else if (cmd == 0x63 && up_len >= 2 && p[1] == 10) { // are there radio words to keep?
+        status = UP_OK;
+        value  = get32(FL_PTR(FWU_WORDS)) != 0xFFFFFFFFu;
+#endif
     } else if (cmd == 0x63 && up_len >= 2 && p[1] == 1) { // cancel the upload
         status = up.active ? UP_OK : UP_NO_SESSION;
         if (up.active) {
             upload_stop(0);
         }
     } else if (cmd == 0x63 && up_len >= 2 && (p[1] == 2 || p[1] == 3) && !up.active) { // delete (3: the theme)
-        uint32_t base = p[1] == 3 ? THEME_ADDR : OZA_ADDR;
-        flash_protect(0);
-        FL_BEGIN();
-        FL_ERASE(base, SECTOR);
-        status = get32(FL_PTR(base)) == 0xFFFFFFFFu ? UP_OK : UP_FLASH_FAILED;
-        FL_DONE();
-        flash_protect(1);
+        status = area_delete(p[1] == 3);
         if (p[1] == 3) {
             theme_changed = 1;
-            page_change   = PAGE_IS_THEME(page);
+            page_change  |= PAGE_IS_THEME(page);
         } else {
             oza_ok      = 0;
-            page_change = page == 1;
+            page_change |= page == 1;
         }
     } else {
         status = UP_BAD_REQUEST;

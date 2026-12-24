@@ -94,5 +94,31 @@ int main(void) {
     unsigned before = got_n;
     rxq_dispatch();
     check(got_n - before == RXQ_SIZE - 1 && rxq_lost == 100 - (RXQ_SIZE - 1), "a full ring keeps what fits and counts the rest");
+
+    // A page key waiting in the ring (rxq_page_key): found at every place, also round the end of the ring, and only when it is whole and right.
+    int found = 1, other = 0;
+    for (unsigned turn = 0; turn < 200; turn++) {
+        const unsigned char key[7] = {0xA5, 0x39, 0x00, 0x02, 0x00, (unsigned char)(1 + turn % 2), (unsigned char)~(0x3C + turn % 2)};
+        px_active = 1;
+        hw_n = hw_i = got_n = 0;
+        for (unsigned i = 0; i < turn % 40; i++) hw[hw_n++] = (unsigned char)(i % 3 ? 0xA5 : 0x39);
+        for (unsigned i = 0; i < 7; i++) {
+            rxq_fill();
+            other += rxq_page_key();
+            hw[hw_n++] = key[i];
+        }
+        rxq_fill();
+        found &= rxq_page_key();
+        px_active = 0;
+        rxq_dispatch();
+        other += rxq_page_key();
+        const unsigned char no[4][7] = {{0xA5, 0x39, 0, 2, 0, 1, 0xC2}, {0xA5, 0x39, 0, 2, 0, 3, 0xC1}, {0xA5, 0x35, 0, 2, 0, 1, 0xC7}, {0xA5, 0x39, 0, 2, 1, 1, 0xC2}};
+        for (unsigned i = 0; i < 7; i++) hw[hw_n++] = no[turn % 4][i];
+        rxq_fill();
+        other += rxq_page_key();
+        rxq_dispatch();
+    }
+    check(found, "a waiting page key is seen");
+    check(!other, "half ones, other frames and wrong checksums are not");
     return fails ? 1 : 0;
 }

@@ -9,6 +9,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define OZA_FROM 0x400000u // written here as numbers on purpose: they must be those of oza_upload.h
+#define THEME_FROM 0x6B0000u
+#define OLD_OZA 0xB40000u
+#define OLD_THEME 0xDF0000u
+
 static uint8_t *flash;
 static int      protected_ = 1, outside, ops;
 static uint32_t ms_now;
@@ -25,7 +30,7 @@ static void send_reply(uint8_t cmd, uint8_t status, uint32_t value) {
     last_value  = value;
 }
 static void check_area(uint32_t off, uint32_t n) {
-    if (off < 0xB40000u || off + n > 0xFF0000u) { // animation and theme areas; never the dial record
+    if (off < OZA_FROM || off + n > 0xFF0000u) { // animation and theme areas; never the dial record
         outside++;
     }
 }
@@ -89,11 +94,11 @@ static void put32(uint8_t *p, uint32_t v) {
 
 static int run(const uint8_t *img, uint32_t total, uint32_t crc, int bad_crc) {
     uint8_t p[8 + CHUNK_MAX];
-    memset(flash + 0xB40000u, 0x00, 0x2000); // an old animation is there
+    memset(flash + OZA_FROM, 0x00, 0x2000); // an old animation is there
     p[0] = 0;
     put32(p + 1, total);
     EXPECT(command(0x60, p, 5) == UP_OK && page == PAGE_UPLOAD && !protected_);
-    EXPECT(flash[0xB40000u] == 0xFF); // the old header is gone at once
+    EXPECT(flash[OZA_FROM] == 0xFF); // the old header is gone at once
     uint32_t off = 0;
     int      n_chunks = 0;
     while (off < total) {
@@ -117,17 +122,17 @@ static int run(const uint8_t *img, uint32_t total, uint32_t crc, int bad_crc) {
     uint8_t st = command(0x62, p, 9);
     EXPECT(protected_);
     if (bad_crc) {
-        EXPECT(st == UP_BAD_CHECKSUM && flash[0xB40000u] == 0xFF && page == 0);
+        EXPECT(st == UP_BAD_CHECKSUM && flash[OZA_FROM] == 0xFF && page == 0);
         return 0;
     }
     EXPECT(st == UP_OK && page == 1 && page_change);
-    EXPECT(memcmp(flash + 0xB40000u, img, total) == 0);
+    EXPECT(memcmp(flash + OZA_FROM, img, total) == 0);
     p[1] = 0;
     EXPECT(command(0x63, p, 2) == UP_OK && last_value == OZA_AREA);
     return 0;
 }
 
-// A theme (target 1) goes to 0xDF0000 only: the animation and the stock dial record at 0xFFA000 stay.
+// A theme (target 1) goes to its own area only: the animation and the stock dial record at 0xFFA000 stay.
 static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     static uint8_t th[THEME_AREA - 8u]; // the largest one
     uint8_t        p[8 + CHUNK_MAX];
@@ -155,8 +160,8 @@ static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     put32(p + 1, total);
     put32(p + 5, crc);
     EXPECT(command(0x62, p, 9) == UP_OK && page == 0 && theme_changed && protected_);
-    EXPECT(memcmp(flash + 0xDF0000u, th, total) == 0);
-    EXPECT(memcmp(flash + 0xB40000u, anim, anim_total) == 0);
+    EXPECT(memcmp(flash + THEME_FROM, th, total) == 0);
+    EXPECT(memcmp(flash + OZA_FROM, anim, anim_total) == 0);
     for (uint32_t i = 0xFF0000u; i < 0x1000000u; i++) {
         EXPECT(flash[i] == 0x3C);
     }
@@ -168,14 +173,35 @@ static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     EXPECT(command(0x63, p, 2) == UP_OK && last_value == 0x00030064u);
     p[1] = 3; // delete the theme: its header goes, the animation stays
     theme_changed = 0;
-    EXPECT(command(0x63, p, 2) == UP_OK && flash[0xDF0000u] == 0xFF && theme_changed);
-    EXPECT(memcmp(flash + 0xB40000u, anim, anim_total) == 0);
+    EXPECT(command(0x63, p, 2) == UP_OK && flash[THEME_FROM] == 0xFF && theme_changed);
+    EXPECT(memcmp(flash + OZA_FROM, anim, anim_total) == 0);
     put32(p + 1, THEME_AREA); // too large for the theme area
     p[5] = 1;
     EXPECT(command(0x60, p, 6) == UP_BAD_REQUEST);
     p[5] = 2; // no such target
     put32(p + 1, 1000);
     EXPECT(command(0x60, p, 6) == UP_BAD_REQUEST);
+    return 0;
+}
+
+// What was stored before the areas moved: deleting takes it away as well, but never a piece out of a new theme that lies there by now.
+static int old_areas_test(void) {
+    uint8_t p[2] = {0, 3};
+    protected_   = 0;
+    memset(flash + OLD_THEME, 0xFF, 0x1000);
+    memset(flash + OLD_OZA, 0xFF, 0x1000);
+    put32(flash + OLD_THEME, 0x31545A4Fu);
+    put32(flash + OLD_OZA, 0x31415A4Fu);
+    protected_ = 1;
+    EXPECT(command(0x63, p, 2) == UP_OK && get32(flash + OLD_THEME) == 0xFFFFFFFFu && get32(flash + OLD_OZA) == 0x31415A4Fu && protected_);
+    p[1] = 2;
+    EXPECT(command(0x63, p, 2) == UP_OK && get32(flash + OLD_OZA) == 0xFFFFFFFFu && protected_);
+    put32(flash + THEME_FROM, 0x31545A4Fu); // a theme of 6 MB: its bytes look like the start of an animation
+    put32(flash + THEME_FROM + 4, 0x600000u);
+    put32(flash + OLD_OZA, 0x31415A4Fu);
+    EXPECT(command(0x63, p, 2) == UP_OK && get32(flash + OLD_OZA) == 0x31415A4Fu && get32(flash + THEME_FROM) == 0x31545A4Fu);
+    put32(flash + THEME_FROM + 4, 0x100000u); // a small one: what is left there belongs to nobody
+    EXPECT(command(0x63, p, 2) == UP_OK && get32(flash + OLD_OZA) == 0xFFFFFFFFu && get32(flash + THEME_FROM) == 0x31545A4Fu);
     return 0;
 }
 
@@ -193,18 +219,18 @@ int main(int argc, char **argv) {
     uint32_t crc = (uint32_t)strtoul(argv[2], 0, 16);
     flash        = malloc(0x1000000);
     memset(flash, 0xFF, 0x1000000);
-    memset(flash, 0x5A, 0xB40000); // everything below the area must stay as it is
-    memset(flash + 0xDF0000u, 0x3C, 0x210000); // and everything after it (themes, stock dial record)
+    memset(flash, 0x5A, OZA_FROM); // everything below the area must stay as it is
+    memset(flash + THEME_FROM, 0x3C, 0x950000); // and everything after it (themes, stock dial record)
     if (run(img, total, crc, 1) || run(img, total, crc, 0)) {
         return 1;
     }
-    for (uint32_t i = 0; i < 0xB40000u; i++) {
+    for (uint32_t i = 0; i < OZA_FROM; i++) {
         if (flash[i] != 0x5A) {
             printf("changed outside the area at %x\n", i);
             return 1;
         }
     }
-    for (uint32_t i = 0xDF0000u; i < 0x1000000u; i++) {
+    for (uint32_t i = THEME_FROM; i < 0x1000000u; i++) {
         if (flash[i] != 0x3C) {
             printf("changed after the area at %x\n", i);
             return 1;
@@ -246,7 +272,10 @@ int main(int argc, char **argv) {
     }
     weak_every = 0;
     uint8_t p[2] = {0, 2}; // delete
-    if (command(0x63, p, 2) != UP_OK || flash[0xB40000u] != 0xFF || !protected_) {
+    if (command(0x63, p, 2) != UP_OK || flash[OZA_FROM] != 0xFF || !protected_) {
+        return 1;
+    }
+    if (old_areas_test()) {
         return 1;
     }
     if (outside) {

@@ -12,11 +12,9 @@
 //                    [16] connection (1..3 Bluetooth channel, 4 = 2.4 GHz, 5 = USB), [17] layer + 1
 //       0x38 time:   00 01 year(2, big endian) month day hour minute second weekday (sent once a minute)
 //       0x32 power:  00 n, n = 1 on, 2 off, 4 deep off (display and backlight off)
-//       0x39 navigation: 00 n, n = 1 or 2 switch between the status page and the picture page
+//       0x39 navigation: 00 n, n = 1 or 2 the page after or before, 3 select and 4 back (reading the notifications), 5 home at once
 //       status byte [18] (OpenZoom keyboards only): host lock LEDs, bit 1 = Caps Lock
-//   - picture page: plays the OpenZoom animation (OZA1, at 0xB40000) if one is stored, else the still picture or
-//     the animation stored by the stock app: still frame at 0xA00000, animation from 0xA4C000 (header: data
-//     offset at +0x168, frame count at +0x193; frames of 320 x 172 RGB565, little endian, back to back),
+//   - picture page: plays the OpenZoom animation (OZA1; where it lies: oza_upload.h) if one is stored,
 //   - takes animation uploads (commands 0x60 to 0x63, OpenZoom only) and writes them to its own flash with the
 //     boot ROM's flash routines, then shows the new animation; answers the info query 0xFB with "OZSCR",
 //   - keeps the time running between time frames with the Cortex-M3 SysTick (1 ms),
@@ -111,13 +109,10 @@ __attribute__((section(".header"), used)) static const struct image_header heade
 
 // ---------------------------------------------------------------- basic hardware
 
-static void delay_loops(uint32_t n) {
-    while (n--) {
-        __asm__ volatile("nop");
+#define CYCLES() REG(0xE0001004UL) // the cycle counter (clock_setup starts it)
+TH_CODE static void delay_ms(uint32_t ms) { // the clock (ms_now) follows at the next look
+    for (uint32_t t0 = CYCLES(); CYCLES() - t0 < ms * 1000u * clk_mhz;) {
     }
-}
-static void delay_ms(uint32_t ms) { // at least ms milliseconds (about 4 cycles a pass)
-    delay_loops(ms * 250u * clk_mhz);
 }
 
 static void uart_putc(char c) {
@@ -139,22 +134,37 @@ static void pa_write(uint32_t mask, int high) {
     }
 }
 
-TH_CODE static void clock_setup(void) {
-    ROM_SET_PCLK(CLOCK_SELECT_48MHZ);
-    REG(SYST_RVR) = clk_mhz * 1000u - 1u;
+#define TICK_ONE (clk_mhz * 1000u)
+#include "tick.h"
+static uint32_t tick_read(void) { // cycles into the millisecond: SysTick counts down and is round when it reads 0
+    uint32_t v = REG(SYST_CVR);
+    return v ? TICK_ONE - v : 0u;
+}
+__attribute__((noinline)) static void tick_poll(void) {
+    uint32_t primask;
+    __asm__ volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory"); // both counters at one moment; the receive interrupt reads the result
+    tick_look(tick_read(), CYCLES());
+    __asm__ volatile("msr primask, %0" ::"r"(primask) : "memory");
+}
+__attribute__((noinline)) static void tick_clock(uint32_t mhz) { // the CPU clock has just changed (after a tick_poll): the next millisecond starts here
+    clk_mhz       = mhz;
+    REG(SYST_RVR) = mhz * 1000u - 1u;
     REG(SYST_CVR) = 0;
-    REG(SYST_CSR) = 5; // processor clock, counter on, no interrupt
+    tick_phase    = 0;
+    tick_cyc      = CYCLES();
 }
 
-static uint32_t ms_now;
-static void tick_poll(void) {
-    if (REG(SYST_CSR) & (1u << 16)) { // COUNTFLAG: one millisecond passed (read clears it)
-        ms_now++;
-    }
+TH_CODE static void clock_setup(void) {
+    ROM_SET_PCLK(CLOCK_SELECT_48MHZ);
+    REG(0xE000EDFCUL) |= 1u << 24; // trace on: the cycle counter, for the clock, the delays and the timing of the draws
+    REG(0xE0001000UL) |= 1u;
+    REG(SYST_CSR) = 5; // processor clock, counter on, no interrupt
+    tick_clock(48);
 }
 
 #define BL_PRESCALE (clk_mhz / 3u - 1u) // 15 at 48 MHz, 31 at 96: the same 30 kHz
 #include "bright.h"
+#include "perf.h" // measuring build only (OZ_PERF), else empty
 
 TH_CODE static void gpio_setup(void) {
     REG(SYS_BASE + 0x04) |= 0x20u | 0x1000u; // clock enables as the stock firmware sets them
@@ -198,10 +208,12 @@ static void ssi_put(uint8_t b) {
     REG(SSI_BASE + 0x60) = b;
 }
 static void ssi_done(void) {
+    PERF_T0();
     while (!(REG(SSI_BASE + 0x28) & 0x04)) {
     }
     while (REG(SSI_BASE + 0x28) & 0x01) {
     }
+    PERF_WAITED();
 }
 static void lcd_begin(uint8_t cmd) {
     pa_write(PA5, 0);
@@ -295,11 +307,25 @@ TH_PIX2 static void px_puts(const uint16_t *p, uint32_t n) { // a piece of a row
         }
         return;
     }
+#ifdef OZ_PERF
+    PERF_T0();
+    for (; n; n--) {
+        if (!(REG(SSI_SR) & 0x02)) { // timed only when it is full: a pixel that need not wait costs the same
+            uint32_t w = PERF_CYC;
+            while (!(REG(SSI_SR) & 0x02)) {
+            }
+            ble_perf.wait += PERF_CYC - w;
+        }
+        REG(SSI_DR) = *p++;
+    }
+    PERF_FLUSHED();
+#else
     for (; n; n--) {
         while (!(REG(SSI_SR) & 0x02)) {
         }
         REG(SSI_DR) = *p++;
     }
+#endif
 }
 
 static void px_end(void) {
@@ -330,14 +356,40 @@ TH_DATA static const uint8_t init_table[] = {
 
 static uint32_t win_cols, win_rows;
 
+#define LCD_RESET_MS 120u
+#ifdef BLE
+// The display's reset (high, low, high, each at least LCD_RESET_MS) runs beside the self-test, which looks here about every KB of flash it reads.
+// In RAM: the flash may not be readable at that moment.
+static uint8_t  lcd_phase; // 0 high, 1 low, 2 high, 3 ready for the set-up
+static uint32_t lcd_at;
+static void lcd_reset_step(void) {
+    tick_poll();
+    if (lcd_phase < 3u && ms_now - lcd_at > LCD_RESET_MS) { // more than: the first of these milliseconds was not a whole one
+        lcd_at = ms_now;
+        if (++lcd_phase < 3u) {
+            pa_write(PA2, lcd_phase == 2u);
+        }
+    }
+}
+#define LCD_RESET_STEP() lcd_reset_step()
+#else
+#define LCD_RESET_STEP() tick_poll()
+#endif
+
 TH_CODE static void lcd_init(void) {
     win_cols = win_rows = 0xFFFFFFFFu; // the reset clears the display's window
+#ifdef BLE
+    while (lcd_phase < 3u) { // started in app()
+        lcd_reset_step();
+    }
+#else
     pa_write(PA2, 1);
-    delay_ms(120);
+    delay_ms(LCD_RESET_MS);
     pa_write(PA2, 0);
-    delay_ms(120);
+    delay_ms(LCD_RESET_MS);
     pa_write(PA2, 1);
-    delay_ms(120);
+    delay_ms(LCD_RESET_MS);
+#endif
     const uint8_t *p = init_table;
     while (p < init_table + sizeof(init_table)) {
         if (p[1] == 0xFF) {
@@ -389,7 +441,7 @@ static void lcd_fill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t co
     px_end();
 }
 
-static void lcd_power(int on) {
+TH_CODE static void lcd_power(int on) {
     if (on) {
         lcd_cmd1(0x11, 0);
         delay_ms(50);
@@ -463,14 +515,94 @@ static uint32_t val_at; // ms_now when the PC last sent a value or string
 
 #define TH_W W
 #define TH_H H
+#ifdef OZ_PERF // the same calls, timed (perf.h)
+TH_CODE static void perf_fill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t colour) {
+    PERF_T0();
+    lcd_fill(x, y, w, h, colour);
+    PERF_FLUSHED();
+}
+TH_CODE static void perf_window(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+    PERF_T0();
+    lcd_window(x, y, w, h);
+    px_begin();
+    PERF_FLUSHED();
+}
+TH_CODE static void perf_px_end(void) {
+    PERF_T0();
+    px_end();
+    PERF_FLUSHED();
+}
+TH_CODE static void perf_poll(void) {
+    PERF_T0();
+    uart_rx_poll();
+    ble_perf.poll += PERF_CYC - perf_t;
+}
+#define TH_FILL(x, y, w, h, colour) perf_fill((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h), (colour))
+#define TH_WINDOW(x, y, w, h) perf_window((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h))
+#define TH_PUT(c) px_put((uint16_t)(c))
+#define TH_PUTS(p, n) px_puts((p), (n))
+#define TH_END() perf_px_end()
+#define TH_POLL() perf_poll()
+#elif defined(OZ_MENU) // the page menu: what is drawn can also go into a picture in the PSRAM (snap.h)
+#define SN_BASE(i) (0x22020000UL + (uint32_t)(i) * 0x20000UL) // the album cover lies below
+#define SN_LCD_WINDOW(x, y, w, h) (lcd_window((x), (y), (w), (h)), px_begin())
+#define SN_LCD_PUTS(p, n) px_puts((p), (n))
+#define SN_LCD_END() px_end()
+#define SN_LCD_FILL(x, y, w, h, colour) lcd_fill((x), (y), (w), (h), (colour))
+#include "snap.h"
+#define TH_FILL(x, y, w, h, colour) sn_fill((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h), (colour))
+#define TH_WINDOW(x, y, w, h) sn_window((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h))
+#define TH_PUT(c) sn_put((uint16_t)(c))
+#define TH_PUTS(p, n) sn_puts((p), (n))
+#define TH_END() sn_end()
+#define TH_POLL() uart_rx_poll()
+#else
 #define TH_FILL(x, y, w, h, colour) lcd_fill((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h), (colour))
 #define TH_WINDOW(x, y, w, h) (lcd_window((uint16_t)(x), (uint16_t)(y), (uint16_t)(w), (uint16_t)(h)), px_begin())
 #define TH_PUT(c) px_put((uint16_t)(c))
 #define TH_PUTS(p, n) px_puts((p), (n))
 #define TH_END() px_end()
 #define TH_POLL() uart_rx_poll()
+#endif
+#ifdef OZ_MENU // the album cover too
+#define PIC_WINDOW(x, y, w, h) sn_window((x), (y), (w), (h))
+#define PIC_PUT(c) sn_put(c)
+#define PIC_END() sn_end()
+#else
+#define PIC_WINDOW(x, y, w, h) (lcd_window((x), (y), (w), (h)), px_begin())
+#define PIC_PUT(c) px_put(c)
+#define PIC_END() px_end()
+#endif
 // Theme code runs from flash through the cache (never while the flash is written: uploads run in the main loop
 // only, between draws), leaving the RAM for the code that must not read flash.
+static int rxq_page_key(void);
+#ifdef OZ_MENU
+#define TH_STOP() (page_change || (0 && rxq_page_key())) // a page key opens the menu over the page: the step is finished, or the whole page would be drawn anew
+#else
+#define TH_STOP() (page_change || rxq_page_key()) // a step of what moves ends early: the page is drawn anew anyway
+#endif
+#ifdef OZ_MENU // the looks Glass and Calm of the built-in pages (looks.h)
+static uint8_t ble_psram_ok;
+#define TH_LOOKS
+#define TH_FAR __attribute__((section(".far.looks")))
+#define LK_BSS __attribute__((section(".bss.ble_looks"))) // with the radio's variables: the firmware's own RAM is full
+#define LK_BASE SN_BASE(2)
+#define LK_GRID (SN_BASE(1) + 1024u)
+#define LK_OK() lk_ok()
+#define LK_FAST __attribute__((section(".low.text"), noinline, optimize("O2", "no-tree-loop-distribute-patterns", "no-tree-vectorize"))) // with the menu's (menu_hw.h)
+TH_CODE static int mn_load(void);
+TH_CODE static int lk_ok(void) { // the PSRAM works and the fast code is in its place
+    static uint8_t in;
+    in = in || (ble_psram_ok && mn_load());
+    return in;
+}
+#define LK_PIX(x, y) ((volatile uint16_t *)SN_BASE(0))[(TH_W - 1u - (x)) * SN_LINE + (y)]
+#define LK_HOME_BEGIN() \
+    uint8_t lk_m = sn_mode, lk_p = sn_pic; \
+    sn_mode = SN_ONLY; \
+    sn_pic  = 0
+#define LK_HOME_END() (sn_mode = lk_m, sn_pic = lk_p)
+#endif
 #define TH_BSS __attribute__((section(".bss.zz_spectrum"))) // after the other variables: they keep their short offsets
 #include "theme.h"
 static struct th_state ths; // what the theme's widgets show: status, clock, and the values and strings from the PC
@@ -636,14 +768,43 @@ TH_CODE static void send_info(void) { // answer to 0xFB: same length as the stoc
 
 static uint32_t play_stats(void);
 static uint32_t play_counts(void);
+#ifdef OZ_FWUP // a new firmware while this one runs (fwup.h)
+#define FWU_RAM 0x1100C000UL // the notifications' RAM: the ROM and the radio leave it alone (docs/screen-ram-clock.md). The code (screen_ble.ld, .fwup)
+#define FWU_BUF (FWU_RAM + 0x1000UL) // and one sector
+#define FWU_BSS __attribute__((section(".bss.ble_fwup")))
+#define FWU_COLD TH_CODE
+#define FWU_CODE __attribute__((section(".fwup.text"), noinline))
+#define FWU_BOOT __attribute__((section(".boot.fwup"), noinline)) static
+#define FWU_ALLOWED() (!ble_origin) // over the cable only
+#define FWU_OPEN() (ROM_CACHE_OFF(), REG(ROM_FLASH_HOOK) = 0)
+#define FWU_RESET() \
+    do { \
+        ROM_CACHE_ON(1); \
+        __asm__ volatile("dsb" ::: "memory"); \
+        REG(0xE000ED0CUL) = 0x05FA0004UL | (REG(0xE000ED0CUL) & 0x700u); \
+        for (;;) { \
+        } \
+    } while (0)
+#endif
 #include "oza_upload.h"
 
 // ---------------------------------------------------------------- toasts and the screen's own timer
 
 static uint32_t toast_until;
+#ifdef OZ_MENU
+static uint8_t mn_want, mn_save; // the page menu's look: bit 0 the layout (0 list, 1 knob), bits 1 to 3 the signs (menu.h, MN_I_LINE), bits 4 and 5 th_look; it has to be stored (command 0x74, mn_keep)
+#endif
 static uint8_t  toast_on, toast_flags = 0x02; // auto toasts: bit 0 layer change, bit 1 low battery (command 0x74)
 
+#ifdef OZ_MENU
+static int mn_shown(void); // menu.h
+#endif
 TH_CODE static void toast_show(const char *text, uint32_t secs) {
+#ifdef OZ_MENU
+    if (mn_shown()) {
+        return; // no banner over the menu
+    }
+#endif
     if (!power_on || up.active || page == 1 || page == PAGE_UPLOAD) {
         return; // not over a picture, an upload or a dark screen
     }
@@ -742,16 +903,20 @@ TH_CODE static void timer_task(void) {
 TH_CODE static void handle_art(const uint8_t *p, uint16_t n) {
     uint32_t x = (uint32_t)p[1] << 8 | p[2], y = (uint32_t)p[3] << 8 | p[4], w = p[5], h = p[6];
     uint32_t tp = page ? page - 1u : 0u;
+#ifdef OZ_MENU
+    if (mn_shown()) {
+        return;
+    }
+#endif
     if (n < 8 || !w || !h || n != 7u + 2u * w * h || x + w > TH_W || y + h > TH_H || !page || up.active || toast_on ||
         !power_on || tp < th_pages || tp - th_pages >= th_nb || th_bk[tp - th_pages] != 3) {
         return;
     }
-    lcd_window((uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h);
-    px_begin();
+    PIC_WINDOW((uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h);
     for (uint32_t i = 0; i < 2u * w * h; i += 2) {
-        px_put((uint16_t)(p[7 + i] << 8 | p[8 + i])); // big-endian from the PC
+        PIC_PUT((uint16_t)(p[7 + i] << 8 | p[8 + i])); // big-endian from the PC
     }
-    px_end();
+    PIC_END();
 }
 
 // Album cover kept by the screen in the RAM above the stack, usable once the self-test found that RAM good: 256 RGB565
@@ -793,7 +958,9 @@ TH_CODE static void cover_paint(void) {
     if (!cover_id || !builtin_shown(3)) {
         return;
     }
+#ifndef OZ_MENU
     lcd_window(COVER_X, COVER_Y, COVER, COVER);
+#endif
 #ifdef BLE
     uint16_t colour[256]; // a PSRAM read is slow: the colours once, then one word of numbers for four pixels
     for (uint32_t i = 0; i < 256u; i++) {
@@ -801,22 +968,33 @@ TH_CODE static void cover_paint(void) {
     }
     uint32_t four = 0;
 #endif
+#ifdef OZ_MENU
+    uint32_t round = lk_on, left = round ? 9u : COVER_X; // in a look it stands on the left, with round corners (looks.COVER_X)
+    PIC_WINDOW(left, COVER_Y, COVER, COVER);
+#else
     px_begin();
+#endif
     for (uint32_t i = 0; i < COVER * COVER; i++) {
 #ifdef BLE
         if (!(i & 3u)) {
             four = REG(COVER_RAM + 512u + i);
         }
-        px_put(colour[(four >> (8u * ((i & 3u) ^ 1u))) & 0xFFu]);
+        uint16_t c = colour[(four >> (8u * ((i & 3u) ^ 1u))) & 0xFFu];
+#ifdef OZ_MENU
+        if (round) {
+            c = lk_corner(c, (int32_t)(i % COVER), (int32_t)(i / COVER), left, COVER_Y, COVER);
+        }
+#endif
+        PIC_PUT(c);
 #else
         uint32_t two = ((volatile uint16_t *)COVER_RAM)[256u + i / 2u];
-        px_put(((volatile uint16_t *)COVER_RAM)[i & 1u ? two & 0xFFu : two >> 8]);
+        PIC_PUT(((volatile uint16_t *)COVER_RAM)[i & 1u ? two & 0xFFu : two >> 8]);
 #endif
         if ((i & 63u) == 0) {
             uart_rx_poll(); // keep the keyboard's bytes flowing
         }
     }
-    px_end();
+    PIC_END();
 }
 
 TH_CODE static void cover_write(const uint8_t *p, uint16_t n, uint32_t ram_ok) {
@@ -933,7 +1111,21 @@ TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
         } else if (n >= 10) {
             mask |= (uint16_t)(p[9] & 0x07u) << 7;
         }
+#ifdef OZ_MENU
+        if (n >= 10 && (p[9] & 8u)) { // the page menu's layout: bit 4 = knob, else list, bits 5 to 7 = the signs. Not given by older apps
+            uint8_t want = (uint8_t)((mn_want & 0x30u) | (p[9] >> 4 & 15u));
+            mn_save |= want != mn_want;
+            mn_want = want;
+        }
         int changed = th_bmask != mask;
+        if (n >= 11 && (p[10] & 0x80u) && (p[10] & 3u) < 3u && (p[10] & 3u) != th_look) { // the look of the built-in pages
+            th_look = p[10] & 3u;
+            mn_want = (uint8_t)((mn_want & 15u) | th_look << 4);
+            mn_save = changed = 1;
+        }
+#else
+        int changed = th_bmask != mask;
+#endif
         th_bmask    = mask;
         if (n >= 3) {
             toast_flags = p[2];
@@ -950,7 +1142,7 @@ TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
         if (page != 1 && page != PAGE_UPLOAD && page > th_page_total()) {
             page = 0;
         }
-        page_change = page != 1 && page != PAGE_UPLOAD;
+        page_change |= page != 1 && page != PAGE_UPLOAD;
     }
 }
 
@@ -1008,6 +1200,16 @@ TH_CODE static void handle_values(uint8_t cmd, const uint8_t *p, uint16_t n) {
 }
 
 static void handle_fast(const uint8_t *p, uint16_t n);
+#ifdef OZ_MENU
+static int      mn_key_in(uint8_t dir);
+static uint32_t mn_command(uint32_t n);
+static void     mn_drop(void);
+#endif
+#ifdef OZ_ROMUPD // into the boot ROM for an update without cutting the power (every BLE=1 build; ROMUPD=no leaves it out)
+#define TR_COLD TH_CODE
+#include "to_rom.h"
+#define TR_BUSY() (up.active || up_cmd || ble_up || link_speed)
+#endif
 #ifdef BLE
 static uint8_t pv_buf[48], pv_cmd; // a key pairing frame from the keyboard, handled by ble_task (never from the radio)
 static uint16_t pv_len;
@@ -1064,6 +1266,14 @@ TH_CODE static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         handle_fast(p, n);
         return;
     }
+#ifdef OZ_ROMUPD
+    if (cmd == TR_CMD) {
+        if (!ble_origin) { // never from the radio (its list of commands does not have it either)
+            send_reply(TR_CMD, tr_request(p, n, TR_BUSY(), ms_now), 0);
+        }
+        return;
+    }
+#endif
     if (cmd == 0x76) {
         handle_art(p, n);
     }
@@ -1085,11 +1295,19 @@ TH_CODE static void handle_frame(uint8_t cmd, const uint8_t *p, uint16_t n) {
         clk.day        = p[5];
         clk.weekday    = p[9];
         dirty_time = 1;
+#ifdef OZ_MENU
+    } else if (cmd == 0x39 && n >= 2 && mn_shown() && mn_key_in(p[1])) { // an open menu has every key first: over the notifications page its press is not theirs
+#endif
     } else if (cmd == 0x39 && n >= 2 && nt_nav(p[1])) { // reading the notifications
+#ifdef OZ_MENU
+    } else if (cmd == 0x39 && n >= 2 && mn_key_in(p[1])) { // the page menu
+#endif
+    } else if (cmd == 0x39 && n >= 2 && nav_home(p[1])) { // 5: home at once
     } else if (cmd == 0x39 && n >= 2 && (p[1] == 1 || p[1] == 2) && !up.active) {
         uint8_t pages = (uint8_t)(th_page_total() + 1u); // status, picture, and the theme's other pages
         page          = p[1] == 1 ? (uint8_t)((page + 1u) % pages) : (uint8_t)((page + pages - 1u) % pages);
         page_change   = 1;
+        PERF_NAV();
     } else if (cmd == 0x70 || cmd == 0x71) {
         handle_values(cmd, p, n);
     } else if (cmd == 0x77) { // backlight brightness: 00 percent (0xFF = ask), see bright.h
@@ -1142,12 +1360,14 @@ static void rx_byte(uint8_t b) {
 #define RXQ_SIZE 512u
 #define RX_HW_READY() (REG(UART0_BASE + 0x14) & 0x01)
 #define RX_HW_BYTE() REG(UART0_BASE)
-#define RX_NOW ms_now
+#define RX_NOW tick_now(CYCLES())
 #define RX_DROP_HALF() (rx.have = 0)
 #define RX_BYTE(b) rx_byte(b)
+#define RXQ_COLD TH_CODE
 #include "rx_ring.h"
 
 static void uart0_isr(void) {
+    PERF_RX();
     if ((REG(UART0_BASE + 0x08) & 0x0Fu) == 0x07u) { // busy detect (a line setting written while busy)
         (void)REG(UART0_BASE + 0x7C);
     }
@@ -1296,7 +1516,9 @@ TH_CODE static uint32_t dma_fill(uint16_t colour, uint32_t n) {
         REG(DMA_CLEAR_BLOCK) = 1;
         REG(DMA_CLEAR_ERR)   = 1;
         REG(DMA_CHEN)        = 0x101; // enable channel 0 (bit 8 = write enable)
-        uint32_t t0          = ms_now;
+        tick_poll(); // the clock may be behind (the start's checks, a large theme): that is not this transfer's time
+        uint32_t t0 = ms_now;
+        PERF_T0();
         while (REG(DMA_CHEN) & 1u) {
             uart_rx_poll(); // keeps the clock and the receive ring going; frames wait (pixel stream)
             if (ms_now - t0 > 100u) {
@@ -1308,6 +1530,7 @@ TH_CODE static uint32_t dma_fill(uint16_t colour, uint32_t n) {
                 return 0;
             }
         }
+        PERF_WAITED();
         n -= 2u * words;
     }
     REG(SSI_DMACR) = 0;
@@ -1370,11 +1593,10 @@ static uint32_t test_report(void) {
 HI_CODE static void clk_set(uint32_t select, uint32_t mhz) {
     uint32_t primask;
     __asm__ volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
+    tick_poll();
     ROM_SET_PCLK(select);
     __asm__ volatile("dsb\n isb" ::: "memory");
-    clk_mhz       = mhz;
-    REG(SYST_RVR) = mhz * 1000u - 1u;
-    REG(SYST_CVR) = 0;
+    tick_clock(mhz);
     __asm__ volatile("msr primask, %0" ::"r"(primask) : "memory");
 }
 
@@ -1402,7 +1624,7 @@ HI_CODE static uint32_t clk_flash_sum(void) {
     for (uint32_t a = 0; a < 0x26000u; a += 4u) {
         sum = (sum << 1 | sum >> 31) + REG(XIP + a);
         if (!(a & 0x3FFu)) {
-            tick_poll();
+            LCD_RESET_STEP();
         }
     }
     return sum;
@@ -1506,7 +1728,11 @@ TH_CODE static void clk_normal(void) { // back to 48 MHz (clk_set is in place wh
     }
 }
 
-#define CLK_AUTO_MS 1500u
+#ifdef BLE
+#define CLK_AUTO_MS 100u // the self-test is done by then, and so is the radio's start (ble_start waits for every answer)
+#else
+#define CLK_AUTO_MS 1500u // the self-test runs then, with the page up
+#endif
 static uint8_t  clk_auto = 1; // go to 96 MHz when it is allowed
 static uint32_t clk_at;       // not before this time (ms_now)
 
@@ -1519,6 +1745,9 @@ TH_CODE static void self_test(void) {
 #endif
     cover_id = 0; // the test writes over it and the pages
     pc_pages_drop();
+#ifdef OZ_MENU
+    mn_drop();
+#endif
     rest_ok        = ram_test_rest(REST_WORDS) == REST_WORDS;
     uint32_t words = (HI_RAM_END - HI_RAM) / 4u, bad = ram_test(words);
     test_result = bad == words ? 3u : 1u | (bad / 256u) << 24;
@@ -1535,6 +1764,23 @@ TH_CODE static void self_test(void) {
 #endif
     bl_apply(); // the backlight PWM follows the clock
 }
+
+#ifdef OZ_ROMUPD
+// The same reset request the boot ROM uses itself. Before it: the clock and the flash set-up the ROM knows, and the line's last bit sent.
+TH_CODE static void to_rom(void) {
+    clk_normal();
+    if (fl_mode) {
+        fl_switch(0, 0);
+    }
+    while (!(REG(UART0_BASE + 0x14) & 0x40)) {
+    }
+    __asm__ volatile("cpsid i\n dsb" ::: "memory");
+    REG(0xE000ED0CUL) = 0x05FA0004UL | (REG(0xE000ED0CUL) & 0x700u);
+    __asm__ volatile("dsb" ::: "memory");
+    for (;;) {
+    }
+}
+#endif
 
 // Main loop, display on, no upload: to 96 MHz, with the self-test the first time after the start.
 TH_CODE static void clk_task(void) {
@@ -1596,10 +1842,32 @@ TH_CODE __attribute__((optimize("O2"))) static uint32_t speed_test(uint32_t what
     return (REG(0xE0001004UL) - t0) / clk_mhz;
 }
 
+#ifdef OZ_PERF
+TH_CODE static uint32_t perf_marks(int heap) { // the patterns of ble_bringup, counted as command 0xE2 of the radio does
+    if (heap) {
+        return ble_words_touched((const uint32_t *)ble_heap_start, __ble_mem_end, 0xA5A5A5A5UL, 0) | ble_heap_size << 16;
+    }
+    const uint32_t *low = (const uint32_t *)__ble_stack_low;
+    return (ble_words_touched(low, low + 0x1C00u / 4u, 0xA5A5A5A5UL, 1) + 0x400u) | 0x2000u << 16;
+}
+#endif
+
 TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
     if (n < 2) {
         return;
     }
+#ifdef OZ_PERF
+    if (p[1] == 0xF3 && n >= 3) {
+        send_reply(0x78, 0, perf_command(p[2]));
+        return;
+    }
+#endif
+#ifdef OZ_MENU
+    if (p[1] == 0xF2 && n >= 3) {
+        send_reply(0x78, 0, mn_command(p[2]));
+        return;
+    }
+#endif
     if (p[1] >= 0xFB && p[1] <= 0xFD) { // FB: back to 48 MHz, FC: run the self-test, FD: its last result
         if (p[1] != 0xFD && up.active) {
             send_reply(0x78, 1, test_report()); // not during an upload
@@ -1637,6 +1905,9 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
         uint32_t r = 0;
         if (p[1] == 0xF7) { // it writes over the notifications
             pc_pages_drop();
+#ifdef OZ_MENU
+            mn_drop(); // and over what the menu has there
+#endif
             r           = ram_test_rest(REST_WORDS);
             rest_ok     = r == REST_WORDS;
             page_change = 1;
@@ -1727,6 +1998,9 @@ TH_CODE static void draw_status(int all) {
     t->ms = ms_now;
     t->tsecs = timer_shown_secs();
     t->tmode = tm.mode;
+#ifdef TH_LOOKS
+    t->ttotal = tm.mode >= 2 ? tm.target_s : 0u;
+#endif
     t->flags = ths.flags;
     uint8_t tp = page == 0 ? 0 : (uint8_t)(page - 1u); // the theme page this page shows
     if (clk.sod >= 0) {
@@ -1756,51 +2030,37 @@ TH_CODE static void draw_status(int all) {
     th_draw(t, tp, all);
 }
 
+#ifdef OZ_MENU
+#include "menu_hw.h"
+
+// How often the display refreshes: 60.1 a second while the keyboard has USB power, 47.1 on battery (the start-up table's, as the stock
+// firmware has it). Two bytes of register C4 are the empty lines around the picture: a refresh takes 0.0370 ms x (320 + both, without
+// their bit 7), measured (docs/screen-mcu-analysis.md, question 4).
+static uint8_t hz_fast;
+
+TH_CODE static void hz_task(void) { // main loop only: no pixel stream and no DMA runs here
+    uint8_t want = st.have_status && st.charge;
+    if (want == hz_fast || mn_state != MN_SHUT || up.active) {
+        return;
+    }
+    hz_fast        = want;
+    uint8_t blank  = want ? 0xC1 : 0xFF;
+    uint8_t c4[12] = {0x00, 0x13, 0xA0, 0x79, blank, blank, 0x16, 0x79, 0x0B, 0x0A, 0x16, 0x82};
+    lcd_cmd1(0xDE, 0x00); // the first page of registers
+    lcd_cmd(0xC4, c4, sizeof(c4));
+    mn_te_us = mn_te_tries = 0; // the menu measures it again
+}
+#endif
+
 TH_CODE static void load_theme(void) {
+    if (!th_valid(FL_PTR(THEME_ADDR), THEME_AREA) && th_valid(FL_PTR(THEME_OLD), THEME_OLD_AREA)) {
+        th_use(FL_PTR(THEME_OLD), THEME_OLD_AREA); // sent before the areas moved (oza_upload.h)
+        return;
+    }
     th_use(FL_PTR(THEME_ADDR), THEME_AREA);
 }
 
 // ---------------------------------------------------------------- picture page
-
-#define STILL_ADDR 0xA00000UL
-#define ANIM_ADDR 0xA4C000UL
-#define ANIM_AREA 0x5A4000UL
-#define FRAME_BYTES (W * H * 2u)
-
-TH_CODE static const uint8_t *anim_frame(uint32_t n, uint32_t *count) { // NULL if there is no animation
-    const uint8_t *h      = (const uint8_t *)(XIP + ANIM_ADDR);
-    uint32_t       offset = h[0x168] | (uint32_t)h[0x169] << 8 | (uint32_t)h[0x16A] << 16 | (uint32_t)h[0x16B] << 24;
-    uint32_t       frames = h[0x193];
-    if (frames == 0 || frames == 0xFF || offset < 0x19C || offset + frames * FRAME_BYTES > ANIM_AREA) {
-        return 0;
-    }
-    *count = frames;
-    return h + offset + (n % frames) * FRAME_BYTES;
-}
-
-TH_CODE static int still_present(void) {
-    const uint32_t *w = (const uint32_t *)(XIP + STILL_ADDR);
-    for (int i = 0; i < 64; i++) {
-        if (w[i] != 0xFFFFFFFFu) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-// Streams one stored frame (little-endian RGB565) to the display; returns early if the page or power changes.
-static void draw_frame(const uint8_t *f) {
-    lcd_window(0, 0, W, H);
-    px_begin();
-    for (uint32_t row = 0; row < H; row++) {
-        const uint8_t *r = f + row * W * 2u;
-        for (uint32_t i = 0; i < W * 2u; i += 2) {
-            px_put((uint16_t)(r[i + 1] << 8 | r[i])); // stored little-endian
-        }
-        uart_rx_poll(); // only collects bytes: frames wait for the end of the picture
-    }
-    px_end();
-}
 
 // ---------------------------------------------------------------- OZA1 animations (docs/screen-animation-format.md)
 
@@ -1816,13 +2076,19 @@ static struct {
     uint32_t       frames, cur, next_at;
 } oza;
 
+TH_CODE static int oza_fits(const struct oza_header *h) {
+    return h->magic == OZA_MAGIC && h->header_size == 64 && h->width == W && h->height == H && h->frames != 0 && h->colours != 0 &&
+           h->colours <= 256 && h->total >= 64 && h->total <= OZA_AREA && h->palette <= h->total && 2u * h->colours <= h->total - h->palette &&
+           h->table <= h->total && 8u * h->frames <= h->total - h->table && h->key < h->total;
+}
+
 TH_CODE static int oza_open(void) {
     const struct oza_header *h = (const struct oza_header *)(XIP + OZA_ADDR);
-    if (h->magic != OZA_MAGIC || h->header_size != 64 || h->width != W || h->height != H || h->frames == 0 ||
-        h->colours == 0 || h->colours > 256 || h->total < 64 || h->total > OZA_AREA || h->palette > h->total ||
-        2u * h->colours > h->total - h->palette || h->table > h->total || 8u * h->frames > h->total - h->table ||
-        h->key >= h->total) {
-        return 0;
+    if (!oza_fits(h)) {
+        h = (const struct oza_header *)(XIP + OZA_OLD); // sent before the areas moved (oza_upload.h)
+        if (!oza_fits(h)) {
+            return 0;
+        }
     }
     oza.base   = (const uint8_t *)h;
     oza.end    = oza.base + h->total;
@@ -1896,11 +2162,13 @@ static void oza_task(int first) {
     }
     uint32_t j = oza.cur + 1u >= oza.frames ? 0u : oza.cur + 1u; // entry j changes frame j-1 into frame j
     uint32_t t0 = REG(DWT_CYCCNT);
+    PERF_BEGIN();
     if (!oza_draw(oza_frame_offset(j))) {
         page_change = 1; // the display no longer holds frame j-1: redraw from the key frame
         return;
     }
     uint32_t took = (REG(DWT_CYCCNT) - t0) / (clk_mhz * 100u);
+    PERF_END(PK_ANIM);
     oza.cur = j;
     uint32_t d = oza_delay(j);
     play_stat.sum += took;
@@ -1913,10 +2181,7 @@ static void oza_task(int first) {
     }
 }
 
-static uint32_t anim_n, anim_at;
-
-static void picture_task(int first) {
-    uint32_t count = 0;
+TH_CODE static void picture_task(int first) { // (in flash: the RAM is nearly full, and the decoder stays there)
     if (first) {
         oza_ok = oza_open();
     }
@@ -1924,48 +2189,121 @@ static void picture_task(int first) {
         oza_task(first);
         return;
     }
-    if (still_present()) {
-        if (first) {
-            draw_frame((const uint8_t *)(XIP + STILL_ADDR));
-        }
+    if (!first) {
         return;
     }
-    const uint8_t *f = anim_frame(anim_n, &count);
-    if (!f) {
-        if (first) {
-            lcd_fill(0, 0, W, H, BLACK);
-            draw_text(52, 74, "NO PICTURE", 4, GREY, BLACK);
-        }
+#ifdef TH_LOOKS
+    struct th_state s;
+    th_state_basic(&s, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0);
+    if (th_look == 1u && LK_OK()) {
+        lk_grid();
+    }
+    if (lk_extra(LK_NOTHING, &s, 1)) {
         return;
     }
-    if (!first && ms_now - anim_at < 100u) {
-        return;
-    }
-    anim_at = ms_now;
-    draw_frame(f);
-    anim_n = (anim_n + 1) % count;
+#endif
+    lcd_fill(0, 0, W, H, BLACK);
+    draw_text(52, 74, "NO PICTURE", 4, GREY, BLACK);
 }
 
 // ---------------------------------------------------------------- upload page
 
 static uint16_t up_bar; // pixels of the progress bar drawn
 
+#ifdef TH_LOOKS
+TH_CODE static void up_ready(void) { // before an upload begins: it erases the theme, and Glass needs its status page
+    if (up_cmd != 0x60) {
+        return;
+    }
+    mn_stop(); // an upload takes the screen
+    if (th_look == 1u && !lk_grid_ok && !up.active && LK_OK()) {
+        lk_grid();
+        page_change = 1; // whatever becomes of the upload, the page that is shown has to be drawn anew
+    }
+}
+
+TH_CODE static int look_upload(int first) { // the same page in a look (looks.h)
+    uint32_t pct = up.total ? 100u * up.next / up.total : 0; // next < 0x940000: no overflow
+    if (!first && lk_on && pct == up_bar) {
+        return 1;
+    }
+    struct th_state s;
+    th_state_basic(&s, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0);
+    s.val[32] = (int16_t)pct;
+    s.valid   = 1ull << 32;
+#ifdef OZ_FWUP
+    if (fwu_size) {
+        return lk_extra(LK_INSTALL, &s, first);
+    }
+#endif
+    th_cat(s.str[5], up.target == 1 ? "Uploading theme" : up.target == 2 ? "Uploading firmware" : "Uploading picture", s.str[5] + TH_TEXT_MAX);
+    up_bar = (uint16_t)pct; // here: the per cent that is shown
+    return lk_extra(LK_UPLOAD, &s, first);
+}
+#endif
+
 TH_CODE static void draw_upload(int first) {
+#ifdef TH_LOOKS
+    if (look_upload(first)) {
+        return;
+    }
+#endif
     if (first) {
         lcd_fill(0, 0, W, H, BLACK);
+#ifdef OZ_FWUP
+        draw_text(52, 40, fwu_size ? "INSTALLING" : "UPLOADING", 4, CYAN, BLACK);
+#else
         draw_text(52, 40, "UPLOADING", 4, CYAN, BLACK);
+#endif
         lcd_fill(18, 100, 284, 2, GREY);
         lcd_fill(18, 122, 284, 2, GREY);
         lcd_fill(18, 100, 2, 24, GREY);
         lcd_fill(300, 100, 2, 24, GREY);
         up_bar = 0;
     }
-    uint16_t w = up.total ? (uint16_t)(276u * up.next / up.total) : 0; // next <= 0x2B0000: no overflow
+    uint16_t w = up.total ? (uint16_t)(276u * up.next / up.total) : 0; // next < 0x940000: no overflow
     if (w > up_bar) {
         lcd_fill((uint16_t)(22 + up_bar), 104, (uint16_t)(w - up_bar), 16, GREEN);
         up_bar = w;
     }
 }
+
+#ifdef OZ_FWUP
+static uint16_t fwu_colour FWU_BSS, fwu_x FWU_BSS;
+static uint8_t  fwu_y FWU_BSS, fwu_h FWU_BSS;
+
+// The bar during the copy: a column at a time (lcd_fill uses nothing outside the RAM for fewer than 64 pixels), round at both ends.
+FWU_CODE static void fwu_bar(uint32_t done, uint32_t all) {
+    uint32_t to = 276u * (done >> 12) / (all >> 12);
+    for (; fwu_x < to; fwu_x++) {
+        uint32_t end = fwu_x < 138u ? fwu_x : 275u - fwu_x, cut = fwu_h > 8u || end > 1u ? 0u : 2u - end;
+        lcd_fill((uint16_t)(22u + fwu_x), (uint16_t)(fwu_y + cut), 1, (uint16_t)(fwu_h - 2u * cut), fwu_colour);
+    }
+}
+
+extern uint32_t __fwup_start[], __fwup_end[], __fwup_load[];
+
+TH_CODE static void fwu_go(void) { // the main loop, once the PC has its answer: does not come back
+    clk_normal();
+    draw_upload(1);
+    fwu_colour = lk_on == 1u ? 0x9ED8u : lk_on ? 0x8E77u : GREEN; // the accent of the look (looks.py)
+    fwu_y      = lk_on ? 126u : 104u;
+    fwu_h      = lk_on ? 8u : 16u;
+    fwu_x      = 0;
+    if (fl_mode) {
+        fl_switch(0, 0);
+    }
+    while (!(REG(UART0_BASE + 0x14) & 0x40)) {
+    }
+    __asm__ volatile("cpsid i\n dsb" ::: "memory"); // the radio falls silent with it
+    for (uint32_t *s = __fwup_load, *d = __fwup_start; d < __fwup_end;) {
+        *d++ = *s++;
+    }
+    __asm__ volatile("dsb\n isb" ::: "memory");
+    void (*volatile copy)(uint32_t, fwu_tick_fn) = fwu_copy;
+    copy(fwu_size, fwu_bar);
+}
+#endif
 
 // ---------------------------------------------------------------- main
 
@@ -1991,11 +2329,17 @@ TH_CODE static void pages_task(void) {
         dirty_status = dirty_time = 0;
         last_sec                  = sec;
         last_tick                 = tick;
+        PERF_BEGIN();
         draw_status(0); // only the widgets whose text changed are drawn
+        PERF_END(PK_WIDGETS);
     }
     uint32_t step = th_motion_at, t0 = REG(0xE0001004UL);
-    th_motion(page ? (uint8_t)(page - 1u) : 0, ms_now, 0);
+    PERF_BEGIN();
+    if (th_motion(page ? (uint8_t)(page - 1u) : 0, ms_now, 0)) {
+        page_change = 1; // it ended early, half drawn: the whole page follows at once
+    }
     if (step != th_motion_at) {
+        PERF_END(PK_STEP);
         t0         = (REG(0xE0001004UL) - t0) / (clk_mhz * 100u);
         step_last  = (uint16_t)(t0 > 0xFFFFu ? 0xFFFFu : t0);
         step_worst = step_last > step_worst ? step_last : step_worst;
@@ -2015,8 +2359,6 @@ TH_CODE __attribute__((noinline)) static void bl_fade(uint32_t from, uint32_t to
         delay_ms(FADE_STEP_MS);
     }
 }
-
-static void lcd_power(int on);
 
 // Display and backlight on or off with a fade: on = the display comes on dim and the light fades in (also the start);
 // off = the light fades out, then the display goes off, and the brightness is remembered. No fade while a theme is written.
@@ -2051,9 +2393,15 @@ TH_CODE __attribute__((noinline)) static void boot_light(void) { // the start: t
 // is allowed to interrupt only here. It sleeps with interrupts masked (a pending one still ends WFI), clears SysTick's
 // pending bit and unmasks: the UART and radio handlers then run at once, and no SysTick handler or vector is needed.
 // What is polled therefore waits at most 1 ms. The cycle counter may stop in sleep: nothing that spans a sleep uses it.
-#define SCB_ICSR 0xE000ED04UL // bit 25: clear a pending SysTick
+#define SCB_ICSR 0xE000ED04UL // bit 25: clear a pending SysTick, bit 26: it is pending
 #define SCB_SCR 0xE000ED10UL  // bit 2: deep sleep (kept off)
 TH_CODE __attribute__((noinline)) static void cpu_idle(void) {
+    PERF_BUSY();
+#ifdef OZ_MENU
+    if (mn_state == MN_MOVE) {
+        return;
+    }
+#endif
     if (!(fast_mode & FM_IRQ) || up.active || up_cmd || rxq_head != rxq_tail) {
         return; // without the receive interrupt the UART is polled: never sleep then
     }
@@ -2065,9 +2413,13 @@ TH_CODE __attribute__((noinline)) static void cpu_idle(void) {
     __asm__ volatile("cpsid i" ::: "memory");
     REG(SCB_SCR) &= ~4u;
     REG(SYST_CSR) = 7; // the millisecond interrupts while we sleep
-    tick_poll();       // one that passed already is counted (one from here on is pending: WFI returns at once)
-    if (rxq_head == rxq_tail) {
+    tick_poll();
+    if (rxq_head == rxq_tail && !(REG(SCB_ICSR) & 1u << 26)) { // round since the line before: no sleep, the next look counts it
+        PERF_SLEEP();
         __asm__ volatile("dsb\n wfi\n isb" ::: "memory");
+        PERF_WOKE();
+        uint32_t phase = tick_read(); // before the pending bit (tick.h)
+        tick_slept(phase, REG(SCB_ICSR) & 1u << 26, CYCLES());
     }
     REG(SYST_CSR) = 5;
     REG(SCB_ICSR) = 1u << 25;
@@ -2083,14 +2435,27 @@ TH_CODE __attribute__((noinline)) static void app(void) {
     uart_puts("v5A");
     uart_keep_slow_divider();
     clock_setup();
+    PERF_START();
     uart_putc('B');
     gpio_setup();
     ssi_setup();
     dma_setup();
+#ifdef BLE
+    irq_rx(fast_mode & FM_IRQ); // before the waits: what the keyboard sends meanwhile is kept
+    pa_write(PA2, 1);
+    tick_poll();
+    lcd_at = ms_now; // the display's reset begins (lcd_reset_step)
+    ble_psram_ok = (uint8_t)ble_psram_up();
+    self_test(); // before the radio exists, and while the display has to be waited for anyway: the first page is drawn at 96 MHz
+    clk_auto = clk_mhz == 96u;
+    PERF_BOOT(4);
     lcd_init();
-    REG(0xE000EDFCUL) |= 1u << 24; // trace on: the cycle counter times the page draws (0x78 00 FE)
-    REG(0xE0001000UL) |= 1u;
+    PERF_BOOT(0);
+#else
+    lcd_init();
+    PERF_BOOT(0);
     irq_rx(fast_mode & FM_IRQ);
+#endif
     uart_putc('c'); // progress letters: a boot capture shows how far the start-up got
     load_theme();
     uart_putc('d');
@@ -2101,24 +2466,31 @@ TH_CODE __attribute__((noinline)) static void app(void) {
         th_page_paint(0);
     }
     uart_putc('e');
-    boot_light();
-    uart_puts("C\r\n");
+    PERF_BOOT(1);
     if (page) {
         page_change = 1;
     } else {
         draw_status(1);
     }
+    PERF_BOOT(3);
+    boot_light(); // over the finished page
+    PERF_BOOT(2);
+    uart_puts("C\r\n");
 #ifdef BLE
-    ble_psram_ok = (uint8_t)ble_psram_up();
-    self_test(); // before the radio exists; then the radio starts at 48 MHz and clk_task goes to 96 again
-    clk_auto = clk_mhz == 96u;
-    clk_normal();
+    clk_normal(); // the radio starts at 48 MHz; clk_task goes to 96 again
     ble_keys_ok = oks_open(&ble_keys, &ble_flash) == OKS_OK && oks_boot(&ble_keys) != 0; // before the radio: counts this start
+#ifdef OZ_MENU
+    mn_want = ble_keys.pref < 48u ? ble_keys.pref : 0x10u; // nothing chosen yet: glass
+    th_look = mn_want >> 4;
+#endif
     oprx_init(&ble_pv);
     ble_start(); // the radio: advertises, the authenticated link, SET_TIME and SHOW_TOAST (a failure leaves the screen as it is)
 #endif
 
+    tick_poll();
     clk_at = ms_now + CLK_AUTO_MS;
+    th_motion_resume(ms_now); // the light and the radio took their time: what moves starts where the page shows it
+    PERF_BOOT(5);
     for (;;) {
         cpu_idle();
         uart_rx_poll();
@@ -2129,8 +2501,13 @@ TH_CODE __attribute__((noinline)) static void app(void) {
                 ozl_result(&ble_oza, 0x7D, OZL_S_OK, via_buf, 32u);
             }
         }
+#ifdef OZ_MENU
+        up_ready();
+#endif
         if (ble_up) { // before the cable paths below: its answer goes back over the radio
             ble_up_run();
+            tick_poll();
+            up.at = ms_now;
             continue;
         }
 #endif
@@ -2140,26 +2517,47 @@ TH_CODE __attribute__((noinline)) static void app(void) {
                 pc_page_command(q, up_len);
                 continue;
             }
-            if (up_cmd == 0x60 || (up_cmd == 0x63 && (q[1] == 2 || q[1] == 3))) {
+            if (up_cmd == 0x60 || (up_cmd == 0x63 && (q[1] == 2 || q[1] == 3 || q[1] == 8))) {
                 clk_normal(); // flash is erased and written at the proven clock only
                 clk_at = ms_now + 1000u;
             }
             upload_command();
+            tick_poll(); // erasing can take part of a second: the time-outs of the link and of the upload begin when it is done
+            link_at = up.at = ms_now;
+#ifdef OZ_FWUP
+            if (fwu_size) {
+                fwu_go();
+            }
+#endif
             continue;
         }
         link_task();
+#ifdef OZ_ROMUPD
+        if (tr_due(ms_now, rxq_at, TR_BUSY() || rxq_head != rxq_tail)) {
+            to_rom();
+        }
+#endif
         clk_task();
         if (up.active && ms_now - up.at > 15000u) {
             upload_stop(0); // the PC went quiet: give up, keep the flash protected
         }
+#ifdef OZ_FWUP
+        if (page == PAGE_UPLOAD && !up.active && ms_now - up.at > 15000u) {
+            upload_stop(0); // a new firmware has come in, but nobody said "install"
+        }
+#endif
         if (power_change) {
             power_change = 0;
+#ifdef OZ_MENU
+            mn_stop();
+#endif
             clk_normal(); // from 96 MHz before the display goes off, from 16 before it comes on
             light_up(power_on);
             if (power_on) {
+                tick_poll();
                 th_motion_resume(ms_now); // what moves goes on where it stopped
                 dirty_status = dirty_time = 1;
-                page_change  = page == 1; // redraw the picture page
+                page_change |= page == 1; // redraw the picture page (or a page asked for just before the display went off)
             }
         }
         if (!power_on) { // nothing to draw: 16 MHz, and asleep between events (cpu_idle)
@@ -2168,22 +2566,43 @@ TH_CODE __attribute__((noinline)) static void app(void) {
             }
             continue;
         }
+#ifdef OZ_MENU
+        hz_task();
+#endif
         if (theme_changed) {
             theme_changed = 0;
             load_theme();
             if (page > th_page_total()) {
                 page = 0; // the new theme has fewer pages
             }
-            page_change = PAGE_IS_THEME(page);
+            page_change |= PAGE_IS_THEME(page);
         }
+#ifdef OZ_MENU
+        mn_keep();
+        if (page == PAGE_UPLOAD || up.active) {
+            mn_stop();
+        } else if (mn_state != MN_SHUT) {
+            uint8_t fresh = page_change;
+            page_change   = 0;
+            mn_task(fresh);
+            continue;
+        }
+        if (page_change) {
+            mn_forget(); // drawn anew below: its picture is taken when it has come to rest
+            mn_drawn_at = ms_now;
+        }
+#endif
         if (page_change) {
             page_change = 0;
             if (PAGE_IS_THEME(page)) {
                 dirty_status = dirty_time = 0;
                 nt_pick();
                 uint32_t t0  = REG(0xE0001004UL);
+                PERF_BEGIN();
                 draw_status(1);
                 cover_paint();
+                PERF_END(PK_PAGE);
+                PERF_NAV_DONE();
                 uint32_t t = (REG(0xE0001004UL) - t0) / (clk_mhz * 100u);
                 draw_last  = (uint16_t)(t > 0xFFFFu ? 0xFFFFu : t);
                 draw_worst = draw_last > draw_worst ? draw_last : draw_worst;
@@ -2207,6 +2626,12 @@ TH_CODE __attribute__((noinline)) static void app(void) {
             continue;
         }
         pages_task();
+#ifdef OZ_MENU
+        if (!toast_on && !page_change) {
+            uint32_t tp = page ? page - 1u : 0u;
+            mn_page_rests(tp < th_pages && th_has_motion((uint8_t)tp), mn_drawn_at);
+        }
+#endif
     }
 }
 
@@ -2220,6 +2645,17 @@ extern uint32_t __ble_bss_start[], __ble_mem_start[], __hot_load[], __hot_start[
 __attribute__((section(".boot"))) static void entry(uint32_t stage) {
     (void)stage;
     __asm__ volatile("cpsid i");
+#ifdef OZ_FWUP
+    uint32_t size = fwu_begun(); // the power went while a new firmware was being copied: finish it, before anything else of the old one is used
+    if (size) {
+        for (uint32_t *a = __fwup_load, *b = __fwup_start; b < __fwup_end;) {
+            *b++ = *a++;
+        }
+        __asm__ volatile("dsb\n isb" ::: "memory");
+        void (*volatile copy)(uint32_t, fwu_tick_fn) = fwu_copy;
+        copy(size, 0);
+    }
+#endif
     uint32_t *s = __ram_load, *d = __ram_start;
     while (d < __ram_end) {
         *d++ = *s++;

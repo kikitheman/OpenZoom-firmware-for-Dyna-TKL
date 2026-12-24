@@ -43,7 +43,7 @@ Command `0x75`, payload `00 n b0 .. b(n-1)` with `n` = 1 to 24 and one byte of 0
   `scale` = gap in pixels, box `x y w h`, `fg` below `warn` per cent of the height, `alt` from `warn`, `alt2` from `crit`
   (0 = zone unused), `bg` behind the bars; bars are of equal width, centred in the box; level `v` is `v * h / 255` pixels
   high. Valid only with 1 to 24 bars. Any theme can use it; the built-in page (SPECTRUM, 6/28, 308 x 136, gap 2, 60 and
-  85 %) is image 6 of `sysimg.h`. The PC app can replace the three colours (Theme tab, "Bar colours"; command `0x74`).
+  85 %) is image 6 of `sysimg.h`. The PC app can replace the three colours (Screen pages > Audio spectrum; command `0x74`).
 
 The screen firmware mirrors are `th_bands_feed` / `th_spectrum` in `firmware/screen/app/theme.h` (the handler is
 `handle_spectrum` in `screen.c`, run from flash) and `screentheme._spectrum` / `screentheme.BandState` in the PC app.
@@ -59,7 +59,7 @@ code by 48 bytes. The code runs from flash (`TH_CODE`). Anything else that needs
 
 ## The PC side (`pc-app/openzoom_app/spectrum.py`)
 
-- Setting: the **Audio spectrum** card in the Theme tab, one checkbox, **off by default**. Ticking it adds bit 6 to the
+- Setting: the row **Audio spectrum** on Screen pages, **off by default**. Switching it on adds bit 6 to the
   page mask (so the page exists) and starts the capture; unticking removes both. With it off no audio device is opened and no
   thread exists. The app starts it at launch only if the saved setting is on.
 - One worker thread (`openzoom-spectrum`): wait for the next 50 ms tick, read the new samples, analyse, smooth lightly

@@ -10,7 +10,7 @@
 //   RXQ_SIZE                a power of two
 //   RX_HW_READY()           a received byte is waiting in the UART
 //   RX_HW_BYTE()            read it
-//   RX_NOW                  milliseconds (may lag while interrupts run, which only makes gaps look shorter)
+//   RX_NOW                  milliseconds, right also inside the interrupt while the main loop is busy (else a busy spell looks like a gap)
 //   RX_DROP_HALF()          forget a partly received frame
 //   RX_BYTE(b)              hand one byte to the frame parser
 // and a uint8_t px_active (nonzero inside a pixel stream).
@@ -33,10 +33,11 @@ static void rxq_fill(void) {
             rxq_lost = (uint16_t)(rxq_lost + (rxq_lost != 0xFFFFu));
             continue;
         }
-        if ((uint32_t)(RX_NOW - rxq_at) > 50u) {
+        uint32_t t = RX_NOW;
+        if (t - rxq_at > 50u) {
             rxq_gap = rxq_head;
         }
-        rxq_at        = RX_NOW;
+        rxq_at        = t;
         rxq[rxq_head] = b;
         rxq_head      = h;
     }
@@ -57,4 +58,22 @@ static void rxq_dispatch(void) {
         RX_BYTE(b);
     }
     rx_busy = 0;
+}
+
+// Whether a whole "other page" frame (0x39, payload 00 01 or 00 02) waits in the ring. Frames are not handled inside a pixel stream, but what is being
+// drawn can end early for this one: the page is about to change.
+#ifndef RXQ_COLD
+#define RXQ_COLD
+#endif
+RXQ_COLD static int rxq_page_key(void) {
+    for (uint32_t at = rxq_tail, left = (rxq_head - at) & (RXQ_SIZE - 1u); left >= 7u; at++, left--) {
+#define RXQ_AT(i) rxq[(at + (i)) & (RXQ_SIZE - 1u)]
+        uint8_t dir = RXQ_AT(5u);
+        if (RXQ_AT(0u) == 0xA5u && RXQ_AT(1u) == 0x39u && !RXQ_AT(2u) && RXQ_AT(3u) == 2u && !RXQ_AT(4u) && (dir == 1u || dir == 2u) &&
+            RXQ_AT(6u) == (uint8_t)~(0x3Bu + dir)) {
+            return 1;
+        }
+#undef RXQ_AT
+    }
+    return 0;
 }

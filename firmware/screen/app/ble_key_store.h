@@ -5,14 +5,15 @@
 //
 // Where: two 4 KB sectors of the module's flash, 0xFFB000 (A) and 0xFFC000 (B). Both were blank in the owner's 16 MB backup (docs); they lie
 // outside our firmware area 0..0x26000 (so a firmware update and the update tool's backup never touch or contain them), outside the animation
-// and theme area (flash_store refuses everything outside 0xB40000..0xFF0000), and outside the stock dial record (0xFFA000) and the old bond
+// and theme area (flash_store refuses everything outside 0x200000..0xFF0000), and outside the stock dial record (0xFFA000) and the old bond
 // records (0xFFD000..0xFFF000). Every flash call made here is checked against these two sectors (oks_rd/oks_er/oks_wr).
 //
 // Layout: the two sectors are used as one log, one active at a time (the one whose header has the higher sequence number).
 // A sector is 64 slots of 64 bytes (the flash writes in multiples of 8 bytes, V screen.c flash_store):
 //   slot 0   header   : 48 | ver | 0 0 | seq(4 LE) | "OZKS" | FF.. | crc32(60 bytes) (LE)
 //   slot 1.. records  : type | ver | key_id(2 LE) | value(4 LE) | key(32, only type 4B) | FF.. | crc32(60 bytes) (LE)
-//                       type 4B = KEY (value = key serial), type 42 = BOOT (value = boot counter)
+//                       type 4B = KEY (value = key serial), type 42 = BOOT (value = boot counter; byte 8 = a choice of the user that
+//                       has nothing to do with the radio, FF = none: which page menu. Older firmware neither reads nor keeps it)
 // A slot is BLANK (all FF), VALID (crc32 right, version 1) or BAD (anything else: a torn write; skipped, never trusted).
 // Boot counter: oks_boot() appends one BOOT record per boot, reads it back, and only then returns the new value (so a value that
 // was returned is on the flash, complete). about 60 boots per sector; when the sector is full the live records are copied to the other
@@ -40,6 +41,7 @@
 #define OKS_T_HDR 0x48u
 #define OKS_T_KEY 0x4Bu
 #define OKS_T_BOOT 0x42u
+#define OKS_NOPREF 0xFFu
 
 #define OKS_OK 0
 #define OKS_E_FLASH (-1)
@@ -69,6 +71,7 @@ typedef struct {
     uint8_t  has_key;
     uint8_t  fault;    // sticky: a flash operation failed; the caller keeps the radio off
     uint8_t  was_reset;
+    uint8_t  pref;     // the user's choice, OKS_NOPREF = none
     uint8_t  key[32];  // RAM copy of the key, for the firmware's own use only
 } oks_t;
 
@@ -133,6 +136,12 @@ static inline void oks_build(uint8_t s[OKS_SLOT], uint8_t type, uint16_t kid, ui
     oks_p32(s + 60, oks_crc32(s, 60));
 }
 
+static inline void oks_build_boot(uint8_t s[OKS_SLOT], uint32_t boot, uint8_t pref) {
+    oks_build(s, OKS_T_BOOT, 0, boot, 0);
+    s[8] = pref;
+    oks_p32(s + 60, oks_crc32(s, 60));
+}
+
 #define OKS_BLANK 0
 #define OKS_VALID 1
 #define OKS_BAD 2
@@ -150,7 +159,7 @@ static inline int oks_class(const uint8_t s[OKS_SLOT]) {
 struct oks_scan {
     uint32_t seq, boot, kgen;
     uint16_t key_id;
-    uint8_t  hdr, has_key, nonblank_after, last; // last = index of the last non-blank slot (0 = none after the header)
+    uint8_t  pref, hdr, has_key, nonblank_after, last; // last = index of the last non-blank slot (0 = none after the header)
     uint8_t  key[32];
 };
 
@@ -161,6 +170,7 @@ static inline int oks_scan_sector(const oks_t *o, unsigned idx, struct oks_scan 
     for (uint32_t i = 0; i < sizeof *r; i++) {
         z[i] = 0;
     }
+    r->pref = OKS_NOPREF;
     for (uint32_t i = 0; i < OKS_SLOTS; i++) {
         if (oks_rd(o, oks_base(idx) + i * OKS_SLOT, s, OKS_SLOT)) {
             return OKS_E_FLASH;
@@ -177,8 +187,9 @@ static inline int oks_scan_sector(const oks_t *o, unsigned idx, struct oks_scan 
         if (c != OKS_BLANK) {
             r->last = (uint8_t)i;
         }
-        if (c == OKS_VALID && s[0] == OKS_T_BOOT && oks_g32(s + 4) > r->boot && oks_g32(s + 4) != 0xFFFFFFFFu) {
-            r->boot = oks_g32(s + 4);
+        if (c == OKS_VALID && s[0] == OKS_T_BOOT && oks_g32(s + 4) >= r->boot && oks_g32(s + 4) != 0xFFFFFFFFu) {
+            r->boot = oks_g32(s + 4); // the same number again: only the choice changed
+            r->pref = s[8];
         } else if (c == OKS_VALID && s[0] == OKS_T_KEY && (!r->has_key || oks_g32(s + 4) > r->kgen)) {
             r->has_key = 1;
             r->kgen    = oks_g32(s + 4);
@@ -258,6 +269,7 @@ static inline int oks_open(oks_t *o, const oks_flash_t *fl) {
     o->cur_boot  = 0;
     o->fault     = 0;
     o->was_reset = 0;
+    o->pref      = OKS_NOPREF;
     if ((e = oks_scan_sector(o, 0, &sa)) || (e = oks_scan_sector(o, 1, &sb))) {
         o->fault = 1;
         return e;
@@ -289,6 +301,7 @@ static inline int oks_open(oks_t *o, const oks_flash_t *fl) {
     o->kgen   = w->kgen;
     o->has_key = w->has_key;
     o->key_id = w->key_id;
+    o->pref   = w->pref;
     o->next   = (uint8_t)(w->last + 1u);
     oks_zero(o->key, 32);
     for (uint32_t i = 0; w->has_key && i < 32u; i++) {
@@ -318,7 +331,7 @@ static inline int oks_compact(oks_t *o, const uint8_t *key, uint16_t kid, uint32
         e = oks_put(o, tgt, slot++, s);
     }
     if (!e && o->boot) {
-        oks_build(s, OKS_T_BOOT, 0, o->boot, 0);
+        oks_build_boot(s, o->boot, o->pref);
         e = oks_put(o, tgt, slot++, s);
     }
     if (!e) {
@@ -364,7 +377,7 @@ static inline uint32_t oks_boot(oks_t *o) {
     if (o->next >= OKS_SLOTS && oks_compact(o, o->has_key ? o->key : 0, o->key_id, o->kgen)) {
         return 0;
     }
-    oks_build(s, OKS_T_BOOT, 0, c, 0);
+    oks_build_boot(s, c, o->pref);
     uint32_t slot = o->next++;
     if (oks_put(o, o->act, slot, s)) {
         o->fault = 1; // the slot is used up (maybe half written); a later call may try the next one after oks_open
@@ -373,6 +386,28 @@ static inline uint32_t oks_boot(oks_t *o) {
     o->boot     = c;
     o->cur_boot = c;
     return c;
+}
+
+// Keeps the user's choice: the boot record once more, with it. Only after oks_boot; nothing is written when it is stored already. A failed
+// write uses the slot up and changes nothing else.
+static inline int oks_set_pref(oks_t *o, uint8_t v) {
+    uint8_t s[OKS_SLOT], was = o->pref;
+    if (o->fault || !o->boot) {
+        return OKS_E_FAULT;
+    }
+    if (v == was) {
+        return 0;
+    }
+    o->pref = v;
+    if (o->next >= OKS_SLOTS) {
+        return oks_compact(o, o->has_key ? o->key : 0, o->key_id, o->kgen); // it fails: read again from the flash
+    }
+    oks_build_boot(s, o->boot, v);
+    if (oks_put(o, o->act, o->next++, s)) {
+        o->pref = was;
+        return OKS_E_FLASH;
+    }
+    return 0;
 }
 
 // Stores a new key (compaction into the other sector; the old sector, with the old key, is erased). 32 bytes; the id is computed here.

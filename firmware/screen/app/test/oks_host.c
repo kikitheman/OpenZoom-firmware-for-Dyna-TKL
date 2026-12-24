@@ -412,6 +412,45 @@ static void selftest_prov(void) {
     CHECK(outside_calls == 0);
 }
 
+// The user's choice: kept over starts, new keys and full sectors; a power cut leaves the old or the new one, and never touches key or counter.
+static void selftest_pref(void) {
+    oks_t   o;
+    uint8_t k[32], x[32];
+    for (int i = 0; i < 32; i++) k[i] = (uint8_t)(i * 7 + 1), x[i] = (uint8_t)(i * 5 + 3);
+    dead = 0, fail_at = 0xFFFFFFFFu;
+    flash_blank();
+    CHECK(oks_open(&o, &SIM) == 0 && o.pref == OKS_NOPREF && oks_set_pref(&o, 1) != 0); // before oks_boot: refused
+    CHECK(oks_boot(&o) == 1 && oks_set_pref(&o, 1) == 0 && o.pref == 1 && o.boot == 1);
+    uint8_t n = o.next;
+    CHECK(oks_set_pref(&o, 1) == 0 && o.next == n); // the same again: nothing written
+    CHECK(oks_open(&o, &SIM) == 0 && o.pref == 1 && o.boot == 1 && oks_boot(&o) == 2 && o.pref == 1);
+    CHECK(oks_set_pref(&o, 0) == 0 && oks_set_key(&o, k) == 0 && o.pref == 0 && oks_open(&o, &SIM) == 0 && o.pref == 0 && o.boot == 2);
+    for (uint32_t i = 0; i < 300; i++) { // over many full sectors
+        if (i % 3 == 0) CHECK(oks_boot(&o) != 0);
+        CHECK(oks_set_pref(&o, (uint8_t)(i & 1u)) == 0);
+        uint32_t b = o.boot;
+        CHECK(oks_open(&o, &SIM) == 0 && o.pref == (i & 1u) && o.boot == b && o.has_key && !memcmp(oks_key(&o), k, 32));
+    }
+    for (int mode = 0; mode < 3; mode++) {
+        for (uint32_t cut = 0; cut < 400; cut++) {
+            flash_blank();
+            CHECK(oks_open(&o, &SIM) == 0 && oks_boot(&o) == 1 && oks_set_key(&o, k) == 0 && oks_set_pref(&o, 0) == 0);
+            ops = 0, fail_at = cut, fail_mode = mode;
+            uint8_t was = 0, now = 0;
+            for (uint32_t i = 1; i < 130 && !dead; i++) {
+                was = o.pref, now = (uint8_t)(i & 1u);
+                (void)oks_set_pref(&o, now);
+            }
+            int cut_hit = dead;
+            dead = 0, fail_at = 0xFFFFFFFFu;
+            CHECK(oks_open(&o, &SIM) == 0 && o.boot == 1 && o.has_key && !memcmp(oks_key(&o), k, 32) && (o.pref == was || o.pref == now));
+            CHECK(oks_boot(&o) == 2 && oks_set_key(&o, x) == 0);
+            if (!cut_hit) break;
+        }
+    }
+    CHECK(outside_calls == 0);
+}
+
 // ---------------------------------------------------------------- interpreter
 static oks_t  io;
 static oprx_t ip;
@@ -521,6 +560,7 @@ int main(int argc, char **argv) {
         selftest_transient();
         selftest_prov();
         selftest_power_fail();
+        selftest_pref();
         printf("OKS SELFTEST %u checks, %u failed\n", checks, failed);
         return failed ? 1 : 0;
     }

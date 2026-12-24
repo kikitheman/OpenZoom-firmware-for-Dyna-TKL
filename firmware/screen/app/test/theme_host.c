@@ -40,6 +40,14 @@ static void put(uint16_t c) {
 #define TH_PUT(c) put(c)
 #define TH_END() ((void)0)
 #define TH_POLL() ((void)0)
+#define TH_LOOKS // the looks Glass and Calm of the built-in pages (looks.h)
+static uint32_t lk_ram[320 * 172 / 2], lk_grid_ram[256];
+#define LK_BASE ((uintptr_t)lk_ram)
+#define LK_GRID ((uintptr_t)lk_grid_ram)
+#define LK_OK() 1
+#define LK_PIX(x, y) fb[y][x] // the page is painted over it at once
+#define LK_HOME_BEGIN() ((void)0)
+#define LK_HOME_END() ((void)0)
 #include "../theme.h"
 
 // Spectrum levels from the environment: "v,v,v" -> n values
@@ -97,6 +105,7 @@ int main(int argc, char **argv) {
         char *v = getenv("TH_SPCOL");
         for (int i = 0; i < 3; i++) th_sp_col[i] = (uint16_t)strtol(v, &v, 10), v += *v == ',';
     }
+    th_look = getenv("TH_LOOK") ? (uint8_t)atoi(getenv("TH_LOOK")) : 0;
     struct th_state s;
     th_state_basic(&s, 0, 87, 1, 5, 1, 2, 13 * 3600 + 7 * 60 + 9, 2026, 12, 14, 1);
     if (argc >= 14) {
@@ -123,6 +132,7 @@ int main(int argc, char **argv) {
     if (getenv("TH_TIMER")) { // "mode,seconds"
         s.tmode  = (uint8_t)atoi(getenv("TH_TIMER"));
         s.tsecs = (uint32_t)atoi(strchr(getenv("TH_TIMER"), ',') + 1);
+        if (getenv("TH_TOTAL")) s.ttotal = (uint32_t)atoi(getenv("TH_TOTAL"));
     }
     if (getenv("TH_FLAGS")) s.flags = (uint8_t)atoi(getenv("TH_FLAGS"));
     if (getenv("TH_STR")) {
@@ -134,6 +144,21 @@ int main(int argc, char **argv) {
             memcpy(s.str[slot], t, n > 31 ? 31 : n);
             v = semi ? semi + 1 : t + n;
         }
+    }
+    if (getenv("TH_EXTRA")) { // "0,1": a page of lk_extra, first with another state, then only the changes
+        struct th_state o;
+        th_state_basic(&o, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0);
+        int which = atoi(getenv("TH_EXTRA")), more = atoi(strchr(getenv("TH_EXTRA"), ',') + 1);
+        if (th_look == 1 && !getenv("TH_NOGRID")) lk_grid();
+        if (more) {
+            o.val[32] = 7, o.valid = 1ull << 32, strcpy(o.str[5], "Uploading theme");
+            if (!lk_extra((uint32_t)which, &o, 1)) return 4;
+        }
+        if (!lk_extra((uint32_t)which, &s, !more)) return 4;
+        FILE *o2 = fopen(argv[1], "wb");
+        fwrite(fb, 2, 320 * 172, o2);
+        fclose(o2);
+        return 0;
     }
     th_page_paint(page);
     (void)th_start_page;

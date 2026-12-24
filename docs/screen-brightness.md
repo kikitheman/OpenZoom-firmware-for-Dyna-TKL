@@ -55,7 +55,7 @@ Keyboard (`zd_screen_keep.c`):
 - Keys Fn+F3 (dimmer) and Fn+F4 (brighter), steps of 5 percent (100 to 5); held down they repeat after 0.35 s, every 80 ms. Dimming with steps of 10 worked on the owner's module (2026-12-15); the 5 percent steps were confirmed later the same day. On the first use after the screen came back the keyboard sends the info query `0xFB` and only sends `0x77` if the answer says `OZSCR`: the notes in docs/protocol-specs.md warn against sending unknown command bytes to the stock screen firmware, which this respects.
 - The level is kept in RAM and sent again about 1 s after the screen comes back, and once more 4 s later (as for the clock). A level the PC app sent is remembered the same way. Nothing is sent until a level was chosen.
 
-PC app: `oza.set_brightness` / `get_brightness`, setting `screen_brightness` (default 100), the "Screen brightness" card in the Theme tab (slider and 25/50/75/100 presets), sent when the app starts (retrying a few times while the keyboard is missing) and again after a failed live-feed send recovers. The keyboard's keys change the level behind the app's back: the slider shows what the app last set.
+PC app: `oza.set_brightness` / `get_brightness`, setting `screen_brightness` (default 100), the page Brightness and sleep (slider and 25/50/75/100 presets), sent when the app starts (retrying a few times while the keyboard is missing) and again after a failed live-feed send recovers. The keyboard's keys change the level behind the app's back: the slider shows what the app last set.
 
 ## Tests
 
@@ -65,7 +65,7 @@ PC app: `oza.set_brightness` / `get_brightness`, setting `screen_brightness` (de
 
 ## Checks for the owner (hardware)
 
-1. Flash the new screen firmware, then in the Theme tab press 50 %: does the backlight dim? Then 25 %, 100 %. If nothing changes at all, PA4 PWM does not reach the backlight on this module.
+1. Flash the new screen firmware, then on Brightness and sleep press 50 %: does the backlight dim? Then 25 %, 100 %. If nothing changes at all, PA4 PWM does not reach the backlight on this module.
 2. Fn+F3 several times, then Fn+F4. Check the screen comes back at the same level after Fn+Del off/on and after unplugging and re-plugging the screen cable.
 3. Look for flicker at 5 % with a phone camera.
 4. If 100 % no longer lights the screen after being dimmed, report it: the pin is meant to return to plain GPIO there.

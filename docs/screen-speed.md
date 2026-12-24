@@ -80,3 +80,36 @@ tests); `FastLink` and the `0x78` helpers pass tests against fake links; RAM 889
   shows bytes lost.
 - Speed: `--draw-times` with mode 7 and mode 0 gives the gain; `--stats` for the animation.
 
+## Clock, start-up and page keys (2026-12-24; built and tested on the PC only, not yet run on the module)
+
+**1. The clock lost milliseconds while drawing.** `tick_poll` asked SysTick "did a millisecond pass?" and counted one, however many had passed, and
+a large moving picture was drawn without asking. By the count of pixels between two looks and 2.0 us a pixel (50.4 ms for a step of Cataclysm was
+measured), Cataclysm lost about 38 ms of every 88 and moved 11 times a second in place of 20.
+Now (`tick.h`) the CPU's cycle counter tells how many milliseconds passed and SysTick the exact place inside the one that runs, so nothing is lost
+whatever the length of a draw, a flash erase or a wait. In sleep, where the cycle counter may stop, SysTick itself ends the sleep and is counted.
+`th_rect_paint` looks after the keyboard and the radio about every 256 pixels (at most 735 without a look, was up to 11,379). A step still comes at most every 50 ms.
+
+What relied on the slow clock:
+
+| What | Result |
+|---|---|
+| Pause of 50 ms between received bytes (`rx_ring.h`) | the interrupt now asks for the time itself (`tick_now`); a long flash erase would otherwise have looked like a pause |
+| Upload time-out (15 s), fast link back to 115200 (3 s) | start again after each upload command, so an erase does not count |
+| Radio: one packet in flight for at most 1 s, connection steps, pairing windows, log-in time-outs | real time now, as they were meant; an erase would have to take over 1 s to matter |
+| "PC gone" after 10 s, toasts, timer, notifications, clock, spectrum | real time; the PC sends every 1 to 5 s |
+| Waits and fades (`delay_ms`) | exact, by the cycle counter; the counted loop took at least 6 cycles a pass where 4 were assumed, so they were at least 1.5 times too long (calculated) |
+| Animation after sleep, after the start | goes on from the step that is shown |
+| Animation files (OZA) | their own rule for slow frames is unchanged |
+
+**2. Start-up.** The self-test (RAM, 96 MHz, fast flash) runs while the display's reset has to be waited for (3 x 120 ms, kept), so the first page is
+drawn at 96 MHz with the fast flash. The widgets are drawn before the light comes up. The receive interrupt is on before the waits. Order: receive
+interrupt, PSRAM, self-test, display, page, light, 48 MHz, key store, radio, and 100 ms later 96 MHz (was 1.5 s). The small build keeps its order,
+except that the widgets come before the light.
+
+**3. Page keys.** While a step of a moving theme is drawn, a complete page-key frame in the receive ring ends it (`rxq_page_key`, `TH_STOP`): at most
+735 more pixels, about 1.5 ms (calculated), where up to a whole step (50 ms) was waited for. The new page is always drawn in full, so nothing half drawn stays.
+
+**4. Outlined letters:** the search for ink around a pixel stops at the first full one.
+
+**Checked on the PC:** pictures and pixels sent are the same as before for 26 designs and 3 imported themes, 20 s of movement each; the clock against
+a made-up CPU, 2 million random looks, sleeps and clock changes; a page key at every place of a step. `firmware/screen/app/test/test_speed.py`.

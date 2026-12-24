@@ -42,6 +42,20 @@ TH_CODE static int nt_nav(uint8_t dir) { // -> 1: the key was for us
     return 1;
 }
 
+// Navigation 5 (Fn+Backspace held): home, the status page, at once, from any page and from reading. -> 1: it was this key. Nothing is drawn when home is
+// showing already, and a running upload keeps the screen.
+TH_CODE static int nav_home(uint8_t dir) {
+    if (dir != 5u) {
+        return 0;
+    }
+    if (!up.active && (page || nt_at || nt_was)) {
+        nt_at = nt_was = 0;
+        page           = 0;
+        page_change    = 1;
+    }
+    return 1;
+}
+
 TH_CODE static int nt_task(void) { // -> 1: a new set is on its way to somebody reading, leave the picture as it is
     if ((nt_at || nt_was) && (int32_t)(ms_now - nt_until) >= 0) {
         nt_at = nt_was = 0;

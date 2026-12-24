@@ -25,6 +25,9 @@
 #ifndef TH_INLINE
 #define TH_INLINE static inline __attribute__((always_inline))
 #endif
+#ifndef TH_FAR // large tables that are read seldom
+#define TH_FAR TH_DATA
+#endif
 #ifndef TH_BSS // where the spectrum's state goes (the firmware puts it last in the RAM, so it does not move the other variables)
 #define TH_BSS
 #endif
@@ -89,6 +92,13 @@ enum {
                      // first + g * n + (p + shift) mod n, shift = (step * aperiod / 32) mod n. At most one a page; every ramp must be periodic
     TW_TYPES
 };
+#ifdef TH_LOOKS // the looks of the built-in pages: looks.h
+#define TB_MADE 10u     // backdrop: the screen makes it itself, with the page's panels on it; w = the look, 1 glass, 2 calm. In a theme it is a plain colour
+#define TW_PANEL 27u    // a panel of such a backdrop, x y w h, flags & 255 = radius; lit while slot 1: the layer, 2: the link is `dec`
+#define TW_RING 28u     // the timer's ring: x y = its middle, w = radius, h = how thick; fg the time left, bg the rest
+#define TF_SOFT 0x800u  // widget flag: bars with round ends over the backdrop; names as words ("Focus", "December")
+#define TH_SIGNS 6u     // font number of the big pictures (weather, cat)
+#endif
 enum { TM_FALL, TM_RISE, TM_TWINKLE, TM_DRIFT, TM_RAIN, TM_KINDS };
 enum { TS_RIGHT, TS_LEFT, TS_FALL, TS_RISE, TS_STREAK, TS_BOB, TS_FLOAT, TS_INFALL, TS_BLINK, TS_PATROL, TS_SPIN, TS_KINDS };
 #define TS_TRAIL 16u
@@ -126,6 +136,9 @@ struct th_state {
     uint32_t tsecs;                                  // the timer: seconds to show
     uint8_t  tmode;                                  // 0 ready, 1 stopwatch, 2 countdown, 3 focus, 4 break
     uint8_t  flags;                                  // from the keyboard: bit 0 = Win lock on
+#ifdef TH_LOOKS
+    uint32_t ttotal;                                 // the timer: what a countdown, focus or break began with, in seconds
+#endif
 };
 
 // Sets the status fields and clears the values and strings.
@@ -285,6 +298,29 @@ static int th_sprite_ok(const uint8_t *w, uint32_t size) {
            at >= THEME_HEADER && at <= size && size - at >= TH_FINE_PAL + frames * sh * sw;
 }
 
+#ifdef TH_LOOKS
+#define TH_KINDS_ALL (TB_MADE + 1u)
+#define TH_TYPES_ALL (TW_RING + 1u)
+#define TH_OWN_FONT(w) ((w)[1] < TH_SYS_BODY)
+#define TH_HAS_SIGNS(w) ((w)[0] == TW_ICON || (w)[0] == TW_PET)
+TH_CODE static int lk_widget_ok(const uint8_t *p) { // Python: screentheme.parse
+    uint32_t x = th_u16(p + 4), y = th_u16(p + 6), w = th_u16(p + 8), h = th_u16(p + 10), r = th_u16(p + 20) & 255u, out = w + h / 2u + 2u;
+    if (p[0] == TW_BACKDROP) {
+        return th_u16(p + 20) != TB_MADE || w == 1u || w == 2u;
+    }
+    if (p[0] == TW_PANEL) {
+        return w >= 16u && h >= 16u && x + w <= TH_W && y + h <= TH_H && 2u * r <= w && 2u * r <= h;
+    }
+    return p[0] != TW_RING || (w >= 8u && w <= 80u && h >= 1u && h <= 16u && x >= out && x + out < TH_W && y >= out && y + out < TH_H);
+}
+#else
+#define TH_KINDS_ALL TB_KINDS
+#define TH_TYPES_ALL TW_TYPES
+#define TH_HAS_SIGNS(w) 0
+#define TH_OWN_FONT(w) ((w)[1] != TH_SYS_BODY)
+#define lk_widget_ok(w) 1
+#endif
+
 TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
     if (th_u32(img) != THEME_MAGIC) {
         return 0;
@@ -314,8 +350,8 @@ TH_CODE static int th_valid(const uint8_t *img, uint32_t area) {
             (w[0] == TW_MOTION && (w[25] == 0 || w[25] > TH_DOTS_MAX || th_u16(w + 20) >= TM_KINDS || !th_u16(w + 8) || !th_u16(w + 10) ||
                                    (uint32_t)th_u16(w + 4) + th_u16(w + 8) > TH_W || (uint32_t)th_u16(w + 6) + th_u16(w + 10) > TH_H)) ||
             (w[0] == TW_SPECTRUM && (w[25] == 0 || w[25] > TH_BANDS_MAX)) || (w[0] == TW_CYCLE && !th_cycle_ok(w)) || (w[0] == TW_SPRITE && !th_sprite_ok(w, size)) || (w[0] == TW_MOTION && late) ||
-            w[0] == 0 || w[0] >= TW_TYPES || w[1] > TH_SYS_BODY || (w[1] && w[1] != TH_SYS_BODY && th_u32(img + 16 + 4 * w[1]) == 0) ||
-            (w[0] == TW_BACKDROP && th_u16(w + 20) >= TB_KINDS) ||
+            w[0] == 0 || w[0] >= TH_TYPES_ALL || !lk_widget_ok(w) || w[1] > TH_SYS_BODY + TH_HAS_SIGNS(w) || (w[1] && TH_OWN_FONT(w) && th_u32(img + 16 + 4 * w[1]) == 0) ||
+            (w[0] == TW_BACKDROP && th_u16(w + 20) >= TH_KINDS_ALL) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) == TB_PHOTO &&
              (size < THEME_HEADER + TH_PHOTO || th_u32(w + 4) < THEME_HEADER || th_u32(w + 4) > size - TH_PHOTO)) ||
             (w[0] == TW_BACKDROP && th_u16(w + 20) == TB_PICTURE &&
@@ -337,7 +373,19 @@ static const uint8_t *th_pc_img[2] TH_BSS; // pages from the PC, 0 = the built-i
 static uint8_t th_nb;            // enabled built-in pages, which come after the theme's own
 static uint8_t th_bk[TH_BUILTIN_COUNT];
 
+#ifdef TH_LOOKS
+#ifndef LK_BSS // where the looks' few variables go
+#define LK_BSS TH_BSS
+#endif
+#include "lookimg.h"
+static uint8_t th_look LK_BSS; // of the built-in pages: 0 classic, 1 glass, 2 calm (command 0x74)
+#endif
 TH_CODE static const uint8_t *th_builtin_img(uint8_t k) {
+#ifdef TH_LOOKS
+    if (th_look && LK_OK() && !((k == 2u || k == 3u) && th_pc_img[k - 2u])) {
+        return th_limg[th_look - 1u][k];
+    }
+#endif
     return (k == 2u || k == 3u) && th_pc_img[k - 2u] ? th_pc_img[k - 2u] : th_bimg[k];
 }
 
@@ -414,6 +462,9 @@ TH_CODE static void th_ctx_restore(const struct th_ctx *c) {
     }
 }
 
+#ifdef TH_LOOKS
+static uint8_t lk_grid_ok LK_BSS; // the status page out of focus is there
+#endif
 // Uses img if it is a valid theme, else the built-in one. Everything is drawn again at the next th_draw.
 TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
     if (!img || !th_valid(img, area)) {
@@ -430,6 +481,15 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
         }
     }
     th_builtin_rebuild();
+#ifdef TH_LOOKS
+    for (uint8_t k = th_pages; k-- > 1u;) {
+        for (uint8_t i = th_page_at[k]; i < th_page_at[k + 1u]; i++) {
+            uint8_t t = th_widget_at(i)[0];
+            th_own_values = t == TW_VALUE || t == TW_BAR ? k : th_own_values; // which page it is, for the menu's names: the first one
+        }
+    }
+    lk_grid_ok = 0; // another status page behind the glass
+#endif
     for (uint32_t i = 0; i < THEME_WIDGETS_MAX; i++) {
         th_drawn[i].hash = 0;
         th_drawn[i].w    = 0;
@@ -479,10 +539,17 @@ TH_CODE static uint16_t th_grad(uint16_t c1, uint16_t c2, uint32_t pos, uint32_t
     return (uint16_t)((r / (16u * max)) << 11 | (g / (16u * max)) << 5 | b / (16u * max));
 }
 
+#ifdef TH_LOOKS
+#define LK_AT(x, y) ((const volatile uint16_t *)LK_BASE + (uint32_t)(y) * TH_W + (uint32_t)(x))
+#endif
 // The backdrop's colour at a pixel.
 TH_CODE static uint16_t th_back_at(uint32_t x, uint32_t y) {
     uint32_t p = th_back.p;
     switch (th_back.kind) {
+#ifdef TH_LOOKS
+        case TB_MADE:
+            return *LK_AT(x, y);
+#endif
         case TB_VGRADIENT:
             return th_grad(th_back.c1, th_back.c2, y, TH_H - 1u, x, y);
         case TB_HGRADIENT:
@@ -519,6 +586,12 @@ TH_CODE static uint16_t th_back_at(uint32_t x, uint32_t y) {
 // Rows are mixed in pieces of TH_SPAN pixels, layer over layer, and then sent: what is the same for a whole piece (the kind of backdrop,
 // which pictures reach it, their rows) is worked out once and not for every pixel. The colours of the backdrop are those of th_back_at.
 #define TH_SPAN 64u
+// While a step of what moves is drawn: TH_STOP() != 0 ends it early (the caller then draws the whole page), and TH_POLL is called about every
+// TH_POLL_PIXELS pixels.
+#ifndef TH_STOP
+#define TH_STOP() 0
+#endif
+#define TH_POLL_PIXELS 256u
 #ifndef TH_HOT // the loops that run once per pixel: worth the space
 #define TH_HOT TH_CODE __attribute__((optimize("O2")))
 #endif
@@ -533,7 +606,46 @@ TH_CODE static uint16_t th_back_at(uint32_t x, uint32_t y) {
     }
 #endif
 
+#ifdef TH_LOOKS
+#ifndef LK_FAST // code that works on every pixel (the firmware: RAM)
+#define LK_FAST TH_HOT
+#endif
+LK_FAST static void lk_row(uint32_t x, uint32_t y, uint32_t n, uint16_t *out) { // two pixels at a time: a read of the PSRAM takes as long for one
+    const volatile uint16_t *p = LK_AT(x, y);
+    uint32_t                 k = 0;
+    if (x & 1u && n) {
+        out[k++] = *p;
+    }
+#ifdef __arm__
+    if (!((uintptr_t)(out + k) & 3u)) { // 16 at a time where it can be
+        uint32_t        m = (n - k) >> 4;
+        const uint16_t *f = (const uint16_t *)(p + k);
+        uint16_t       *t = out + k;
+        k += m << 4;
+        for (; m; m--) {
+            __asm__ volatile("ldmia %[f]!, {r3-r6, r8-r10, r12}\n stmia %[t]!, {r3-r6, r8-r10, r12}\n"
+                             : [t] "+l"(t), [f] "+l"(f)::"r3", "r4", "r5", "r6", "r8", "r9", "r10", "r12", "memory");
+        }
+    }
+#endif
+    for (; k + 2u <= n; k += 2) {
+        uint32_t two = *(const volatile uint32_t *)(p + k);
+        out[k]       = (uint16_t)two;
+        out[k + 1u]  = (uint16_t)(two >> 16);
+    }
+    if (k < n) {
+        out[k] = p[k];
+    }
+}
+#endif
+
 TH_PIX2 static void th_back_row(uint32_t x, uint32_t y, uint32_t n, uint16_t *out) { // n pixels of the backdrop, inside the screen
+#ifdef TH_LOOKS
+    if (th_back.kind == TB_MADE) {
+        lk_row(x, y, n, out);
+        return;
+    }
+#endif
     if (th_back.kind == TB_PHOTO) {
         const uint8_t *c = th_back.pic + 2u * (y * TH_W + x);
         for (uint32_t k = 0; k < n; k++, c += 2) {
@@ -598,6 +710,16 @@ TH_CODE static void th_back_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 // The page's own background colour (no backdrop widget on it).
 TH_CODE static uint16_t th_page_bg(uint8_t page);
 
+#ifdef TH_LOOKS
+static uint8_t lk_page LK_BSS; // a page in a look is being drawn: the only place where TB_MADE counts
+static uint8_t lk_on LK_BSS;   // the look of the page painted last, 0 = none
+TH_CODE static uint32_t lk_of(const uint8_t *img);
+TH_CODE static void lk_grid(void);
+TH_CODE static void lk_ready(uint8_t page);
+TH_CODE static void lk_relight(uint8_t page);
+#include "lookfont.h"
+#endif
+
 // Chooses the page whose backdrop th_back_at/th_back_rect paint.
 TH_CODE static void th_set_page(uint8_t page) {
     th_back.kind = TB_SOLID;
@@ -620,6 +742,13 @@ TH_CODE static void th_set_page(uint8_t page) {
             th_back.c1   = th_u16(w + 12);
             th_back.c2   = th_u16(w + 14);
             th_back.p    = th_u16(w + 8) < 2u ? 2u : th_u16(w + 8);
+#ifdef TH_LOOKS
+            if (th_back.kind == TB_MADE) {
+                th_back.kind = lk_page && LK_OK() ? TB_MADE : TB_SOLID;
+                th_back.p    = th_u16(w + 8);
+                return;
+            }
+#endif
             if (th_back.kind >= TB_PICTURE) {
                 th_back.pic = th_img + th_u32(w + 4); // in range: th_valid
             }
@@ -633,18 +762,40 @@ TH_CODE static void th_page_paint(uint8_t page) {
     if (page >= th_pages && page - th_pages < th_nb) { // a built-in page: its own image
         struct th_ctx c;
         uint8_t       nb = th_nb;
+#ifdef TH_LOOKS
+        const uint8_t *sys  = th_sys, *own = th_builtin_img(th_bk[page - th_pages]);
+        uint32_t       look = lk_of(own);
+        if (look == 1u && LK_OK()) {
+            lk_grid();
+        }
+        if (look) {
+            th_sys  = th_lookfont;
+            lk_page = 1;
+        }
+#endif
         th_ctx_save(&c);
         th_ctx_load(th_builtin_img(th_bk[page - th_pages]));
         th_nb = 0;
         th_page_paint(0);
         th_nb = nb;
         th_ctx_restore(&c);
+#ifdef TH_LOOKS
+        th_sys  = sys;
+        lk_page = 0;
+        lk_on   = (uint8_t)(LK_OK() ? look : 0u);
+#endif
         return;
     }
     if (page >= th_pages) {
         page = 0;
     }
     th_set_page(page);
+#ifdef TH_LOOKS
+    lk_on = 0;
+    if (th_back.kind == TB_MADE) {
+        lk_ready(page);
+    }
+#endif
     th_back_rect(0, 0, TH_W, TH_H);
 }
 
@@ -749,7 +900,10 @@ TH_CODE static uint32_t th_edge(const uint8_t *bits, uint32_t rowbytes, uint32_t
             }
             uint32_t bit = (uint32_t)x * bpp;
             uint32_t v   = (bits[(uint32_t)y * rowbytes + (bit >> 3)] >> (8u - bpp - (bit & 7u))) & mask;
-            most         = v > most ? v : most;
+            if (v == mask) {
+                return v; // no more than that: beside a letter this comes early
+            }
+            most = v > most ? v : most;
         }
     }
     return most;
@@ -1001,6 +1155,12 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
             break;
         case TW_CONN: { // dec 1 to 5: an indicator of that link (BT1 BT2 BT3 2.4G USB): its name in box alt while it is the active one, else in alt2
             uint32_t ind = th_dec(w), c = ind ? ind : s->conn;
+#ifdef TH_LOOKS
+            if (flags & TF_SOFT) {
+                conn = c == 5 ? (ind ? "USB" : "USB cable") : c == 4 ? (ind ? "2.4 G" : "2.4 GHz") : c == 1 ? (ind ? "BT 1" : "Bluetooth 1") : c == 2 ? (ind ? "BT 2" : "Bluetooth 2") :
+                       c == 3 ? (ind ? "BT 3" : "Bluetooth 3") : "--";
+            } else
+#endif
             conn = c == 5 ? "USB" : c == 4 ? "2.4G" : c == 1 ? "BT1" : c == 2 ? "BT2" : c == 3 ? "BT3" : "--";
             th_cat(th_cat(p, label, end), conn, end);
             if (ind) {
@@ -1046,6 +1206,11 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
                 th_cat(p, "--", end);
             } else if (flags & 4u) { // only the day of the month
                 th_num(p, s->day, 1);
+#ifdef TH_LOOKS
+            } else if ((flags & (8u | TF_SOFT)) == (8u | TF_SOFT)) { // in full
+                static const char months[12][10] TH_DATA = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+                th_cat(p, months[s->month - 1u], end);
+#endif
             } else if (flags & 8u) { // only the month, three letters
                 th_copy3(p, th_months + 3u * (s->month - 1u));
             } else if (flags & 16u) { // only the year
@@ -1077,6 +1242,12 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
         case TW_WEEKDAY:
             if (s->year && s->weekday < 7) {
                 th_copy3(p, th_days + 3u * s->weekday);
+#ifdef TH_LOOKS
+                if (flags & TF_SOFT) { // Thu
+                    p[1] = (char)(p[1] + 32);
+                    p[2] = (char)(p[2] + 32);
+                }
+#endif
             } else {
                 th_cat(p, "---", end);
             }
@@ -1119,6 +1290,21 @@ TH_CODE static int th_content(const uint8_t *w, const struct th_state *s, char *
             break;
         }
         case TW_TIMER:
+#ifdef TH_LOOKS
+            if (flags & 4u) { // what it counts from
+                if (!s->tmode) {
+                    th_cat(p, "Start it in the app", end);
+                } else if (s->tmode != 1u && s->ttotal) {
+                    uint32_t secs = s->ttotal % 60u;
+                    th_cat(th_num(th_cat(p, "of ", end), secs ? s->ttotal : s->ttotal / 60u, 1), secs ? " s" : " min", end);
+                }
+                break;
+            }
+            if (flags & TF_SOFT) {
+                th_cat(p, s->tmode == 1 ? "Stopwatch" : s->tmode == 2 ? "Countdown" : s->tmode == 3 ? "Focus" : s->tmode == 4 ? "Break" : "Ready", end);
+                break;
+            }
+#endif
             if (flags & 2u) {
                 th_cat(p, s->tmode == 1 ? "STOPWATCH" : s->tmode == 2 ? "COUNTDOWN" : s->tmode == 3 ? "FOCUS" : s->tmode == 4 ? "BREAK" : "READY", end);
             } else if (s->tsecs >= 3600u) {
@@ -1230,6 +1416,12 @@ TH_CODE static uint32_t th_hash(const char *s, uint32_t a, uint32_t b) {
     return h | 1u; // never 0 (0 = nothing drawn)
 }
 
+#ifdef TH_LOOKS
+TH_CODE static void lk_signs(uint32_t x, uint32_t y, uint32_t a, uint16_t ca, uint32_t b, uint16_t cb);
+TH_CODE static void lk_bar(const uint8_t *w, uint32_t pct, uint16_t col, uint16_t track);
+TH_CODE static void lk_band(int32_t bx, int32_t bw, int32_t foot, int32_t old, int32_t high, uint32_t s1, uint32_t s2, uint32_t h, const uint16_t *col);
+#endif
+
 // The pet: rectangles {x, y, w, h, colour 0 body / 1 eyes / 2 accent} in units. Python's screentheme.PET is the same table.
 static const uint8_t th_pet_common[][5] TH_DATA = {{1, 0, 2, 2, 0}, {13, 0, 2, 2, 0}, {1, 2, 14, 8, 0}, {7, 7, 2, 1, 2}, {3, 10, 10, 2, 0}};
 static const uint8_t th_pet_open[][5] TH_DATA   = {{4, 4, 2, 3, 1}, {10, 4, 2, 3, 1}};
@@ -1251,6 +1443,14 @@ TH_CODE static void th_pet(const uint8_t *w, const struct th_state *s, uint32_t 
     uint32_t       f = th_pet_frame(w, s), k = w[2], x = th_u16(w + 4), y = th_u16(w + 6);
     uint16_t       col[3] = {th_u16(w + 12), th_u16(w + 14), th_u16(w + 16)};
     *hash = th_hash("", col[0] | (uint32_t)col[1] << 16, f | 0x40u);
+#ifdef TH_LOOKS
+    if (w[1] == TH_SIGNS) { // the calm cat: its tail tells the typing
+        if (!hash_only) {
+            lk_signs(x, y, f > 1u ? f : 1u, col[0], f == 1u ? 0u : 4u, col[1]);
+        }
+        return;
+    }
+#endif
     if (hash_only || x + 16u * k > TH_W || y + 14u * k > TH_H) {
         return;
     }
@@ -1273,6 +1473,16 @@ TH_CODE static void th_icon(const uint8_t *w, const struct th_state *s, uint32_t
     if (hash_only || x + TH_ICON_SIZE > TH_W || y + TH_ICON_SIZE > TH_H) {
         return;
     }
+#ifdef TH_LOOKS
+    if (w[1] == TH_SIGNS) {
+        if (n) {
+            lk_signs(x, y, 4u + n, th_u16(w + 12), 0, 0);
+        } else {
+            th_back_rect(x, y, TH_ICON_SIZE, TH_ICON_SIZE);
+        }
+        return;
+    }
+#endif
     if (!n) {
         TH_FILL(x, y, TH_ICON_SIZE, TH_ICON_SIZE, bg);
         return;
@@ -1325,7 +1535,12 @@ TH_CODE static void th_spectrum(const uint8_t *w, uint8_t idx, uint32_t ms) {
     uint32_t n = th_dec(w), gap = w[2], x = th_u16(w + 4), y = th_u16(w + 6), bw_all = th_u16(w + 8), h = th_u16(w + 10);
     uint16_t col[3] = {th_u16(w + 12), th_u16(w + 16), th_u16(w + 18)};
     uint16_t bg     = th_u16(w + 14);
+#ifdef TH_LOOKS
+    uint32_t soft = th_u16(w + 20) & TF_SOFT;
+    if ((th_img == th_bimg[6] || (soft && lk_page)) && (th_sp_col[0] | th_sp_col[1] | th_sp_col[2])) {
+#else
     if (th_img == th_bimg[6] && (th_sp_col[0] | th_sp_col[1] | th_sp_col[2])) {
+#endif
         for (uint32_t k = 0; k < 3u; k++) {
             col[k] = th_sp_col[k];
         }
@@ -1335,6 +1550,9 @@ TH_CODE static void th_spectrum(const uint8_t *w, uint8_t idx, uint32_t ms) {
     }
     uint32_t bw = (bw_all - gap * (n - 1u)) / n, off = (bw_all - (bw * n + gap * (n - 1u))) / 2u;
     if (th_drawn[idx].w == 0) { // first time, or after a full redraw: clear the box, nothing of the bars is on the screen
+#ifdef TH_LOOKS
+        if (!soft)
+#endif
         TH_FILL(x, y, bw_all, h, bg);
         for (uint32_t k = 0; k < TH_BANDS_MAX; k++) {
             th_band_px[k] = 0;
@@ -1352,6 +1570,17 @@ TH_CODE static void th_spectrum(const uint8_t *w, uint8_t idx, uint32_t ms) {
     uint32_t s1 = warn > 0 ? (t1 < s2 ? t1 : s2) : s2;
     for (uint32_t k = 0; k < n; k++) {
         uint32_t px = th_band[k] * h / 255u, old = th_band_px[k], bx = x + off + k * (bw + gap);
+#ifdef TH_LOOKS
+        if (soft) {
+            px = px < 3u ? 3u : px;
+            if (px != old && bw <= TH_SPAN && s1 < s2 && s2 < h) {
+                lk_band((int32_t)bx, (int32_t)bw, (int32_t)(y + h), (int32_t)old, (int32_t)px, s1, s2, h, col);
+                th_band_px[k] = (uint8_t)px;
+                TH_POLL();
+            }
+            continue;
+        }
+#endif
         if (px == old) {
             continue;
         }
@@ -1429,6 +1658,12 @@ TH_CODE static void th_bar(const uint8_t *w, const struct th_state *s, int hash_
     if (hash_only || !bw || !bh || x + bw > TH_W || y + bh > TH_H) {
         return;
     }
+#ifdef TH_LOOKS
+    if (th_u16(w + 20) & TF_SOFT) {
+        lk_bar(w, pct, col, track);
+        return;
+    }
+#endif
     if (fill) {
         TH_FILL(x, y, fill, bh, col);
     }
@@ -1491,6 +1726,15 @@ TH_CODE static int th_taken_box(uint8_t i, uint32_t *b) {
         case TW_SPRITE:
         case TW_CYCLE:
             return 0;
+#ifdef TH_LOOKS
+        case TW_PANEL:
+            return 0;
+        case TW_RING:
+            vx -= vw + vh / 2u + 2u;
+            vy -= vw + vh / 2u + 2u;
+            vw = vh = 2u * (vw + vh / 2u + 2u) + 1u;
+            break;
+#endif
         case TW_RECT:
         case TW_BAR:
         case TW_SPECTRUM:
@@ -2049,8 +2293,10 @@ TH_HOT static int th_trim_row(int32_t y, int32_t *a, int32_t *b) {
 // Sends a rectangle without holes. With th_trim: only what may have changed, as bands of rows; a band goes on as long as that sends
 // fewer needless pixels than a new window costs.
 #define TH_WINDOW_COST 32 // pixels (estimate: the two ranges and the header, sent on one line, take about as long as 30 pixels on four)
+static uint8_t  th_step, th_stopped; // 1: a step that may end early is being drawn; it did
+static uint16_t th_unpolled;
 TH_HOT static void th_rect_paint(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
-    for (int32_t y = y0; y < y1;) {
+    for (int32_t y = y0; y < y1 && !th_stopped;) {
         int32_t a = x0, b = x1, e = y + 1;
         if (!th_trim.w) {
             e = y1;
@@ -2072,12 +2318,18 @@ TH_HOT static void th_rect_paint(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
             }
         }
         TH_WINDOW((uint32_t)a, (uint32_t)y, (uint32_t)(b - a), (uint32_t)(e - y));
-        for (; y < e; y++) {
+        for (; y < e && !th_stopped; y++) {
             uint16_t row[TH_SPAN];
             for (int32_t x = a, n; x < b; x += n) {
                 n = b - x < (int32_t)TH_SPAN ? b - x : (int32_t)TH_SPAN;
                 th_layer_row(&th_lbuf, (uint32_t)x, (uint32_t)y, (uint32_t)n, row);
                 TH_PUTS(row, (uint32_t)n);
+            }
+            th_unpolled = (uint16_t)(th_unpolled + (uint32_t)(b - a));
+            if (th_unpolled >= TH_POLL_PIXELS) {
+                th_unpolled = 0;
+                TH_POLL();
+                th_stopped = th_step && TH_STOP();
             }
         }
         TH_END();
@@ -2127,7 +2379,7 @@ TH_CODE static void th_layer_paint(uint8_t page, uint32_t t, int32_t x0, int32_t
     y0 = y0 < 0 ? 0 : y0;
     x1 = x1 > (int32_t)TH_W ? (int32_t)TH_W : x1;
     y1 = y1 > (int32_t)TH_H ? (int32_t)TH_H : y1;
-    if (x0 >= x1 || y0 >= y1) {
+    if (x0 >= x1 || y0 >= y1 || th_stopped) {
         return;
     }
     if (th_trim.w) { // the box around what may have changed
@@ -2176,7 +2428,9 @@ TH_CODE static void th_layer_paint(uint8_t page, uint32_t t, int32_t x0, int32_t
         }
     }
     th_skip_text = 0;
-    th_layer_ink(&inks, x0, y0, x1, y1);
+    if (!th_stopped) {
+        th_layer_ink(&inks, x0, y0, x1, y1);
+    }
 }
 
 // Moves everything that moves on a page with moving pictures from step was to step t (fresh = 1: nothing of it is on the screen yet).
@@ -2240,6 +2494,10 @@ TH_CODE static void th_layer_move(uint8_t page, uint32_t t, uint32_t was, int fr
             }
         }
         TH_POLL();
+        if (th_step && (th_stopped || TH_STOP())) {
+            th_stopped = 1;
+            return;
+        }
     }
 }
 
@@ -2254,18 +2512,28 @@ TH_CODE static int th_has_motion(uint8_t page) {
     return 0;
 }
 
-// Moves what moves on a theme page on to time ms (fresh = 1: none is on the screen yet).
-TH_CODE static void th_motion(uint8_t page, uint32_t ms, int fresh) {
+// Moves what moves on a theme page on to time ms (fresh = 1: none is on the screen yet). -> 1: TH_STOP ended it early, the page must be drawn anew.
+TH_CODE static int th_motion(uint8_t page, uint32_t ms, int fresh) {
     uint32_t t = (ms - th_motion_off) / TH_MOTION_MS, was = th_motion_at;
     if (page >= th_pages || (!fresh && t == was)) {
-        return;
+        return 0;
     }
     th_motion_at = t;
+    int stopped  = 0;
     if (th_has_motion(page)) {
         th_set_page(page);
+        th_step = !fresh;
         th_layer_move(page, t, fresh ? t : was, fresh);
+        stopped = th_stopped;
+        th_step = th_stopped = 0;
     }
+    return stopped;
 }
+
+#ifdef TH_LOOKS
+TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all);
+#include "looks.h"
+#endif
 
 // Draws the widgets whose content changed (all of them after th_use or with all = 1). The caller fills the
 // screen with the theme's background first when all = 1.
@@ -2273,12 +2541,24 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
     if (page >= th_pages && page - th_pages < th_nb) { // a built-in page: draw page 0 of its own image
         struct th_ctx c;
         uint8_t       nb = th_nb;
+#ifdef TH_LOOKS
+        const uint8_t *sys  = th_sys, *own = th_builtin_img(th_bk[page - th_pages]);
+        uint32_t       look = lk_of(own);
+        if (look) {
+            th_sys  = th_lookfont;
+            lk_page = 1;
+        }
+#endif
         th_ctx_save(&c);
         th_ctx_load(th_builtin_img(th_bk[page - th_pages]));
         th_nb = 0;
         th_draw(s, 0, all);
         th_nb = nb;
         th_ctx_restore(&c);
+#ifdef TH_LOOKS
+        th_sys  = sys;
+        lk_page = 0;
+#endif
         return;
     }
     if (page >= th_pages) {
@@ -2286,6 +2566,11 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
     }
     th_set_page(page);
     th_state_now = s;
+#ifdef TH_LOOKS
+    if (th_back.kind == TB_MADE && lk_lits(page) != lk_lit) {
+        lk_relight(page);
+    }
+#endif
     if (all) {
         th_motion_at = (s->ms - th_motion_off) / TH_MOTION_MS; // the text is drawn over what moves at this step
     }
@@ -2307,6 +2592,19 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
         if (w[0] == TW_BACKDROP || w[0] == TW_MOTION || w[0] == TW_SPRITE || w[0] == TW_CYCLE) {
             continue;
         }
+#ifdef TH_LOOKS
+        if (w[0] == TW_PANEL) {
+            continue; // it is part of the backdrop
+        }
+        if (w[0] == TW_RING) {
+            lk_ring(w, s, 1, &hash);
+            if (hash != th_drawn[i].hash) {
+                lk_ring(w, s, 0, &hash);
+                th_drawn[i].hash = hash;
+            }
+            continue;
+        }
+#endif
         if (w[0] == TW_RECT) {
             uint16_t col = th_u16(w + 12);
             int      vis = th_animate(w, s->ms, &col);

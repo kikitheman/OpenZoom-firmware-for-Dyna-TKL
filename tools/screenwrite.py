@@ -2,8 +2,8 @@
 
     python tools/screenwrite.py path\\to\\openzoom_screen_v5.bin
 
-Same steps as the app's "Update screen firmware" (pc-app/openzoom_app/screenflash.py): take the top half of the keyboard off,
-start this, put it back on within 2 minutes. Run it as ONE long-lived process in a window you leave open. Do not start it with
+Same steps as the app's "Update screen firmware" (pc-app/openzoom_app/screenflash.py): start this; the
+screen restarts by itself, or this asks you to take the top half of the keyboard off and put it back on within 2 minutes. Run it as ONE long-lived process in a window you leave open. Do not start it with
 & inside a shell that exits and do not kill it: a killed write leaves the keyboard's screen session open (Ctrl+C is fine, it
 ends the session and closes the keyboard handle). Only one copy can run (lock file in the temp folder)."""
 import os

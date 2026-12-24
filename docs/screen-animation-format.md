@@ -30,7 +30,7 @@ grows above it. "Lossless only" (command line `--lossless`) refuses a clip that 
 
 | Item | Value | Note |
 |---|---|---|
-| Flash area | 0xB40000 to 0xDF0000 (2.69 MB; before 2026-12-18: to 0xFB0000; v4: to 0xFF0000) | VERIFIED blank on the owner's module before use; it starts right after the largest animation the stock app writes (9 frames from 0xA4C000). 0xFB0000 to 0xFF0000 is kept for themes and fonts; the stock dial record at 0xFFA000 is never touched |
+| Flash area | **0x400000 to 0x6B0000** (2.69 MB) [built 2026-12-24; an animation at the old place is still shown until a new one comes]. Until then 0xB40000 to 0xDF0000 (2.69 MB; before 2026-12-18: to 0xFB0000; v4: to 0xFF0000) | VERIFIED blank on the owner's module before use; it starts right after the largest animation the stock app writes (9 frames from 0xA4C000). 0xFB0000 to 0xFF0000 is kept for themes and fonts; the stock dial record at 0xFFA000 is never touched |
 | Written by | the screen firmware itself, with the boot ROM's `flash_erase` (0x4881, 4 KB) and `flash_write` (0x4D1D); from v5 whole 64 KB blocks are erased with the ROM's own command routine (`qspi_stig_cmd` 0x1A279: write enable 0x06, address, block erase 0xD8 from the ROM command table, `flash_wait_wip_clear` 0x4CF9) | addresses from the FR800x SDK's ROM symbol list; the firmware refuses any address outside the area |
 | Protection | lifted with the volatile status write (status 0x0200) for the upload, put back afterwards (0x027C) | volatile: a power loss restores it |
 
@@ -116,7 +116,7 @@ written only after the checksum matched, so a broken or cancelled upload never p
 
 ## Time-aware fit (PC app)
 
-`oza.build_fit(..., smooth=True)` does not only make the animation fit in the animation area (0xB40000..0xDF0000, 0x2B0000 bytes): it also checks that the screen can *draw* it at its own frame rate. The screen draws about 540
+`oza.build_fit(..., smooth=True)` does not only make the animation fit in the animation area (0x400000..0x6B0000, 0x2B0000 bytes): it also checks that the screen can *draw* it at its own frame rate. The screen draws about 540
 pixels a millisecond (measured: 1.85 µs a pixel plus 14 µs a window), so a frame that changes more pixels than the
 previous frame's delay allows would run late and the animation would stutter or slow down. `build(speed=...)` then
 limits the pixels each frame may change to that share of the previous frame's delay (`speed` = 0.7, then 0.5); busy

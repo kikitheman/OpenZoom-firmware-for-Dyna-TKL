@@ -8,11 +8,23 @@ firmware (v5 and later) from a *theme*. Without a stored theme the built-in one 
 colours, positions, sizes, which items appear, and the fonts. The PC app's **Theme** page makes themes from options and sends
 them over the USB cable; the format below is for anyone who wants to write their own tools.
 
+## Rule for new themes: any frame rate up to 60 [decided 2026-12-24, not built yet]
+A theme adapts by itself to the speed of the screen, up to 60 pictures a second. It is never made again only because the screen became faster or slower.
+
+1. **Movement is given in time**, not in steps: a loop lasts so many milliseconds, a path runs so many pixels a second.
+2. **Rendered art holds 60 pictures a second** of its loop, and the file says how long the loop lasts.
+3. **The screen picks the picture by its clock.** If it is slower (a heavy page, battery, another display), it leaves pictures out. The speed of the movement stays the same.
+4. **Leaving out must be cheap.** Where only changes are stored, every second picture (30 a second) can be shown without reading the ones between; those are a separate layer.
+5. **Render scripts take the rate as a parameter** and stay available.
+6. **The PC app's preview** follows the same clock, and says so if a theme holds fewer than 60 pictures a second.
+
+Today's format does not do this: steps of 50 ms, at most 64 pictures. Themes made so far keep working as they are; the ones with rendered art have to be made again once to profit. The work is step 4.6 of [screen-mcu-optimization-prompt.md](screen-mcu-optimization-prompt.md).
+
 ## Where it lives
 
 | Item | Value |
 |---|---|
-| Flash area | `0xDF0000` to `0xFF0000` (2 MB, 8 bytes less usable; until 2026-12-18 `0xFB0000`, 256 KB) in the screen module's flash; the animation area ends at `0xDF0000`; the stock dial record at `0xFFA000` is never touched |
+| Flash area | `0x6B0000` to `0xFF0000` (9.25 MB, 8 bytes less usable) in the screen module's flash, right after the animation area [on the owner's screen since 2026-12-24; a theme over 2 MB not sent yet]. Firmware before that: `0xDF0000`, 2 MB; a theme stored there is still shown until a new one comes; the stock dial record at `0xFFA000` is never touched |
 | Written by | the same upload commands as animations (`0x60`-`0x62`), with the target byte below; the magic word is written last, so a broken upload leaves no theme |
 | Read by | the screen firmware at power-up and after an upload; it checks every offset and size (`th_valid`) and falls back to the built-in theme if anything is wrong |
 
@@ -86,7 +98,7 @@ New widget types:
 
 A clock widget's `warn` is its time zone offset in minutes (a world clock is a second clock widget).
 
-**Pages.** Ctrl+knob (or Fn+PgUp/PgDn) cycles status page, picture page, then the theme's extra pages.
+**Pages.** Fn+knob (or Fn+PgUp/PgDn) cycles status page, picture page, then the theme's extra pages.
 
 **Live values.** The PC fills 32 value slots with frame `0x70` (`00 first count`, then `count` x i16 little endian,
 `0x8000` = no value) and 4 string slots with `0x71` (`00 slot length text`). A value the PC does not send, or stops
@@ -174,7 +186,7 @@ which exist (default all) and which banners show by themselves (bit 0 layer chan
 | `0x71` | `00 slot len text` | strings: 0 now playing, 1 weather, 2 latest notification, 3 summary |
 | `0x72` | `00 seconds text` | banner over the bottom of the page (not over a picture) |
 | `0x73` | `00 op a b` | timer: 0 reset, 1 stopwatch, 2 pause/resume, 3 countdown (a:b seconds), 4 Pomodoro (a/b minutes) |
-| `0x74` | `00 mask toastflags [c1 c2 c3]` | c1 to c3: spectrum page colours low, middle, top (RGB565, high byte first; all 0 = the page's own); a repeat without a change draws nothing; built-in pages and automatic banners (mask bit 5 = typing pet, bit 6 = the audio spectrum page, off by default) |
+| `0x74` | `00 mask toastflags [c1 c2 c3 [high [look]]]` (high and look: [ux-screen-menus.md](ux-screen-menus.md)) | c1 to c3: spectrum page colours low, middle, top (RGB565, high byte first; all 0 = the page's own); a repeat without a change draws nothing; built-in pages and automatic banners (mask bit 5 = typing pet, bit 6 = the audio spectrum page, off by default) |
 | `0x76` | `00 x(2) y(2) w h` + w*h RGB565 | album art: drawn straight to the display, only while the now-playing page shows (only for screen firmware before `cover1`: 64 x 64 at x 248, y 40, resent every 6 s) |
 | `0x79` | `00 first(2) words...` | album cover into the screen's RAM (0x11005D50, after the self-test found it good): 256 RGB565 colours, then 154 x 154 bytes (156 x 156 before `main1`), two a word; high byte first |
 | `0x78` | `00 F9 sum(4)` / `00 F8` / `00 FA` | cover: accept if the sum is right (status 4 if not) and show it at x 160, y 9 (158, 8 before `main1`) / remove / which one is in place (0 = none). Status 1: this screen cannot keep one |
@@ -228,7 +240,7 @@ pages, the menu, banners and the pages the PC makes use it.
 
 ## Sharing themes
 
-On the Screen Theme page, **Export theme to share...** writes the theme as shown to one `.ozt` file: the built theme, with its pictures, letters and animation. **Import a theme...** checks a file and copies it to the folder `OpenZoom themes` in your home folder, and it appears under Preset as `My: <name>`. A theme file is data only; the app never runs anything from it, and the screen firmware checks it again before storing it. Its settings cannot be edited after import. "Save theme to file" is different: it keeps your settings (`.json`), not the finished theme.
+On the page Screen theme (Theme file), **Export...** writes the theme as shown to one `.ozt` file: the built theme, with its pictures, letters and animation. **Import...** checks a file and copies it to the folder `OpenZoom themes` in your home folder, and it appears under Preset as `My: <name>`. A theme file is data only; the app never runs anything from it, and the screen firmware checks it again before storing it. Its settings cannot be edited after import. "Save theme to file" is different: it keeps your settings (`.json`), not the finished theme.
 
 A theme carries the pictures inside it. Share only artwork you are allowed to share.
 
