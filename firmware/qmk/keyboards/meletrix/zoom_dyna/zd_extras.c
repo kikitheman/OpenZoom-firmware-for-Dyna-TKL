@@ -34,6 +34,10 @@ static uint16_t td_code(uint8_t idx, uint8_t slot) {
     return rd16(&td_raw[idx][slot * 2]);
 }
 
+uint16_t zd_extras_tap_key(uint8_t idx) {
+    return td_code(idx, 0);
+}
+
 static void td_finished(tap_dance_state_t *state, void *user_data) {
     uint8_t  idx = (uint8_t)(uintptr_t)user_data;
     uint16_t kc  = 0;

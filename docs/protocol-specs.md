@@ -176,7 +176,7 @@ The module sends frames on its own about every 2 s once running (VERIFIED); thei
 | 0x32 | `00 02` | screen off | VERIFIED (Fn+Del) |
 | 0x32 | `00 04` | "deep off"; tried once and made the reset problem look worse (later found to be unrelated); not used | UNKNOWN effect |
 | 0x35 | 22 bytes | status block (B.5) | accepted; what the screen shows is not verified in detail |
-| 0x39 | `00 n` | menu navigation, n = 1 to 4 | VERIFIED |
+| 0x39 | `00 n` | navigation: n = 1 up, 2 down, 3 select, 4 back (VERIFIED); 5 = home at once, our own addition | built |
 
 Navigation n: 1 and 2 are the two scroll directions, 3 = select, 4 = back. OpenZoom sends 1 for knob counter-clockwise
 and Fn+PgDn, 2 for clockwise and Fn+PgUp, 3 for select, 4 for back. Which one is "next page" on screen is not recorded.

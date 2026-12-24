@@ -15,6 +15,11 @@ PC app, **Settings** page, SOCD cleaning panel (below the Keyboard section):
 
 A key in the Keymap list (category OpenZoom, **SOCD on/off**) switches it on and off from the keyboard. This is saved.
 
+## A different choice per game
+
+The app calls them **key pairs** (page Games). [Game mode](game-mode.md) can switch SOCD on or off while a certain game is in front, without changing the saved setting. It uses the key pairs set here.
+Counter-Strike 2 removes players from official matches for this kind of help, so OpenZoom switches it off there unless you decide otherwise.
+
 ## Modes
 
 | Mode | Holding A, then D, while both are down | Holding D, then A |

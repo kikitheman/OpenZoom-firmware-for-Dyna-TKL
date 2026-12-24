@@ -4,11 +4,11 @@ Status: **built, not hardware-tested** for everything on this page (the firmware
 
 ## Effects
 
-Choose them in the PC app, Keyboard page, Lighting, Effects (the Effect list). The numbers are QMK effect ids; QMK numbers the custom effects after the built-in ones.
+Choose them in the PC app, page Key lights (the Effect list). The numbers are QMK effect ids; QMK numbers the custom effects after the built-in ones.
 
 | Id | Effect | What it does |
 |---|---|---|
-| 8 | Per-key colours (`ZD_PERKEY`) | Each LED has its own colour, set from the per-key tab. Not in the Effect list. |
+| 8 | Per-key colours (`ZD_PERKEY`) | Each LED has its own colour, set with Key lights > Single keys. Not in the Effect list. |
 | 9 | Snow (`ZD_SNOW`) | Flakes start in the top row and fall down the keys, fading as they go, in the hue and saturation of the colour setting (low saturation gives white flakes). |
 | 10 | Audio pulse (`ZD_AUDIO_PULSE`) | All keys light with the sound level, in your chosen colour. |
 | 11 | Audio bars (`ZD_AUDIO_BARS`) | 15 columns of keys rise from the bottom with the sound level, each column in its own hue. |
@@ -69,5 +69,5 @@ over the cable.
 - Firmware size: 74,972 bytes with these effects, against 74,120 bytes without them (measured with `make meletrix/zoom_dyna:default`; 256 KB of flash).
 
 ## Lighting per layer
-Keyboard > Lighting > Layers: layers 1 to 3 can have their own effect and colour (tick the layer, pick effect, hue, saturation, brightness, then Save). The keyboard switches to it when that layer is the highest one in use (for layer 1 that is while Fn is held) and back to your normal lighting when you leave it. The keyboard does this itself (`zd_layerlight.c`), so it also works over Bluetooth and 2.4 GHz. Nothing is written to flash when switching.
+Key lights > Per layer: layers 1 to 3 can have their own effect and colour (tick the layer, pick effect, hue, saturation, brightness, then Save). The keyboard switches to it when that layer is the highest one in use (for layer 1 that is while Fn is held) and back to your normal lighting when you leave it. The keyboard does this itself (`zd_layerlight.c`), so it also works over Bluetooth and 2.4 GHz. Nothing is written to flash when switching.
 Status: **compiles; the app side is tested with a fake keyboard; not yet tried on a real keyboard.** Needs the firmware that has it.

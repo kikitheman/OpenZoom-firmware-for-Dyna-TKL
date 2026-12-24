@@ -12,7 +12,7 @@ Change keys depending on the program in front, for example Caps Lock sending Ctr
 
 ## Using it
 
-1. Open **Settings > Program profiles** and tick *Change keys for the program in front*.
+1. Open the page **Programs** and switch on *Change keys for the program in front*.
 2. Add a program: type its file name (`code.exe`) or press **Detect (3 s)** and switch to that program.
 3. Select it and add rules: the key as on the base layer (`CAPS`, `A`, `F5`) and what it should send (`Ctrl+Z`, `F13`, `Ctrl+Shift+T`, `MUTE`).
 4. The line under the checkbox shows which program is in front and whether a profile applies.
@@ -30,7 +30,7 @@ Over the air the keyboard has no data channel to the app (its wireless HID carri
 
 ## Lighting per program
 
-A program can also set the keyboard lighting while it is in front (Settings > Program profiles, tick *Also change the lighting while this program is in front*: effect, hue, saturation, brightness).
+A program can also set the keyboard lighting while it is in front (page Programs, switch on *Also change the lighting while this program is in front*: effect, hue, saturation, brightness).
 
 - The app saves the keyboard's own lighting first and puts it back when the program leaves, the profile is switched off or the app quits.
 - Nothing is written to the keyboard's memory (no save command is sent); a reset or unplugging also brings the own lighting back.
@@ -43,7 +43,7 @@ A program can also set the keyboard lighting while it is in front (Settings > Pr
 - The result can be a key or a modifier combination, not a macro, tap dance or other special key.
 - Needs the app running (it can sit in the tray). The keyboard itself does the work on the USB cable; over Bluetooth or 2.4 GHz the app does it on the PC (see above).
 - Detection reads the program's file name, not the window title. Some protected windows (admin prompts, the lock screen) cannot be read; the keyboard then keeps the last profile.
-- To change a key everywhere, use the normal Keymap tab instead.
+- To change a key everywhere, use the Keymap page instead.
 
 ## Firmware interface
 

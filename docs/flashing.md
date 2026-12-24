@@ -48,10 +48,15 @@ Use `dfu-util` (put it on PATH). The flash address is **0x08000000**.
     dfu-util -l
     dfu-util -d 2e3c:df11 -a 0 -s 0x08000000 -D zoom_dyna.bin
 
-Add `:leave` to the address (`-s 0x08000000:leave`) to start the application afterwards. To verify, read back the same length
-and compare with the file:
+Add `:leave` to the address (`-s 0x08000000:leave`) to start the application afterwards. To verify, read the flash back
+and compare it with the file:
 
-    dfu-util -d 2e3c:df11 -a 0 -s 0x08000000:<size-in-bytes> -U readback.bin
+    dfu-util -d 2e3c:df11 -a 0 -s 0x08000000:262144 -U readback.bin
+    python tools/kbflash.py compare zoom_dyna.bin readback.bin
+
+A plain file compare always reports a difference: the last 16 bytes of the `.bin` are a tag for `dfu-util` that is never written to
+the keyboard. `python tools/kbflash.py flash zoom_dyna.bin <backup folder>` does everything in one go: backup, write, read back,
+start, and a look at whether your settings are still the same (Windows, PC app closed).
 
 Build the `.bin` as described in [development.md](development.md) (`tools/build_release.sh` writes
 `build/release/openzoom_tkl_dyna.bin` and its SHA-256). If the flash is rejected, check that the device is `2E3C:DF11`

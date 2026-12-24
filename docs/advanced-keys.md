@@ -1,6 +1,6 @@
 # Advanced keys: tap dance, combos and key overrides
 
-Three ways to get more out of the same keys. They are set in the PC app (Keyboard page, **Advanced keys** tab), stored in the keyboard, and work over USB, Bluetooth and 2.4 GHz. Each table has 8 rows.
+Three ways to get more out of the same keys. They are set in the PC app (page **Advanced keys**), stored in the keyboard, and work over USB, Bluetooth and 2.4 GHz. Each table has 8 rows.
 
 Status: tap dance, combos and key overrides tested on the owner's keyboard (basic use).
 

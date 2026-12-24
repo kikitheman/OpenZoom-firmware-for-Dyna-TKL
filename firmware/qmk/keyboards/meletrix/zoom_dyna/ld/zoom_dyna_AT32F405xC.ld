@@ -19,7 +19,8 @@
 
 /*
  * AT32F405xC memory setup, OpenZoom variant: code limited to 208 KB.
- * 0x08034000-0x08038FFF (sectors 104-113) holds the theme picture for the lights (zd_themelight.c), the rest up to 0x0803BFFF is free.
+ * 0x08034000-0x08038FFF (sectors 104-113) holds the theme picture for the lights (zd_themelight.c), 0x08039000-0x0803AFFF
+ * (sectors 114-117) the battery log (zd_batlog.c), 0x0803B000 to 0x0803BFFF (118, 119) switch health (zd_health.c).
  * 0x0803C000-0x0803DFFF (sectors 120-123) is wear-leveling storage and
  * 0x0803E000-0x0803FFFF (sectors 124-127) is left alone (stock data).
  */

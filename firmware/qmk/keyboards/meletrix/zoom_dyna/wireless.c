@@ -12,6 +12,7 @@
 #include "zd_screen.h"
 #include "zd_keys.h"
 #include "zd_tune.h"
+#include "zd_game.h"
 
 #define VBUS_PIN A9   // high = USB power present
 #define CHARGE_PIN A0 // low = charging (inferred)
@@ -483,8 +484,10 @@ bool zw_bt_on_battery(void) {
 
 // Idle time before processor and radio deep sleep: the PC app setting, or the build default.
 static uint32_t deep_ms(void) {
-    uint8_t m = zd_tune_deep_minutes();
-    return m ? (uint32_t)m * 60000UL : (uint32_t)ZW_DEEP_MS;
+    uint8_t  m = zd_tune_deep_minutes();
+    uint32_t d = m ? (uint32_t)m * 60000UL : (uint32_t)ZW_DEEP_MS;
+    if (d && d < ZD_GAME_AWAKE_MS && zd_game_awake()) d = ZD_GAME_AWAKE_MS;
+    return d;
 }
 
 uint32_t zw_deep_seconds(void) {

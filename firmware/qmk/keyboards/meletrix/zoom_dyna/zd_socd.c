@@ -21,9 +21,10 @@ typedef struct {
 static pair_t  pairs[ZD_SOCD_PAIRS];
 static uint8_t mode;
 static bool    enabled;
+static uint8_t forced; // 1 on, 2 off, 0 = as set
 
 static bool active(void) {
-    return enabled && mode != ZD_SOCD_OFF;
+    return forced ? forced == 1 : enabled && mode != ZD_SOCD_OFF;
 }
 
 void zd_socd_load(void) {
@@ -48,7 +49,7 @@ void zd_socd_save(void) {
 
 static void apply(pair_t *p) {
     bool da, db;
-    zd_socd_resolve(mode, p->pa, p->pb, p->last, &da, &db);
+    zd_socd_resolve(forced && mode == ZD_SOCD_OFF ? ZD_SOCD_LAST : mode, p->pa, p->pb, p->last, &da, &db);
     if (p->oa && !da) {
         unregister_code(p->a);
         p->oa = false;
@@ -98,8 +99,22 @@ bool zd_socd_process(uint16_t keycode, bool pressed) {
     return true;
 }
 
+void zd_socd_force(uint8_t choice) {
+    if (choice == forced) return;
+    release_all();
+    forced = choice;
+}
+
+uint8_t zd_socd_forced(void) {
+    return forced;
+}
+
 void zd_socd_toggle(void) {
     release_all();
+    if (forced) { // a game's own choice is in force: flip that, not the saved setting
+        forced = forced == 1 ? 2 : 1;
+        return;
+    }
     enabled = !enabled;
     zd_socd_save();
 }

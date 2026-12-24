@@ -17,6 +17,13 @@
 #include "zd_appmap.h"
 #include "zd_layerlight.h"
 #include "zd_themelight.h"
+#include "zd_game.h"
+#include "zd_steer.h"
+#include "zd_xpad.h"
+#include "zd_batlog.h"
+#include "zd_health.h"
+#include "zd_smart.h"
+#include "zoom_dyna.h"
 #include "eeprom.h"
 #include "bootloader.h"
 #include "timer.h"
@@ -28,7 +35,7 @@
 
 // Raise this whenever keymap.c changes: VIA keeps its own copy of the keymap in
 // flash, which otherwise overrides the new one. The reset happens once per version.
-#define ZD_KEYMAP_VERSION 10
+#define ZD_KEYMAP_VERSION 13
 
 // 0x5B: new defaults (eager debounce, 8 kHz USB); settings saved by older firmware (0x5A) are ignored once.
 #define TUNE_MAGIC 0x5B
@@ -37,7 +44,11 @@
 #define APPMAP_VALUE_ID 7 // OpenZoom: per-program key replacements (RAM only), see zd_appmap.h
 #define LAYERLIGHT_VALUE_ID 8 // OpenZoom: lighting per layer, see zd_layerlight.h
 #define THEMELIGHT_VALUE_ID 9 // OpenZoom: the picture of the theme on the screen for the lights, see zd_themelight.h
-#define SOCD_VALUE_ID 5// OpenZoom: SOCD cleaning, see zd_socd.h
+#define GAME_VALUE_ID 10 // OpenZoom: game mode, see zd_game.h
+#define STEER_VALUE_ID 11 // OpenZoom: smooth steering, see zd_steer.h
+#define BATLOG_VALUE_ID 12 // OpenZoom: battery log (read only), see zd_batlog.h
+#define SMART_VALUE_ID 13 // OpenZoom: switch health, macros, cat mode, Mod-Tap, see zd_smart.h
+#define SOCD_VALUE_ID 5 // OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
     uint8_t magic, usb_rate, debounce_mode, debounce_ms;
@@ -96,6 +107,7 @@ static uint32_t dfu_at; // timer_read32() + 300 ms, 0 = none
 void zd_tune_task(void) {
     if (dfu_at && timer_expired32(timer_read32(), dfu_at)) {
         dfu_at = 0;
+        zd_health_flush();
         bootloader_jump();
     }
 }
@@ -117,12 +129,43 @@ void zd_tune_load(void) {
     tm_load();
 }
 
+#ifdef VIA_ENABLE
+// VIA throws the saved keymap, macros and settings away whenever the build date changed, so at every firmware update. Their
+// place in the EEPROM is the same in all versions from keymap version 10 on: such a set is kept, and zd_tune_keymap_check()
+// below brings it up to date.
+void via_init_kb(void) {
+    uint8_t version = 0;
+    via_read_custom_config(&version, 4, 1);
+    if (version >= 10 && version <= ZD_KEYMAP_VERSION && !via_eeprom_is_valid()) via_eeprom_set_valid(true);
+}
+
+static void give_key(uint8_t row, uint8_t col, uint16_t kc) { // on the Fn layer, unless the owner put something there
+    if (dynamic_keymap_get_keycode(1, row, col) == KC_TRNS) dynamic_keymap_set_keycode(1, row, col, kc);
+}
+static void give_turn(bool clockwise, uint16_t was, uint16_t kc) { // Fn + knob: the volume keys up to version 12, unless the owner chose something else
+    uint16_t now = dynamic_keymap_get_encoder(1, 0, clockwise);
+    if (now == was || now == KC_TRNS) dynamic_keymap_set_encoder(1, 0, clockwise, kc);
+}
+#endif
+
 void zd_tune_keymap_check(void) {
 #ifdef VIA_ENABLE
     uint8_t version = 0;
     via_read_custom_config(&version, 4, 1);
     if (version != ZD_KEYMAP_VERSION) {
-        dynamic_keymap_reset();
+        if (version >= 10 && version <= 12) { // 11 to 13 only add keys: keep the owner's keymap
+            give_turn(false, KC_VOLD, SCR_UP);
+            give_turn(true, KC_VOLU, SCR_DOWN);
+        }
+        if (version == 10 || version == 11) {
+            give_key(3, 5, ZD_GAME);
+            give_key(3, 7, ZD_STEER);
+            give_key(4, 6, ZD_CAT);
+            give_key(4, 8, ZD_RETRO);
+            give_key(4, 9, QK_MACRO_15);
+        } else if (version != 12) {
+            dynamic_keymap_reset();
+        }
         version = ZD_KEYMAP_VERSION;
         via_update_custom_config(&version, 4, 1);
     }
@@ -140,10 +183,33 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             zd_socd_save();
             zd_extras_save();
             zd_layerlight_save();
+            zd_game_save();
+            zd_steer_save();
+            zd_smart_save();
             return;
         }
         if (data[2] == EXTRAS_VALUE_ID) {
             if (data[0] == id_custom_set_value ? zd_extras_set(data[3], &data[4]) : zd_extras_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
+            return;
+        }
+        if (data[2] == GAME_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_game_set(data[3], &data[4]) : zd_game_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
+            return;
+        }
+        if (data[2] == STEER_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_steer_set(data[3], &data[4]) : zd_steer_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
+            return;
+        }
+        if (data[2] == BATLOG_VALUE_ID) {
+            if (data[0] == id_custom_get_value && zd_batlog_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
+            return;
+        }
+        if (data[2] == SMART_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_smart_set(data[3], &data[4]) : zd_smart_get(data[3], &data[4])) return;
             data[0] = id_unhandled;
             return;
         }
@@ -218,7 +284,7 @@ uint16_t __wrap_get_usb_descriptor(const uint16_t wValue, const uint16_t wIndex,
     static uint8_t copy[512];
     uint16_t       size = __real_get_usb_descriptor(wValue, wIndex, wLength, address);
 
-    if ((wValue >> 8) != DTYPE_Configuration || size == NO_DESCRIPTOR || size > sizeof(copy)) return size;
+    if ((wValue >> 8) != DTYPE_Configuration || size == NO_DESCRIPTOR || size > sizeof(copy)) return zd_xpad_descriptor(wValue, size, address, copy, sizeof(copy), 0);
     memcpy(copy, *address, size);
     for (uint16_t i = 0; i + 1 < size && copy[i] != 0; i += copy[i]) {
         if (copy[i + 1] == DTYPE_Endpoint && i + 6 < size && (copy[i + 3] & 0x03) == 0x03) {
@@ -228,5 +294,5 @@ uint16_t __wrap_get_usb_descriptor(const uint16_t wValue, const uint16_t wIndex,
         }
     }
     *address = copy;
-    return size;
+    return zd_xpad_descriptor(wValue, size, address, copy, sizeof(copy), usb_interval(1));
 }

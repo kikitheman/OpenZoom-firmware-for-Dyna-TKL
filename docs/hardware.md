@@ -37,7 +37,7 @@ QMK has no AT32 support in its main tree yet; the build needs pull request qmk/q
 ([development.md](development.md)).
 
 ### Flash layout used by OpenZoom
-2 KB sectors. Application 0x08000000 to 0x08033FFF (208 KB). Theme picture for the lights: sectors 104 to 113, 0x08034000 to 0x08038FFF (`zd_themelight.c`). Settings (QMK wear-levelling EEPROM, VIA keymap and
+2 KB sectors. Application 0x08000000 to 0x08033FFF (208 KB). Theme picture for the lights: sectors 104 to 113, 0x08034000 to 0x08038FFF (`zd_themelight.c`). Battery log: sectors 114 to 117 (`zd_batlog.c`). Switch health: sectors 118 and 119, 0x0803B000 to 0x0803BFFF (`zd_health.c`). Settings (QMK wear-levelling EEPROM, VIA keymap and
 other settings): sectors 120 to 123, 0x0803C000 to 0x0803DFFF. Sectors 124 to 127 (0x0803E000 to 0x0803FFFF) are not
 touched. A backup of the original flash is 256 KB and also holds the original settings pages.
 
@@ -103,6 +103,7 @@ The keyboard cannot draw pixels on the screen; it sends commands to the module. 
 |---|---|---|
 | Matrix | 6 rows x 16 columns, ROW2COL. Rows B12, D2, B1, B0, C5, C4. Columns C3, C2, C1, C0, C13, B7, B3, C12, C11, F7, F6, A8, C9, C8, C7, C6 | HW (typing works; not metered) |
 | Knob | Encoder on C10 / A15; the knob press is matrix cell (5,10) | HW |
+| Steps of the knob | Two signal steps for each click, at rest both pins high or both low (`ENCODER_RESOLUTION 2`, `ENCODER_DEFAULT_POS 0x3`) | The original firmware counts this way; with 4 the owner needed two clicks for one step |
 | Bootmagic key | Esc (matrix 0,0) | our firmware |
 
 ## 8. PCB photos (2026-12-06)

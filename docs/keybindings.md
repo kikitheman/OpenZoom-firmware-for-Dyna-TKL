@@ -39,8 +39,10 @@ Plugging in the cable switches to USB; unplugging switches to the last wireless 
 | Keys | Action | Notes |
 |---|---|---|
 | Fn+Del | Screen on / off | Saved. Fn+RShift+Del does the same (layer 2 does not define Del). **[HW]** |
-| Ctrl + knob turn | Menu up (counter-clockwise) / down (clockwise); no volume change. Was Fn + knob until 2026-12-08 | **[HW]** |
-| Fn + knob press | Select | **[HW]** basic |
+| Fn + knob turn | Menu up (counter-clockwise) / down (clockwise); no volume change. Rebindable (the knob on layer 1). Was Ctrl + knob from 2026-12-08 to 2026-12-24 | **[built]**, on the owner's keyboard since 2026-12-24 |
+| Fn + knob press | Select, when you let go | **[built]** |
+| Fn + knob, held 0.3 s | Back; held on to 1.2 s: the home page | **[built]** |
+| Fn+Backspace or Fn+Esc, held for half a second | Straight to the home page. Needs the new screen firmware; an older one only goes back | **[built]** |
 | Fn+Enter | Select | **[HW]** |
 | Fn+PgUp | Menu down | **[HW]** basic |
 | Fn+PgDn | Menu up | **[HW]** basic |
@@ -91,6 +93,11 @@ Removed 2026-12-07: the Space+Z / Space+X sleep-time choice while plugging in th
 |---|---|---|
 | Fn+N | NKRO on / off | On by default and after a factory reset. The N key flashes green (now on) or red (now off) for 0.5 s. Saved by QMK. Same as LShift+RShift+N. **[HW]** (K2); whether more than 6 keys arrive over Bluetooth or 2.4 GHz is untested |
 | Fn+Win | Windows key lock on / off | QMK `GU_TOGG`, saved. **[HW]** (K3) |
+| Fn+G | Game mode on / off | The G key flashes green (on) or red (off) for 0.5 s. Overrides what the PC app chose until another program comes to the front. See [game-mode.md](game-mode.md). **[built]** |
+| Fn+B | Lock the keyboard | Red lights; hold both Shift keys for 1 s to unlock. See [cat-mode.md](cat-mode.md). **[built]** |
+| Fn+M | Save what you just typed as macro 15 | Off until switched on in the app (Macros page). M flashes green (saved) or red (off, nothing to save, no room, or your own macro is there). See [macros.md](macros.md). **[built]** |
+| Fn+, | Play macro 15 | **[built]** |
+| Fn+J | Smooth steering on / off | Cable only; does something once the Xbox controller is switched on in the PC app. Same flash on the J key. See [smooth-steering.md](smooth-steering.md). **[built]** |
 | Fn+Q held 5 s | Windows layout | Alt and GUI not swapped. Saved. Released earlier: a plain `q` is typed on release. **[built]** |
 | Fn+W held 5 s | Mac layout | Left and Right Alt swapped with GUI. Saved. Released earlier: a plain `w` is typed on release. **[built]** |
 | Fn+Left Shift+R held 5 s | Factory reset | The R key flashes red while held; release Left Shift to abort. Clears the whole settings EEPROM (VIA keymap and macros, RGB settings, per-key colours, bottom light, sleep time, saved weather, saved wireless channel and mode, NKRO, Win lock, Win/Mac layout, screen on/off), then restarts. Does **not** clear Bluetooth bonds (kept in the radio module), the 2.4 GHz pairing, anything stored in the screen module (images, GIFs) or the bootloader. Fn+R without Left Shift types a plain `r`. **[built]** |
@@ -123,6 +130,6 @@ Fn+RShift+R used to enter DFU in early builds; it now restarts the keyboard.
 
 ## Rebinding keys
 
-The PC app's Keyboard tab (USB cable) and any VIA-compatible tool can rebind keys. A keymap saved in the keyboard replaces
-the built-in one, so the table above describes the default keymap only. The firmware resets the saved keymap once when a
-new firmware version changes the default (`ZD_KEYMAP_VERSION`). Mouse keys are disabled in the firmware.
+The PC app's Keymap page and any VIA-compatible tool can rebind keys. A keymap saved in the keyboard replaces
+the built-in one, so the table above describes the default keymap only. A firmware update keeps your
+keymap and macros when they were saved by v1.0.0 or newer **[built]**; updating from an older version resets them once. Mouse keys are disabled in the firmware.

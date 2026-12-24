@@ -16,7 +16,16 @@
 #include "zd_appmap.h"
 #include "zd_layerlight.h"
 #include "zd_themelight.h"
+#include "zd_game.h"
+#include "zd_steer.h"
+#include "zd_batlog.h"
+#include "zd_cat.h"
+#include "zd_health.h"
+#include "zd_retro.h"
+#include "zd_smart.h"
+#include "zd_taphold.h"
 #include "zd_provision.h"
+#include "zd_nav.h"
 #include "ws2812.h"
 #include <hal.h>
 #include "usb_main.h"
@@ -145,7 +154,7 @@ void zd_screen_status_user(uint8_t status[ZD_SCREEN_STATUS_LEN]) {
     status[18]      = host_keyboard_led_state().raw; // host lock LEDs (bit 1 = Caps Lock) for the OpenZoom screen
                                                      // firmware; the stock screen firmware does not read byte 18
     status[19]      = get_current_wpm() > 255 ? 255 : (uint8_t)get_current_wpm(); // OpenZoom screen firmware: words per minute
-    status[20]      = keymap_config.no_gui ? 1 : 0;                                // bit 0: Windows key locked
+    status[20]      = (keymap_config.no_gui || zd_game_blocks_win()) ? 1 : 0;       // bit 0: Windows key locked
     zd_trace.run[0].batt_percent = percent;
     if (zw_output_is_wireless()) {
         uint8_t channel = zw_radio_channel();
@@ -185,6 +194,11 @@ void keyboard_pre_init_kb(void) {
     zd_trace_boot();
     zd_tune_load();
     zd_socd_load();
+    zd_game_load();
+    zd_steer_load();
+    zd_batlog_load();
+    zd_smart_load();
+    zd_health_load();
     zd_extras_load();
     zd_layerlight_load();
     zd_themelight_load();
@@ -283,6 +297,8 @@ static bool hk_due(void) {
 }
 #endif
 
+static void nav_task(void);
+
 void housekeeping_task_kb(void) {
 #if ZD_WDT
     wdt_feed();
@@ -335,13 +351,20 @@ void housekeeping_task_kb(void) {
 #endif
     zd_tune_task(); // Enter DFU from the PC app
     zd_themelight_task();
+    zd_game_task();
+    zd_steer_task();
+    zd_batlog_task();
+    zd_health_task();
+    zd_retro_task();
+    zd_cat_task();
+    nav_task();
     housekeeping_task_user();
 
 #if ZD_IDLE_YIELD
     // Battery only: after ZD_IDLE_FAST_MS of no input let the processor sleep (idle thread, WFI) 1 ms
     // between scans instead of spinning. Not on cable (USB timing).
     // Bluetooth on battery only: starts sooner (ZD_BT_IDLE_FAST_MS) and sleeps longer after a long idle (ZD_BT_IDLE_SLOW_*).
-    if (!zw_usb_power() && USB_DRIVER.state != USB_ACTIVE) {
+    if (!zw_usb_power() && USB_DRIVER.state != USB_ACTIVE && !(zd_game_awake() && last_input_activity_elapsed() < ZD_GAME_AWAKE_MS)) {
         uint32_t idle     = last_input_activity_elapsed();
         uint32_t fast_ms  = ZD_IDLE_FAST_MS;
         uint32_t sleep_us = (zw_output_is_wireless() && zw_radio_channel() == ZW_CH_24G) ? ZD_IDLE_SLEEP_24G_US : ZD_IDLE_SLEEP_US;
@@ -364,25 +387,60 @@ void housekeeping_task_kb(void) {
 #endif
 }
 
+// Where the knob's press lies in the matrix (kbd_layout.py: KNOB_CELL).
+#define ZD_KNOB_ROW 5
+#define ZD_KNOB_COL 10
+
+static zd_nav_t nav;
+
+static void nav_task(void) {
+    uint8_t go = zd_nav_task(&nav, timer_read32());
+    if (go) zd_screen_nav(go);
+}
+
 static bool batt_show;      // true while the battery key is held
 static bool batt_forced_on; // the battery key switched the RGB matrix on (it was off); only the battery LEDs are lit then
 
+// Runs before QMK looks at the key at all.
+bool pre_process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    if (!zd_cat_event(record)) return false;
+    zd_taphold_event(keycode, record);
+    return pre_process_record_user(keycode, record);
+}
+
+// Runs for keys that went to the PC as themselves.
+void post_process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    zd_retro_typed(keycode, record);
+    post_process_record_user(keycode, record);
+}
+
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    zd_taphold_decided(keycode, record);
     if (zd_appmap_process(record)) return false; // key replaced for the program in front (PC app)
     if (!process_record_user(keycode, record)) return false;
     if (keycode == ZD_SOCD) {
         if (record->event.pressed) zd_socd_toggle();
         return false;
     }
-    if (!zd_socd_process(keycode, record->event.pressed)) return false;
-    // Ctrl + knob moves in the screen menu (counter-clockwise = up, clockwise = down) and replaces the encoder map key,
-    // so the host does not see Ctrl+volume. With the encoder map on, a knob turn arrives here as a key event.
-    if (IS_ENCODEREVENT(record->event) && (get_mods() & MOD_MASK_CTRL)) {
-        if (record->event.pressed) zd_screen_nav(record->event.type == ENCODER_CW_EVENT ? 2 : 1);
+    if (keycode == ZD_GAME || keycode == ZD_STEER) {
+        if (record->event.pressed) keycode == ZD_GAME ? zd_game_key() : zd_steer_key();
         return false;
     }
-    if (keycode >= SCR_UP && keycode <= SCR_BACK) {
-        // Screen directions: 1 up, 2 down, 3 enter, 4 return.
+    if (keycode == ZD_CAT || keycode == ZD_RETRO) {
+        if (record->event.pressed) keycode == ZD_CAT ? zd_cat_lock(true) : zd_retro_key();
+        return false;
+    }
+    if (!zd_steer_process(keycode, record->event.pressed)) return false;
+    if (!zd_socd_process(keycode, record->event.pressed)) return false;
+    // The screen from the knob, with Fn (keymap.c): turn = up / down, press = select, hold = back, hold on = home (zd_nav.h).
+    if (IS_ENCODEREVENT(record->event)) zd_nav_turned(&nav);
+    if (keycode == SCR_BACK || (keycode == SCR_ENT && IS_KEYEVENT(record->event) && record->event.key.row == ZD_KNOB_ROW && record->event.key.col == ZD_KNOB_COL)) {
+        uint8_t go = (keycode == SCR_BACK ? zd_nav_back : zd_nav_knob)(&nav, record->event.pressed, timer_read32());
+        if (go) zd_screen_nav(go);
+        return false;
+    }
+    if (keycode >= SCR_UP && keycode < SCR_BACK) {
+        // Screen directions: 1 up, 2 down, 3 enter (4 back, 5 home: above).
         if (record->event.pressed) zd_screen_nav(keycode - SCR_UP + 1);
         return false;
     }
@@ -401,7 +459,9 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         zd_screen_bright_key(keycode == ZD_SCRB_UP ? 1 : -1, record->event.pressed); // steps, repeats while held
         return false;
     }
+    if (!zd_game_process(keycode, record->event.pressed)) return false;
     if (!zd_keys_process_record(keycode, record)) return false;
+    if (!zd_retro_process(keycode, record)) return false;
     if (keycode == ZD_BATT) {
         batt_show = record->event.pressed;
         // The battery display overrides the RGB settings: with the lights switched off nothing would be drawn
@@ -448,6 +508,7 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
         for (uint8_t i = led_min; i < led_max; i++) rgb_matrix_set_color(i, 0, 0, 0);
     }
 
+    zd_game_indicators(led_min, led_max);
     zd_keys_indicators(led_min, led_max); // bottom light (before the dim below, so the dim applies to it)
 
 #if ZD_BT_DIM_MS > 0
@@ -496,6 +557,9 @@ bool rgb_matrix_indicators_advanced_kb(uint8_t led_min, uint8_t led_max) {
             }
         }
     }
+
+    zd_retro_indicators(led_min, led_max);
+    zd_cat_indicators(led_min, led_max);
 
     zw_link_t link = zw_link_state();
     // Once connected the key goes back to the owner's own colour (2026-12-07).

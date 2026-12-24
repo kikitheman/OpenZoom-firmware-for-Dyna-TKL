@@ -16,5 +16,6 @@ void zd_extras_save(void);
 //   combo     : key a, key b (basic keys), result u16           (4 bytes)
 //   override  : trigger mods (bit 0 Ctrl, 1 Shift, 2 Alt, 3 GUI; +0x10 right side), trigger key (basic), replacement u16 (4 bytes)
 // An entry that is all zero is unused. Return false for a bad table, index or value.
+uint16_t zd_extras_tap_key(uint8_t index); // what a single tap of tap dance `index` sends (game mode)
 bool zd_extras_get(uint8_t sub, uint8_t *out);
 bool zd_extras_set(uint8_t sub, const uint8_t *in);

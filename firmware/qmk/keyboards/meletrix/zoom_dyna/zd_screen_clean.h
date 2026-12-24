@@ -26,7 +26,7 @@ void zd_screen_on(void);
 void zd_screen_off(void);
 void zd_screen_deep_off(void);
 void zd_screen_wake(void);
-void zd_screen_nav(uint8_t direction); // 1..4
+void zd_screen_nav(uint8_t direction); // 1 up, 2 down, 3 select, 4 back, 5 home at once
 void zd_screen_toggle(void);           // user on/off (Fn+Del)
 void zd_screen_key_wake(void);         // a key press brings a blank screen back, unless the user switched it off
 bool zd_screen_user_off(void);

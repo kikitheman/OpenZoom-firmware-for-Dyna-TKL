@@ -5,6 +5,10 @@
 
 // Screen menu keys (Fn + knob, Fn + Esc). Wireless uses QK_KB_8..13.
 enum zd_screen_keycodes {
+    ZD_CAT   = QK_KB_0,  // Fn + B: lock the keyboard, both Shift keys for a second unlock it (zd_cat.h)
+    ZD_RETRO = QK_KB_1,  // Fn + M: the last keys become a macro (zd_retro.h)
+    ZD_GAME  = QK_KB_14, // Fn + G: game mode (zd_game.h)
+    ZD_STEER = QK_KB_15, // Fn + J: smooth steering (zd_steer.h)
     SCR_UP = QK_KB_16,
     SCR_DOWN,
     SCR_ENT,

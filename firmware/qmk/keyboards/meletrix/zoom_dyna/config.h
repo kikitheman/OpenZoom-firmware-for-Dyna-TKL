@@ -160,5 +160,20 @@ extern unsigned char zd_shifts_held(void);
 #define ZD_EXTRAS_EEPROM_ADDR 3560 // = 3736 - 176
 // 20 bytes below that: lighting per layer (zd_layerlight.c); the VIA macro buffer now ends at 3539.
 #define ZD_LAYERLIGHT_EEPROM_ADDR 3540 // = 3560 - 20
-#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3539 // literal: QMK data parser cannot evaluate expressions
+// 36 bytes below that: smooth steering (zd_steer.c); the VIA macro buffer now ends at 3503.
+#define ZD_STEER_EEPROM_ADDR 3504 // = 3540 - 36
+#define ZD_SMART_EEPROM_ADDR 3440 // = 3504 - 64
+#define ZD_SMART_EEPROM_BYTES 64
+#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3439 // literal: QMK data parser cannot evaluate expressions
 #define COMBO_TERM 30
+
+// The knob gives two steps of its signal for each click, and rests with both pins high or both low (the original firmware counts the same way).
+// With QMK's usual 4 only every second click counted.
+#define ENCODER_RESOLUTION 2
+#define ENCODER_DEFAULT_POS 0x3
+
+// Mod-Tap and Layer-Tap keys: the times come from zd_taphold.c (200 ms with learning off, as in plain QMK).
+#define TAPPING_TERM 200
+#define TAPPING_TERM_PER_KEY
+#define PERMISSIVE_HOLD_PER_KEY
+#define FLOW_TAP_TERM 100

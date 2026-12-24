@@ -12,6 +12,7 @@
 
 #include "wireless_radio.h"
 #include "zd_trace.h"
+#include "zd_game.h"
 
 #include <hal.h>
 #include <stdio.h>
@@ -370,7 +371,7 @@ static void build_cmd(char *b, size_t n) {
         case OP_WAKE_AT: snprintf(b, n, "AT"); break;
         case OP_VERSION: snprintf(b, n, "AT+VERSION?"); break;
         case OP_NAME_BASE: snprintf(b, n, "AT+NAME=%s", RADIO_NAME_BASE); break;
-        case OP_AUTOIDLE: snprintf(b, n, "AT+AUTOIDLE=%s", (zw_usb_power() || zw_is_charging()) ? "DISABLE" : "ENABLE"); break;
+        case OP_AUTOIDLE: snprintf(b, n, "AT+AUTOIDLE=%s", (zw_usb_power() || zw_is_charging() || zd_game_awake()) ? "DISABLE" : "ENABLE"); break;
         case OP_IDLETIMES: snprintf(b, n, "AT+IDLETIMES=600"); break;
         case OP_IDLELONG: { // GUESS: the unit is seconds. One minute more than our own timer, so the module does not idle first
             uint32_t s = zw_deep_seconds() + 60;
@@ -747,6 +748,8 @@ static void handle_event(uint32_t bits, uint32_t now) {
     if ((bits & EVT_CONNECTED) && g.link != ZW_LINK_UP) set_up(now);
 }
 
+static uint8_t bat_reads; // battery answers so far (wraps)
+
 // "+BATSTATE:a,b,c,d": b = percent, d = millivolts (spec A.5).
 // GAP: number radix is not stated; decimal assumed.
 static void parse_batstate(const char *p) {
@@ -762,6 +765,7 @@ static void parse_batstate(const char *p) {
     }
     if (n >= 2 && v[1] <= 100) {
         uint8_t pct = (uint8_t)v[1];
+        bat_reads++;
         if (pct != g.bat_pct) {
             g.bat_pct = pct;
             zw_status_changed_kb();
@@ -1046,6 +1050,10 @@ uint8_t radio_host_leds(void) {
 uint8_t radio_battery_percent(void) {
     if (!initialised) return ZW_BATTERY_UNKNOWN;
     return g.bat_pct;
+}
+
+uint8_t radio_battery_reads(void) {
+    return bat_reads;
 }
 
 uint16_t radio_battery_mv(void) {

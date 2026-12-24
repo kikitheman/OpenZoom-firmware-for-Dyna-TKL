@@ -455,7 +455,7 @@ void zd_screen_deep_off(void) {
 }
 
 void zd_screen_nav(uint8_t direction) {
-    if (scr.phase != PH_RUN || direction < 1 || direction > 4) {
+    if (scr.phase != PH_RUN || direction < 1 || direction > 5) {
         return;
     }
     const uint8_t p[2] = {0x00, direction};

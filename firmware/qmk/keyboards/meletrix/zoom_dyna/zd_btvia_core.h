@@ -15,6 +15,7 @@ static inline bool zd_btvia_allowed(const uint8_t *d) {
             return d[1] == 0x02;
         case 0x07: case 0x08: case 0x09:                        // custom values: tool (0) and lighting (3) channels
             if (d[1] == 3) return true;
+            if (d[1] == 0 && d[2] == 13 && d[0] != 0x09) return d[3] == 0;   // zd_smart: settings only, no key counts and no locking
             return d[1] == 0 && !(d[0] == 0x07 && d[2] == 4 && d[3] == 9); // tool sub 9 starts the bootloader
         case 0x2A:                                              // per-key colours
             return true;

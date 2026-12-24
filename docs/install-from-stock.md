@@ -46,18 +46,18 @@ Type a few words and turn the knob. Then set up wireless again; old pairings may
 ## 5. Write the screen firmware
 Read this whole step first: halfway through you take the top half of the keyboard off and put it back on.
 
-1. In the app: **Keyboard**, tab **Firmware update**, card **Screen firmware** (or **Screen Theme**, **Update screen firmware...**).
+1. In the app: **Updates**, part **Screen firmware**.
 2. Press **Check for a new version**, then **Download and check**. Nothing has been changed yet.
-3. **Remove the top half of the keyboard**, so that the screen is disconnected. Leave the USB cable in.
-4. Hold the button **Write screen firmware** until it starts.
-5. When the page asks for it, **put the top half back on**, within 2 minutes.
+3. Hold the button **Hold to write** until it starts. Leave the USB cable in.
+4. When the page asks for it, **take the top half of the keyboard off**, so that the screen is disconnected.
+5. **Put the top half back on**, within 2 minutes. (Later updates do not need this: the screen then restarts by itself.)
 6. Wait for **Done**, about 3 minutes. Do not unplug the cable and do not close the app.
 
 The app first saves the screen's original firmware in `OpenZoom\backups` in your user folder. **Keep that file too.** The app also takes the
 radio data for the screen's Bluetooth from it; the last line after the write says whether it was found. Without it only the Bluetooth link
 between the app and the screen is missing.
 
-If it fails, the screen may stay dark. The module's own start-up program cannot be overwritten, so do step 5 again.
+If it fails, the screen may stay dark. The module's own start-up program cannot be overwritten, so do steps 3 to 5 again.
 
 ## 6. Set up the screen
 1. **Screen Theme**: choose a design under **Preset**, then press **Send theme to screen**. Large animated themes take up to 3.5 minutes.
@@ -70,7 +70,7 @@ If it fails, the screen may stay dark. The module's own start-up program cannot 
 Turn the knob while holding **Ctrl** to change pages. All keys: [quick start](user-guide-quickstart.md).
 
 ## Later updates
-**Keyboard**, tab **Firmware update** does both: card **Keyboard firmware** first, then **Screen firmware**. For the app itself, download the
+The page **Updates** does both: **Keyboard firmware** first, then **Screen firmware**. For the app itself, download the
 new zip; your settings are kept.
 
 ## Going back

@@ -50,3 +50,4 @@ zw_link_t radio_link(void);
 uint8_t   radio_host_leds(void);       // host lock LEDs, low 5 bits, HID LED order assumed
 uint8_t   radio_battery_percent(void); // 0..100 or ZW_BATTERY_UNKNOWN
 uint16_t  radio_battery_mv(void);      // 0 if unknown
+uint8_t   radio_battery_reads(void);   // counts up with every answer from the module (battery log: is the level fresh?)

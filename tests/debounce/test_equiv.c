@@ -12,6 +12,12 @@
 #include "timer.h"
 #include "zd_tune.h"
 
+// No key has a filter here: these tests are about the normal debounce.
+#include "zd_health.h"
+uint8_t zd_health_filter(uint8_t r, uint8_t c) { return (void)r, (void)c, 0; }
+void    zd_health_edge(uint8_t r, uint8_t c, bool p, bool b, uint8_t l) { (void)r, (void)c, (void)p, (void)b, (void)l; }
+void    zd_health_late(uint8_t r, uint8_t c, uint32_t ms) { (void)r, (void)c, (void)ms; }
+
 bool ref_debounce(matrix_row_t raw[], matrix_row_t cooked[], bool changed);
 void ref_debounce_init(void);
 void ref_debounce_set(uint8_t mode, uint8_t ms);
