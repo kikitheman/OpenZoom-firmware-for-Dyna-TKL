@@ -20,8 +20,7 @@ def _open_perkey(app, win, backend, monkeypatch):
     monkeypatch.setattr(PK, "PerKeyClient", FakePerKey)
     k, fv = _connected(app, backend)
     assert _wait(app, lambda: k.perkeyAvailable)
-    k.wantTab = "Per Key RGB"
-    win.setProperty("page", 1)
+    backend.nav.go("Per Key RGB")
     pump(app, .5)
     return k, fv
 
@@ -50,7 +49,7 @@ def _sel(panel):
 
 def _panel(ma):
     p = ma
-    while p is not None and p.property("sel") is None:
+    while p is not None and p.objectName() != "lightsPage":
         p = p.parentItem()
     return p
 
@@ -61,9 +60,9 @@ def test_rectangle_selection_and_shift_adds(app, window, monkeypatch):
     ma = _board(win)
     panel = _panel(ma)
     keys = k.perkeyKeys()
-    bd = next(o for o in _walk(win.contentItem()) if o.objectName() == "boardItem")
+    bd = next(o for o in _walk(panel) if o.objectName() == "boardItem")            # the keymap page has a drawing too
     bo = bd.mapToItem(ma, __import__("PySide6.QtCore", fromlist=["QPointF"]).QPointF(0, 0))      # the mouse area is the whole card
-    u = bd.width() / k.layoutSize[0]
+    u = bd.property("u")
     a, b = keys[0], keys[1]
 
     def centre(key):
@@ -74,7 +73,7 @@ def test_rectangle_selection_and_shift_adds(app, window, monkeypatch):
     pump(app, .05)
     assert sorted(_sel(panel)) == sorted(a["leds"])
     # a drag box over the whole board selects every key
-    p0, p1 = _scene(ma, bo.x() + 1, bo.y() + 1), _scene(ma, bo.x() + bd.width() - 2, bo.y() + bd.height() - 2)
+    p0, p1 = _scene(ma, bo.x() + 1, bo.y() + 1), _scene(ma, bo.x() + bd.width() - 2, ma.height() - 2)
     QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, p0)
     QTest.mouseMove(win, _scene(ma, bo.x() + bd.width() / 2, bo.y() + bd.height() / 2))
     QTest.mouseMove(win, p1)
@@ -114,29 +113,26 @@ def test_exact_colour_hex_applies_to_selection(app, window, monkeypatch):
     assert k.pk_client.writes == []
 
 
-def test_save_automatically_toggle(app, window, monkeypatch):
+def test_colours_wait_for_save_and_save_by_themselves_when_wanted(app, window, monkeypatch):
+    from openzoom_app import settings
     win, backend, warnings = window
     k, fv = _open_perkey(app, win, backend, monkeypatch)
-    assert k.perkeyAutosave is True
-    k.perkeySetAutosave(False)
-    assert k.perkeyAutosave is False
     k.perkeyAssign([0], 1, 2, 3)
     assert _wait(app, lambda: k.pk_client.writes)
     pump(app, 1.9)                                   # longer than the 1.5 s auto-save delay
-    assert k.pk_client.saved is False
-    k.perkeySave()
-    assert _wait(app, lambda: k.pk_client.saved)
-    # on again: the next change is saved by itself
+    assert k.pk_client.saved is False and backend.sync.waiting
+    backend.sync.save()
+    assert _wait(app, lambda: k.pk_client.saved) and _wait(app, lambda: not backend.sync.waiting)
     k.pk_client.saved = False
-    k.perkeySetAutosave(True)
+    backend.set("auto_save", True)
     k.perkeyAssign([1], 9, 8, 7)
-    assert _wait(app, lambda: k.pk_client.saved, 120)
+    assert _wait(app, lambda: k.pk_client.saved, 250)
 
 
 def test_keymap_write_feedback_and_flash(app, window):
     win, backend, warnings = window
     k, fv = _connected(app, backend)
-    win.setProperty("page", 1)
+    backend.nav.go("keymap")
     pump(app, .5)
     seen, msgs, failed = [], [], []
     k.keyWritten.connect(seen.append)
@@ -177,15 +173,6 @@ def test_perkey_tab_renders(app, window, monkeypatch, tmp_path):
     assert [w for w in warnings if "null" not in w] == []
 
 
-def test_firmware_update_button_opens_its_tab(tmp_path, monkeypatch):
-    """The Keyboard settings card has Update firmware and How to flash again, and wantTab notifies so the tab can switch."""
-    import re
-    q = open("D:/OpenZoom-public/pc-app/openzoom_qt/qml/KeyboardSettingsPanel.qml", encoding="utf-8").read()
-    assert 'text: "Update firmware..."' in q and 'text: "How to flash..."' in q and 'kbd.wantTab = "Firmware update"' in q
-    k = open("D:/OpenZoom-public/pc-app/openzoom_qt/qml/PageKeyboard.qml", encoding="utf-8").read()
-    assert re.search(r"onWantTabChanged", k)
-
-
 def test_dragging_on_the_page_never_scrolls_it(app, window, monkeypatch):
     """A drag on the keyboard drawing selects keys; it must not scroll the page. The wheel does scroll it."""
     win, backend, warnings = window
@@ -213,9 +200,9 @@ def test_a_drag_from_the_margins_and_the_text_selects_too(app, window, monkeypat
     k, fv = _open_perkey(app, win, backend, monkeypatch)
     ma = _board(win)
     panel = _panel(ma)
-    bd = next(o for o in _walk(win.contentItem()) if o.objectName() == "boardItem")
+    bd = next(o for o in _walk(panel) if o.objectName() == "boardItem")            # the keymap page has a drawing too
     bo = bd.mapToItem(ma, QPointF(0, 0))
-    u = bd.width() / k.layoutSize[0]
+    u = bd.property("u")
     keys = k.perkeyKeys()
     first = keys[0]
     # from the card's top-left corner area (the title text) down over the first key

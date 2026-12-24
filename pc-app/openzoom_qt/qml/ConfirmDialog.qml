@@ -11,7 +11,9 @@ Item {
     signal accepted()
     signal rejected()
 
-    function open() { visible = true; safeBtn.forceActiveFocus() }
+    NumberAnimation { id: come; target: dlg; property: "opacity"; from: 0; to: 1; duration: Theme.d(130) }
+    NumberAnimation { id: grow; target: sheet; property: "scale"; from: 0.96; to: 1; duration: Theme.d(180); easing.type: Easing.OutCubic }
+    function open() { visible = true; come.restart(); grow.restart(); safeBtn.forceActiveFocus() }
     function close() { visible = false }
     function _pick(risky) { close(); if (risky) accepted(); else rejected() }
 
@@ -31,8 +33,8 @@ Item {
         property string label: ""
         property bool risky: false
         property Item other: null
-        width: Math.max(120, lbl.implicitWidth + 36); height: 38; radius: 10
-        color: risky ? (ma.pressed ? Qt.darker(Theme.bad, 1.2) : Theme.bad) : (ma.pressed ? Theme.accentLo : Theme.accent)
+        width: Math.max(120, lbl.implicitWidth + 36); height: 38; radius: Theme.r
+        color: risky ? (ma.pressed ? Qt.darker(Theme.bad, 1.2) : Theme.bad) : (ma.pressed ? Qt.darker(Theme.accent, 1.1) : Theme.accent)
         border.width: activeFocus ? 2 : 0
         border.color: Theme.fg
         activeFocusOnTab: true
@@ -44,18 +46,16 @@ Item {
         Keys.onSpacePressed: dlg._pick(risky)
         Keys.onLeftPressed: if (other) other.forceActiveFocus()
         Keys.onRightPressed: if (other) other.forceActiveFocus()
-        Text { id: lbl; anchors.centerIn: parent; text: b.label; font.pixelSize: Theme.fs(14); font.bold: true; color: b.risky ? "#ffffff" : Theme.accentFg }
+        Text { id: lbl; anchors.centerIn: parent; text: b.label; font.pixelSize: Theme.fs(14); font.bold: true; color: b.risky ? (Theme.light ? "#ffffff" : "#1c1111") : Theme.accentFg }
         MouseArea { id: ma; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dlg._pick(b.risky) }
     }
 
-    Rectangle {
+    Raised {
+        id: sheet
         anchors.centerIn: parent
         width: Math.min(460, dlg.width - 48)
         height: col.height + 44
-        radius: 14
-        color: Theme.panel
-        border.color: Theme.border
-        border.width: 1
+        radius: Theme.rCard
         Column {
             id: col
             x: 22; y: 22; width: parent.width - 44; spacing: 14

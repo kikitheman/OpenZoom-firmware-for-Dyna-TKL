@@ -19,6 +19,8 @@ from PySide6.QtQuickControls2 import QQuickStyle                   # noqa: E402
 
 from openzoom_app import oza, screenflash as F, settings, updater as U   # noqa: E402
 from openzoom_qt import updatebridge as UB                         # noqa: E402
+from fakevia import FakeVia                                        # noqa: E402
+from test_qt_preview import window                                 # noqa: E402,F401
 
 QML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "openzoom_qt", "qml")
 REL = {"tag_name": "v9.9", "prerelease": True, "assets": [
@@ -47,11 +49,9 @@ class FakeKbd:
         from concurrent.futures import ThreadPoolExecutor
         self._ex = ThreadPoolExecutor(max_workers=1)
         self.calls = []
-        self.via = self
+        self.via = FakeVia()
+        self.via.enter_dfu = lambda: self.calls.append("dfu")
         self.closed = 0
-
-    def enter_dfu(self):
-        self.calls.append("dfu")
 
     def _close(self):
         self.closed += 1
@@ -92,8 +92,38 @@ def test_keyboard_flow_asks_twice_and_flashes_only_after_the_second_yes(app, ub,
     assert pump(app, lambda: ub.kbStage == "ready")
     assert log == ["prepare"] and ub.kbDigest == "ab" * 32      # downloaded, still not flashed
     ub.kbFlash()
-    assert pump(app, lambda: ub.kbStage == "done")
+    assert pump(app, lambda: ub.kbStage == "done"), ub.kbText
     assert log == ["prepare", "flash"] and ub.kbd.calls[0] == "dfu" and ub.kbd.closed == 1
+    saved = [f for f in os.listdir(ub.backup_dir()) if f.startswith("keyboard-settings-")]
+    assert len(saved) == 1 and saved[0] in ub.kbText          # the settings were saved before flash mode
+
+
+def test_no_flash_when_the_settings_cannot_be_saved(app, ub, monkeypatch, tmp_path):
+    flashed = []
+    monkeypatch.setattr(U, "prepare", lambda *a: ("d", "b", "cd" * 32))
+    monkeypatch.setattr(U, "dfu_present", lambda d: False)
+    monkeypatch.setattr(U, "flash", lambda d, b: flashed.append(1) or (True, "done"))
+    (tmp_path / "file").write_text("")
+    ub.backup_dir = lambda: str(tmp_path / "file")            # not a folder
+    ub.kbCheck(); pump(app, lambda: ub.kbStage == "found")
+    ub.kbDownload(); pump(app, lambda: ub.kbStage == "ready")
+    ub.kbFlash()
+    assert pump(app, lambda: ub.kbStage == "failed") and "Nothing was flashed" in ub.kbText
+    assert flashed == [] and "dfu" not in ub.kbd.calls        # it did not even enter flash mode
+
+
+def test_the_hall_effect_board_never_gets_the_stock_firmware(app, ub, monkeypatch):
+    flashed = []
+    monkeypatch.setattr(U, "prepare", lambda *a: ("d", "b", "cd" * 32))
+    monkeypatch.setattr(U, "dfu_present", lambda d: True)
+    monkeypatch.setattr(U, "flash", lambda d, b: flashed.append(1) or (True, "done"))
+    ub.kbCheck(); pump(app, lambda: ub.kbStage == "found")
+    ub.kbDownload(); pump(app, lambda: ub.kbStage == "ready")
+    ub.kbd.he_board = True                           # connected after the download
+    ub.kbFlash()
+    assert ub.kbStage == "failed" and "Hall Effect" in ub.kbText and flashed == []
+    ub.kbCheck()
+    assert ub.kbStage == "failed" and not ub.busy and flashed == []
 
 
 def test_keyboard_flow_declines_and_errors(app, ub, monkeypatch):
@@ -247,27 +277,31 @@ def test_no_cancel_once_the_module_is_being_written_and_shutdown_stops_the_write
     assert got.get("stopped") and ub.closed == ["T"]
 
 
-def test_panel_renders_and_buttons_follow_the_stages(app, ub, tmp_path):
-    engine = QQmlApplicationEngine()
-    warnings = []
-    engine.warnings.connect(lambda ws: warnings.extend(w.toString() for w in ws))
-    from openzoom_qt.backend import Backend
-    engine.rootContext().setContextProperty("backend", Backend())
-    engine.rootContext().setContextProperty("updater", ub)
-    engine.addImportPath(QML)
-    comp = QQmlComponent(engine)
-    comp.setData(QByteArray(b'import QtQuick\nimport QtQuick.Window\nWindow { width: 900; height: 900; visible: true\n UpdatePanel { x: 20; y: 20; width: 860 } }'),
-                 QUrl.fromLocalFile(os.path.join(QML, "t.qml")))
-    win = comp.create()
-    assert win is not None, comp.errors()
-    pump(app, seconds=0.4)
-    ub._sc.update(stage="writing", step=1, frac=0.1, text="Reading the firmware on the module")
+def test_updates_and_recovery_pages_follow_the_stages(app, window):
+    """Hold to update shows only after the checks; the steps of the screen firmware show on the page they were started from."""
+    win, backend, warnings = window
+    ub = backend.updateb
+
+    def walk(o):
+        yield o
+        for c in o.childItems():
+            yield from walk(c)
+    shown = lambda name: any(o.objectName() == name and o.isVisible() for o in walk(win.contentItem()))
+    texts = lambda: " ".join(str(o.property("text")) for o in walk(win.contentItem()) if o.isVisible() and o.property("text"))
+    backend.nav.go("updates")
+    pump(app, seconds=0.3)
+    assert shown("kbCheck") and not shown("kbFlash")
     ub._set("kb", stage="ready", tag="v9.9", digest="ab" * 32, file=U.BIN_NAME, text="Downloaded and checked v9.9.")
-    pump(app, seconds=0.4)
-    shot = os.environ.get("OZ_UPDATE_SHOT")
-    if shot:
-        win.grabWindow().save(shot)
-    del win
-    engine.deleteLater()
-    app.processEvents()
-    assert [w for w in warnings if "null" not in w] == []
+    ub._set("sc", stage="writing", step=1, frac=0.1, text="Reading the firmware on the module")
+    pump(app, seconds=0.3)
+    assert shown("kbFlash") and "Cancel the write" in texts()
+    backend.nav.go("recovery")
+    pump(app, seconds=0.3)
+    assert "Cancel the write" not in texts()                       # started on the other page
+    ub._set("sc", stage="restorepick", step=-1, text="")
+    pump(app, seconds=0.3)
+    assert "Use this backup" in texts()
+    backend.nav.go("updates")
+    pump(app, seconds=0.3)
+    assert "Use this backup" not in texts()
+    assert not warnings

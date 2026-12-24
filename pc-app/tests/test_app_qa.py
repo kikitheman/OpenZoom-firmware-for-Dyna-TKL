@@ -342,11 +342,11 @@ def test_slider_follows_its_value_after_a_drag(qapp):
     from PySide6.QtCore import QObject, QPoint, Qt
     from PySide6.QtTest import QTest
     eng, w, _ = _window(qapp, '''property real val: 10
-        LabeledSlider { objectName: "l"; x: 0; y: 0; labelWidth: 50; from: 0; to: 255; value: win.val; onMoved: (v) => win.val = v }''')
+        LabeledSlider { objectName: "l"; x: 0; y: 0; from: 0; to: 255; value: win.val; onMoved: (v) => win.val = v }''')
     gs = [o for o in w.findChildren(QObject) if o.property("dragValue") is not None][0]
-    x0 = 50 + 12 + int(gs.property("width") * 0.75)
-    QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPoint(x0, 18))
-    QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPoint(x0, 18))
+    at = gs.mapToScene(gs.boundingRect().center()).toPoint() + QPoint(int(gs.property("width") * 0.25), 0)
+    QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, at)
+    QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, at)
     _pump(qapp, 0.05)
     assert 150 < w.property("val") < 220
     w.setProperty("val", 0)                               # read back from the keyboard
@@ -393,6 +393,8 @@ def _main_window(qapp, monkeypatch):
     backend.attach_keyboard(kb)
     ctx.setContextProperty("kbd", kb)
     register(engine, backend, kb)
+    from openzoom_qt import uxbridge
+    kb.nav, kb.reach, kb.sync = uxbridge.register(engine, backend, kb)
 
     class Mon:
         def sample(self):
@@ -416,7 +418,7 @@ def _close_main_window(qapp, engine, win, tb, sv, kb):
 
 
 def test_screen_brightness_slider_sends_the_dragged_level(qapp, monkeypatch):
-    """The Level slider of the Screen page used to send the level it had before the drag."""
+    """The Screen slider of the Brightness page used to send the level it had before the drag."""
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
     from openzoom_app import screenbright
@@ -432,16 +434,11 @@ def test_screen_brightness_slider_sends_the_dragged_level(qapp, monkeypatch):
     s = S()
     monkeypatch.setattr(screenbright, "sync", lambda: s)
     engine, win, tb, sv, kb = _main_window(qapp, monkeypatch)
-    win.setProperty("page", 2)
+    kb.nav.go("sleep")
     _pump(qapp, 0.6)
     items = _items(win.contentItem())                     # the pages are in the item tree (a Loader's page is not a QObject child)
-    level = [o for o in items if o.property("label") == "Level" and o.property("labelWidth") is not None][0]
+    level = [o for o in items if o.objectName() == "screenLevel"][0]
     gs = [o for o in _items(level) if o.property("dragValue") is not None][0]
-    flick = [o for o in items if o.isVisible() and o.property("contentY") is not None and o.property("contentHeight") is not None
-             and o.property("height") > 300][0]
-    p = gs.mapToItem(win.contentItem(), 0, 0)
-    flick.setProperty("contentY", max(0, p.y() - 200))      # scroll the slider into view
-    _pump(qapp, 0.3)
     p = gs.mapToItem(win.contentItem(), gs.property("width") * 0.25, gs.property("height") / 2)
     QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, QPoint(int(p.x()), int(p.y())))
     QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, QPoint(int(p.x()), int(p.y())))
@@ -454,7 +451,7 @@ def test_the_playing_preview_stops_on_another_page_and_while_the_window_is_hidde
     """The preview animation used to be drawn twice a second while the app sat in the tray (about 8 % CPU)."""
     engine, win, tb, sv, kb = _main_window(qapp, monkeypatch)
     win.show()
-    win.setProperty("page", 3)                            # the Theme page
+    kb.nav.go("theme")                            # the Theme page
     _pump(qapp, 0.6)
     tb.setPlaying(True)
     assert tb._play_t.isActive()
@@ -464,10 +461,10 @@ def test_the_playing_preview_stops_on_another_page_and_while_the_window_is_hidde
     win.show()
     _pump(qapp, 0.3)
     assert tb._play_t.isActive()
-    win.setProperty("page", 0)                            # another page
+    kb.nav.go("gif")                            # another page
     _pump(qapp, 0.6)
     assert not tb._play_t.isActive()
-    win.setProperty("page", 3)
+    kb.nav.go("theme")
     _pump(qapp, 0.6)
     assert tb._play_t.isActive()
     tb.setPlaying(False)
@@ -491,7 +488,6 @@ def test_per_key_colours_that_failed_to_write_go_with_the_next_write(qapp):
                 raise OSError("synthetic write failure")
             writes.append(sorted(leds))
     kb = KeyboardBridge()
-    kb.pk_autosave = False
     kb._pk_init()
     kb.pk_client = Client()
     kb.perkeyAssign([1, 2], 10, 20, 30)
@@ -503,33 +499,19 @@ def test_per_key_colours_that_failed_to_write_go_with_the_next_write(qapp):
     kb.shutdown()
 
 
-def test_keymap_layer_goes_back_to_0_when_the_keyboard_has_fewer_layers(qapp):
-    """Layer 3 chosen, then a keyboard with 2 layers: the panel showed empty keys of a layer that does not exist."""
-    from PySide6.QtCore import QUrl
-    from PySide6.QtQml import QQmlComponent, QQmlEngine
-    from openzoom_qt.backend import Backend
-    from openzoom_qt.kbdbridge import KeyboardBridge
-    kb = KeyboardBridge()
+def test_keymap_layer_goes_back_to_0_when_the_keyboard_has_fewer_layers(qapp, monkeypatch):
+    """Layer 3 chosen, then a keyboard with 2 layers: the page showed empty keys of a layer that does not exist."""
+    engine, win, tb, sv, kb = _main_window(qapp, monkeypatch)
+    kb.nav.go("keymap")
+    _pump(qapp, 0.4)
+    page = [o for o in _items(win.contentItem()) if o.objectName() == "keymapPage"][0]
     kb.layers = 4
-    eng = QQmlEngine()
-    backend = Backend()
-    eng.rootContext().setContextProperty("backend", backend)
-    eng.rootContext().setContextProperty("kbd", kb)
-    eng.addImportPath(QML)
-    src = ('import QtQuick\nimport QtQuick.Window\nimport "%s"\nWindow { width: 900; height: 700; visible: true\n'
-           'property alias lyr: kp.lyr\nKeymapPanel { id: kp; width: 860 }\n}' % QUrl.fromLocalFile(QML).toString()).encode()
-    comp = QQmlComponent(eng)
-    comp.setData(src, QUrl("file:///qa_keymap.qml"))
-    w = comp.create()
-    assert w is not None, comp.errors()
-    _KEEP.append((eng, comp, w, backend, kb))
-    w.setProperty("lyr", 3)
+    page.setProperty("lyr", 3)
     kb.dataChanged.emit()
     _pump(qapp, 0.1)
-    assert w.property("lyr") == 3
+    assert page.property("lyr") == 3
     kb.layers = 2
     kb.dataChanged.emit()
     _pump(qapp, 0.1)
-    assert w.property("lyr") == 0
-    kb.shutdown()
-    w.close()
+    assert page.property("lyr") == 0
+    _close_main_window(qapp, engine, win, tb, sv, kb)

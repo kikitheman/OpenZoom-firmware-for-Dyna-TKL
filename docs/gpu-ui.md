@@ -1,7 +1,6 @@
-# GPU-drawn interface (preview)
+# GPU-drawn interface
 
-Status: **preview, [built] and checked with tests on Qt's software renderer; the D3D11 window opens and draws on the owner's PC.
-Nothing here replaces the tkinter app yet.** Start it with `python -m openzoom_qt` (needs `pip install -r pc-app/requirements-qt.txt`).
+Status: **this is the app of the releases.** Start it from source with `python -m openzoom_qt` (needs `pip install -r pc-app/requirements-qt.txt`).
 
 ## Why a new toolkit
 
@@ -25,32 +24,20 @@ nothing per frame, and controls are described declaratively.
 
 ## What exists now (`pc-app/openzoom_qt/`)
 
-- `backend.py`: the only bridge to the existing code. It reuses `openzoom_app.settings`, `theme.ACCENTS`, `hid`, `hid_guard` and `via`
-  unchanged. USB work runs on a thread and comes back as signals.
-- `qml/Theme.qml`: colours, accent (live from the same setting as the tkinter app) and the "Smooth animations" switch.
-- Controls: `SideMenu` (gliding pill), `Segmented` (gliding tabs), `Toggle` (squash), `MorphButton` (button to progress bar),
-  `HoldButton`, `Skeleton` (shimmer, wipe-in), `SearchField` (unrolls), `GradSlider`, `Card`. They are the controls from the motion previews.
-- Pages (all checked with fake keyboard/screen links in tests and offscreen renders, none on the real hardware yet):
-  - **Settings**: complete (every app setting, validated by the same code as the tkinter app; typeface list; reset).
-  - **Screen**: weather lookup, icon choice, send, clock sync, automatic weather refresh, live system monitor (sent to the keyboard).
-  - **Theme**: look, colours, background and animation, clock, show, spots, screen font, live preview (image provider), send and back
-    to default; pages on the screen, live PC data feed, notifications and now playing options, spectrum colours, timers, banners,
-    accent-colour lighting, screen brightness. Not ported: own font files, the click-to-move layout editor, save/load theme file.
-  - **GIF upload**: file dialog, animated preview, fit mode, compression, USB upload to the OpenZoom screen firmware, Bluetooth
-    fallback to the stock firmware, cancel.
-  - **Keyboard** (tabs): connection, keymap, lighting, lighting per layer, macros, advanced keys, SOCD, per-key colours, program
-    profiles, keyboard settings (backup, restore, flash mode), firmware update (keyboard from GitHub, screen module with the same
-    confirmations and safeguards as the classic dialog).
-  - **Shell**: tray icon, close to tray, single instance, remembered window size, restart, background services (auto connect, clock).
-  - Also: own font files (clock, text, whole screen), save/load theme file, layout editor (click and drag on the preview), full
-    sensors setup (one Windows administrator prompt), light/dark/system theme (applies at once), UI scale (applies after restart),
-    keyboard focus rings and screen-reader names on the main controls, and a quit confirmation while the screen firmware is written.
-  - Not ported: the "Font size" setting (the Qt interface uses UI scale instead); Windows notification toasts (the classic app has none).
-- Background jobs (auto connect, unplug check, program profiles, clock, weather, system monitor, brightness) keep away while an upload,
-  a theme/screen write or a firmware flash runs, and auto connect backs off after failed attempts. Settings are written atomically.
-- Everything above was tested with fake keyboard/screen links and offscreen renders only. **Nothing from the Qt interface has been run
-  against the real keyboard or screen yet.**
-- `tests/test_qt_preview.py`: loads the window offscreen, opens each page, checks the pill position and the backend and the services, theme extras and update bridge (22 tests with `tests/test_qt_update.py`).
+The window is `qml/bench/Bench.qml`, with the drawn keyboard in the middle: [ux-keyboard-first.md](ux-keyboard-first.md). Pages, saving and the bridges below are described in
+[ux-redesign.md](ux-redesign.md).
+
+- **Bridges** (Python, one per subject): `backend.py` (app settings, weather, clock), `kbdbridge.py` (everything on the keyboard), `themebridge.py`, `gifbridge.py`,
+  `gamebridge.py`, `smartbridge.py`, `updatebridge.py`, `services.py` (background work), `shell.py` (tray, single instance). `keynames.py`: readable key names.
+- **`uxbridge.py`**, what the window itself needs: `nav` (pages by name, old names still work), `reach` (what works over the present link, and why not), `sync` (what the
+  keyboard would forget; one save, one undo).
+- **`qml/bench/`**: the window, one file per page (`KeysBench.qml` ...), and its small parts. Colours and sizes only in `Ui.qml`.
+- **`qml/`**: **deprecated**, the window before it (`python -m openzoom_qt --old`): no new functions there, it will be removed. A few parts are still shared. `Main.qml` is its window. `AreaMenu`, `DeviceLine`, `SaveBar`, `KeyboardView` (the one drawing), one file per page (`KeymapPage.qml` ...), and small parts:
+  `Page`, `Section`, `SetRow`, `Fold`, `Bar`, `Toggle`, `Dropdown`, `Segmented`, `MorphButton`, `HoldButton` ... Colours and sizes only in `Theme.qml`. A new file needs a line in `qmldir`.
+- Background jobs keep away while an upload, a theme or screen write or a firmware flash runs; auto connect backs off after failed attempts.
+- **Tests** use a stand-in keyboard (`tests/fakevia.py`), never a real one. `tests/test_qt_ux.py` opens every page and checks menu, links, saving, undo and putting back.
+  `OZ_SHOTS=<folder> OZ_LOOKS=light,dark,narrow,off,ble` saves pictures of all pages. `python tools/ux_coverage.py` checks that no function got lost.
+- Real-hardware checks: [qt-hardware-test.md](qt-hardware-test.md).
 
 ## Packaged build (checked 2026-12-16)
 

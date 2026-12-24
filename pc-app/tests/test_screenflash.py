@@ -9,7 +9,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
-from openzoom_app import screenflash as F, updater as U  # noqa: E402
+from openzoom_app import oza, screenflash as F, updater as U  # noqa: E402
 
 IMAGE = bytearray(os.urandom(F.FW_END))
 IMAGE[0x1234:0x1234 + len(F.TAG)] = F.TAG
@@ -28,6 +28,8 @@ class Keyboard:
 
     def write(self, pkt):
         pkt = bytes(pkt)
+        if len(pkt) == 32 and pkt[0] == 0x1C:                # a frame for the screen
+            return self.screen(pkt)
         assert len(pkt) == 32 and pkt[0] == F.HID_ID
         self.sent.append(pkt[1])
         if not self.answer:
@@ -92,6 +94,23 @@ class Keyboard:
             self.protect_calls.append(bool(pkt[2]))
             self.step, self.data_ok, r[2] = F.WAIT_STATUS, False, 1
         self.out.append(bytes(r))
+        return True
+
+    restart = None                                      # what the screen answers to 0x7E; None: no OpenZoom firmware there
+    commands = ()
+
+    def screen(self, pkt):
+        """The keyboard's ACK and the screen's answer (short frames only, one report each way)."""
+        if self.restart is None:
+            return True
+        frame = pkt[8:8 + pkt[5]]
+        cmd, n = frame[1], frame[2] << 8 | frame[3]
+        self.commands += ((cmd, bytes(frame[4:4 + n])),)
+        self.out.append(bytes([0x1C, 1, 0, 0, 0, 0]).ljust(32, b"\0"))
+        answer = b"\x00\x01OZSCR" if cmd == 0xFB else bytes([0xFE, self.restart.pop(0)]) if self.restart else b""
+        if answer:
+            f = oza.screen_frame(cmd, answer)
+            self.out.append((bytes([0x1C, 0, 0, 0, 0, len(f), 0, 0]) + f).ljust(32, b"\0"))
         return True
 
     def read(self, timeout):
@@ -411,3 +430,55 @@ def test_the_newest_backup_in_the_default_folder_is_offered(tmp_path):
     run(Keyboard(stock), IMAGE, backup_dir=str(tmp_path))
     found = F.default_backup(str(tmp_path))
     assert found.startswith(str(tmp_path)) and found.endswith(".bin") and os.path.dirname(found) == str(tmp_path)
+
+
+# ---------------------------------------------------------------- into the update mode without cutting the power
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+def restart_run(kb, tmp_path):
+    c = Clock()
+    text, log = run(kb, backup_dir=str(tmp_path), clock=c, sleep=c.sleep)
+    assert bytes(kb.flash) == IMAGE
+    return [t for f, t in log if f == 0], c
+
+
+def test_the_screen_restarts_by_itself(tmp_path):
+    kb = Keyboard(STOCK)
+    kb.restart = [0]
+    said, _ = restart_run(kb, tmp_path)
+    assert [c for c, _ in kb.commands] == [0xFB, 0x7E] and kb.commands[1][1] == F.RESTART_WORD
+    assert said and not any("top half" in t for t in said)
+    assert kb.sent.index(0) <= 1                                     # armed right after the answer: the screen waits only 0.4 s
+
+
+def test_a_screen_busy_for_a_moment_is_asked_again(tmp_path):
+    kb = Keyboard(STOCK)
+    kb.restart = [1, 0]
+    said, _ = restart_run(kb, tmp_path)
+    assert [c for c, _ in kb.commands].count(0x7E) == 2 and not any("top half" in t for t in said)
+
+
+def test_a_restart_that_does_not_come_asks_for_the_top_half(tmp_path):
+    kb = Keyboard(STOCK, open_after=100)                             # said yes, but no greeting until the power was cut
+    kb.restart = [0]
+    said, c = restart_run(kb, tmp_path)
+    first = next(i for i, t in enumerate(said) if "top half" in t)
+    assert first >= 1 and "by itself" in said[0] and c.t > F.RESTART_WAIT_S
+
+
+@pytest.mark.parametrize("answers, asked", [(None, []), ([2], [0xFB, 0x7E])])
+def test_another_firmware_is_never_asked_and_an_older_one_needs_the_top_half(tmp_path, answers, asked):
+    kb = Keyboard(STOCK)
+    kb.restart = answers
+    said, _ = restart_run(kb, tmp_path)
+    assert [c for c, _ in kb.commands] == asked and "top half" in said[0]

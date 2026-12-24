@@ -82,6 +82,8 @@ def env(app, tmp_path, monkeypatch):
     backend.attach_keyboard(kbdb)
     ctx.setContextProperty("kbd", kbdb)
     updater = register(engine, backend, kbdb)
+    from openzoom_qt import uxbridge
+    uxbridge.register(engine, backend, kbdb)
     services = Services(backend, kbdb, foreground=lambda: "code.exe", monitor=_FakeMonitor(), start=False)
     ctx.setContextProperty("services", services)
     fake = FakeApp()

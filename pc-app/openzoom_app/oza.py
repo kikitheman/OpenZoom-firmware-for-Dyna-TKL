@@ -30,7 +30,7 @@ from .weather import crc16, screen_frame
 
 MAGIC = b"OZA1"
 HEADER_SIZE = 64
-AREA = 0x2B0000            # bytes the screen keeps for the animation (0xB40000..0xDF0000; themes follow)
+AREA = 0x2B0000            # bytes the screen keeps for the animation (0x400000..0x6B0000; themes follow)
 MAX_IMAGE = AREA - 8
 CHUNK = 448                # data bytes per write command (a multiple of 8)
 MIN_SKIP = 8               # shorter unchanged stretches are sent again: a skip costs a new display window
@@ -617,7 +617,8 @@ def set_speed(link: UsbLink, index: int, log=print) -> bool:
     return False
 
 
-MAX_THEME = 0x200000 - 8
+MAX_THEME = 0x940000 - 8         # screens with firmware from before 2026-12-25 keep 2 MB: theme_area() asks
+MAX_FIRMWARE = 0x200000 - 8      # target 2: a new screen firmware (fwup.py)
 
 
 def play_stats(link: UsbLink):
@@ -806,6 +807,8 @@ def put_page(link: UsbLink, cmd: int, img: bytes):
         if st and st[0] == 0 and st[1] == want:
             return True
         st = _status(link.request(cmd, b"\0" + img, timeout=0.8))
+        if st and st[0] == 4:                             # it does not know something in it: a screen without the looks (looks.py)
+            return False
     if st and st[0] == 0 and st[1] == want:
         return True
     raise OzaError("The screen did not take the page.")
@@ -836,7 +839,10 @@ def put_notifications(link: UsbLink, pages, new=0, before=None):
         for i, img in enumerate(pages):
             if before and i % 4 == 0:
                 before()
-            if ask(bytes((i,)) + img) != (0, sums[i]):
+            st = ask(bytes((i,)) + img)
+            if st and st[0] == 4:                         # as put_page
+                return False
+            if st != (0, sums[i]):
                 break
         else:
             if ask(bytes((0xFF, len(pages), max(-99, min(99, new)) & 0xFF)) + struct.pack(">I", s)) == (0, s):
@@ -952,7 +958,7 @@ def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = 
     """Upload an OZA1 image to the OpenZoom screen firmware. progress(fraction) is called after every chunk.
     While the screen writes one chunk, the next one is already passed to the keyboard (all but its last fragment)."""
     total = len(img)
-    if total > (MAX_THEME if target == 1 else MAX_IMAGE):
+    if total > {1: MAX_THEME, 2: MAX_FIRMWARE}.get(target, MAX_IMAGE):
         raise OzaError("The image is too large for the screen.")
     if target == 1:
         area = theme_area(link)
@@ -962,7 +968,7 @@ def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = 
             raise OzaError("This theme needs newer screen firmware: the screen keeps %d KB, the theme is %d KB." % (area // 1024, total // 1024))
     data = b"\xff\xff\xff\xff" + img[4:]          # the screen writes the magic last
     crc = zlib.crc32(img[4:])
-    status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total) + (b"\x01" if target == 1 else b""), timeout=3.0)
+    status, _ = _command(link, CMD_BEGIN, struct.pack("<I", total) + (bytes([target]) if target else b""), timeout=3.0)
     if status:
         raise OzaError("The screen refused the upload: " + STATUS_TEXT.get(status, str(status)))
     speed = 0
@@ -1045,7 +1051,7 @@ def _upload(link: UsbLink, img: bytes, progress=None, cancel: threading.Event = 
     if speed:
         set_speed(link, 0, lambda m: None)
     if status:
-        raise OzaError("The screen did not accept the animation: " + STATUS_TEXT.get(status, str(status)))
+        raise OzaError("The screen did not accept %s: " % {1: "the theme", 2: "the new version"}.get(target, "the animation") + STATUS_TEXT.get(status, str(status)))
     log("Upload finished in %.0f s (%.1f KB/s)" % (time.monotonic() - t0, total / 1024 / max(0.1, time.monotonic() - t0)))
 
 

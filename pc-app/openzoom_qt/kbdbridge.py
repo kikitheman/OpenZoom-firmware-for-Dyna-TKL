@@ -5,12 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
-from openzoom_app import extras as X, keycodes as K, macros as M, settings, via as V
+from openzoom_app import extras as X, keycodes as K, macros as M, screenflash, settings, via as V
 from openzoom_app import kbd_layout
 from openzoom_app import perkey as P
+from . import keynames
 
 OPTION_BITS = {"split_space": 0, "split_lshift": 1, "iso_enter": 2, "split_rshift": 3, "split_bspace": 4}
 OPTION_MASK = sum(1 << b for b in OPTION_BITS.values())
+PERKEY_EFFECT = 8           # ZD_PERKEY, see via.EFFECTS
 
 
 def pack_options(o):
@@ -37,13 +39,19 @@ def hexrgb(c):
     return "#%02x%02x%02x" % tuple(c)
 
 
+# the names of the jobs that keep something on the keyboard (what= of _run)
+SAVES = ("Saving", "Writing the key", "Writing the layout", "Putting", "Resetting", "Restoring", "Clearing", "Selecting")
+
+
 class KeyboardBridge(QObject):
     connectionChanged = Signal()
     audioChanged = Signal()
     toolChanged = Signal()
     dataChanged = Signal()
     busyChanged = Signal()
+    savingChanged = Signal()
     message = Signal(str, bool)            # text, ok
+    edited = Signal()                      # something in the app is not on the keyboard yet
     _back = Signal(object)                 # run a callable on the UI thread
 
     def __init__(self, parent=None):
@@ -56,34 +64,62 @@ class KeyboardBridge(QObject):
         self.keymap = []
         self.enc = {}
         self.rgb = {"brightness": 0, "effect": 0, "speed": 0, "hue": 0, "sat": 0}
+        self._rgb_out, self._rgb_sent, self._rgb_was, self._ll_out, self._ll_next, self._ll_sent = False, dict(self.rgb), 0, False, set(), None      # writes of the lights under way
         self.ll = [dict(on=False, effect=1, hue=0, sat=255, brightness=255) for _ in range(3)]
         self.ll_ok = True
+        self.rgb_kept, self.ll_kept = dict(self.rgb), [dict(d) for d in self.ll]          # what the keyboard keeps without power
+        self.first = None                  # (keymap, knob, board) when this app first saw the keyboard
+        self.tool_draft, self.socd_draft, self.extras_kept, self.pk_kept = {}, None, None, None
         self.fw = ""
         self.opts = dict(settings.load().get("layout_opts", {}))
         self._connected = False
         self._busy = False
+        self._saves = 0                    # jobs under way that keep something on the keyboard
         self._info = "Use the USB cable, then press Connect."
         self._pending = {}
         self._timers = {}
         self.open_fn = None                # tests inject (transport, via)
+        self.backup_dir = lambda: screenflash.backup_dir()
 
     # ---- plumbing
-    def _run(self, work, done=None, what="Keyboard", quiet=False):
-        """work() on the worker thread; done(result) on the UI thread. Errors become a message (not for quiet background jobs)."""
+    def _run(self, work, done=None, what="Keyboard", quiet=False, failed=None):
+        """work() on the worker thread; done(result) or failed() on the UI thread. Errors become a message (not for quiet background jobs)."""
+        saves = not quiet and what.startswith(SAVES)
+        if saves:
+            self._saving(1)
+
         def go():
             try:
-                r = work()
+                try:
+                    r = work()
+                finally:
+                    if saves:
+                        self._back.emit(lambda: self._saving(-1))
             except (V.TransportError, V.ViaError) as e:
                 if not quiet:
                     self._back.emit(lambda err=e: self.message.emit("%s failed: %s" % (what, err), False))
+                if failed:
+                    self._back.emit(failed)
                 return
             except Exception as e:
                 if not quiet:
                     self._back.emit(lambda err=e: self.message.emit("%s failed: %r" % (what, err), False))
+                if failed:
+                    self._back.emit(failed)
                 return
             if done:
                 self._back.emit(lambda: done(r))
         self._ex.submit(go)
+
+    def _saving(self, n):
+        was, self._saves = self._saves > 0, self._saves + n
+        if was != (self._saves > 0):
+            self.savingChanged.emit()
+
+    @Property(bool, notify=savingChanged)
+    def saving(self):
+        """Settings are on their way to the keyboard's memory (not: trying a light while a slider moves)."""
+        return self._saves > 0
 
     @Property(bool, notify=connectionChanged)
     def connected(self):
@@ -191,12 +227,16 @@ class KeyboardBridge(QObject):
             self.keymap, self.enc, self.rgb = r["keymap"], r["enc"], r["rgb"]
             self.opts.update(unpack_options(r["lopts"]))
             settings.update(layout_opts=dict(self.opts))
-            self.lopts, self.tool = r["lopts"], r["tool"]
+            self.lopts, self.tool, self.tool_draft, self.socd_draft = r["lopts"], r["tool"], {}, None
+            self.he_board = r["tool"].get("charge_weak") is not None
             self.toolChanged.emit()
             self.ll_ok = r["ll"] is not None
             self.tl_ok = r["tl"] is not None
             if r["ll"]:
                 self.ll = r["ll"]
+            self.rgb_kept, self.ll_kept = dict(self.rgb), [dict(d) for d in self.ll]
+            if self.first is None or self.first[2] != self.he_board or len(self.first[0]) != len(self.keymap):
+                self.first = [[list(row) for row in l] for l in self.keymap], dict(self.enc), self.he_board
             self._set_state(True, "Firmware %s, %d layers%s" % (self.fw, self.layers, " (Bluetooth)" if self.overRadio else ""))
             self.dataChanged.emit()
             self.afterConnect()
@@ -239,19 +279,6 @@ class KeyboardBridge(QObject):
             self.connectionChanged.emit()
 
     # ---- system audio level for the Audio pulse / Audio bars effects (optional; needs the sounddevice package)
-    _want = ""
-
-    wantTabChanged = Signal()
-
-    @Property(str, notify=wantTabChanged)
-    def wantTab(self):
-        """A page asks the Keyboard page to open this tab (see PageKeyboard)."""
-        return self._want
-
-    @wantTab.setter
-    def wantTab(self, v):
-        self._want = v
-        self.wantTabChanged.emit()
     _audio = None
     _audio_meter = None
     _audio_note = ""
@@ -334,17 +361,19 @@ class KeyboardBridge(QObject):
     def rgbValue(self, key):
         return int(self.rgb.get(key, 0))
 
+    he_board = False           # the keyboard connected last has our Hall Effect board; stays set after it is unplugged (see updatebridge)
     tl_ok = False              # the keyboard's firmware has the Theme picture effect
     themeFrames = None         # set in main.py: the LED frames of the last theme (ThemeBridge.lightFrames)
 
     @Property("QVariantList", notify=dataChanged)
     def effects(self):
-        return [[i, n] for i, n in V.EFFECTS if i != V.THEME_EFFECT or self.tl_ok]
+        return [[i, n] for i, n in V.EFFECTS if (i != V.THEME_EFFECT or self.tl_ok) and (i <= 7 or not self.he_board)]
 
     @Slot(str, int)
     def setRgb(self, key, value):
-        """Live change; the write is sent 120 ms after the last change (so a drag sends one value)."""
+        """Live change: shown at once, sent about 20 times a second while it is dragged, never more than one write under way."""
         value = max(0, min(255, int(value)))
+        self._rgb_was = self.rgb[key]
         self.rgb[key] = value
         self.dataChanged.emit()
         if not self.via:
@@ -353,15 +382,31 @@ class KeyboardBridge(QObject):
         if t is None:
             t = self._timers["rgb"] = QTimer(self)
             t.setSingleShot(True)
-            t.setInterval(120)
+            t.setInterval(50)
             t.timeout.connect(self._flush_rgb)
+        if not self._pending and not self._rgb_out:
+            self._rgb_sent = dict(self.rgb, **{key: self._rgb_was})
         self._pending[key] = True
-        t.start()
+        if not self._rgb_out and not t.isActive():
+            t.start()
 
     def _flush_rgb(self):
         keys, self._pending = list(self._pending), {}
         g = dict(self.rgb)
         via = self.via
+        if not keys:
+            return
+        self._rgb_out = True
+
+        def done(_):
+            self._rgb_out, self._rgb_sent = False, g
+            if self._pending:
+                self._timers["rgb"].start()
+
+        def failed():                              # back to what the keyboard last took
+            self._rgb_out, self._pending = False, {}
+            self.rgb.update(self._rgb_sent)
+            self.dataChanged.emit()
 
         def work():
             if via is None:                        # unplugged within the debounce time
@@ -374,14 +419,21 @@ class KeyboardBridge(QObject):
                 via.rgb_set("speed", g["speed"])
             if "hue" in keys or "sat" in keys:
                 via.rgb_set("color", g["hue"], g["sat"])
-        self._run(work, what="Setting the lighting")
+        self._run(work, done, "Setting the lights", failed=failed)
 
     @Slot()
     def saveLighting(self):
         via = self.via
         if not via:
             return
-        self._run(lambda: via.rgb_save(), lambda _: self.message.emit("Lighting saved on the keyboard.", True), "Saving the lighting")
+        self._flush_rgb()                          # a value still waiting for its write goes first
+        now = dict(self.rgb)
+
+        def done(_):
+            self.rgb_kept = now
+            self.dataChanged.emit()
+            self.message.emit("Lighting saved on the keyboard.", True)
+        self._run(lambda: via.rgb_save(), done, "Saving the lighting")
 
     # ---- lighting per layer
     @Property(bool, notify=dataChanged)
@@ -395,12 +447,35 @@ class KeyboardBridge(QObject):
     @Slot(int, str, "QVariant")
     def setLayerLight(self, n, key, value):
         d = self.ll[n - 1]
+        if self._ll_sent is None:
+            self._ll_sent = [dict(x) for x in self.ll]
         d[key] = bool(value) if key == "on" else max(0, min(255, int(value)))
         self.dataChanged.emit()
         if not self.via:
+            self._ll_sent = None
             return
-        snap, via = dict(d), self.via
-        self._run(lambda: via.layerlight_set(n, snap), what="Setting layer %d lighting" % n)
+        self._ll_next.add(n)
+        if not self._ll_out:
+            self._ll_flush()
+
+    def _ll_flush(self):
+        """One write at a time: while it is under way only the newest state waits."""
+        via, n = self.via, self._ll_next.pop()
+        snap, self._ll_out = dict(self.ll[n - 1]), True
+
+        def done(_):
+            self._ll_out, self._ll_sent[n - 1] = False, snap
+            if self._ll_next and self.via:
+                self._ll_flush()
+            else:
+                self._ll_next, self._ll_sent = set(), None
+
+        def failed():
+            for x, was in zip(self.ll, self._ll_sent):
+                x.update(was)
+            self._ll_out, self._ll_next, self._ll_sent = False, set(), None
+            self.dataChanged.emit()
+        self._run(lambda: via.layerlight_set(n, snap), done, "Setting the lights of layer %d" % n, failed=failed)
 
     @Slot()
     def readLayerLight(self):
@@ -414,6 +489,7 @@ class KeyboardBridge(QObject):
                 self.message.emit("This keyboard firmware has no lighting per layer. Update the firmware first.", False)
             else:
                 self.ll = v
+                self.ll_kept = [dict(d) for d in v]
                 self.message.emit("Read from the keyboard.", True)
             self.dataChanged.emit()
         self._run(lambda: via.layerlight_get(), done, "Reading layer lighting")
@@ -423,7 +499,13 @@ class KeyboardBridge(QObject):
         via = self.via
         if not via:
             return
-        self._run(lambda: via.tool_save(), lambda _: self.message.emit("Saved on the keyboard.", True), "Saving")
+        now = [dict(d) for d in self.ll]
+
+        def done(_):
+            self.ll_kept = now
+            self.dataChanged.emit()
+            self.message.emit("Saved on the keyboard.", True)
+        self._run(lambda: via.tool_save(), done, "Saving")
 
     # ---- keymap
     @Slot(str, result=bool)
@@ -457,11 +539,15 @@ class KeyboardBridge(QObject):
     @Slot(int, result="QVariantList")
     def keys(self, layer):
         out = []
-        for i, k in enumerate(kbd_layout.build(options=self.opts, encoders=bool(self.enc))):
+        have = bool(self.keymap or self.enc)
+        for i, k in enumerate(kbd_layout.build(options=self.opts, encoders=bool(self.enc) or not have)):
             r, c = k.cells[0]
-            code = self.code(layer, r, c) if self.keymap or self.enc else 0
+            code = self.code(layer, r, c) if have else 0
+            thru = layer > 0 and code == 1                  # does what the key does on the base layer
             out.append({"i": i, "x": k.x, "y": k.y, "w": k.w, "h": k.h, "kind": k.kind, "code": code,
-                        "label": V.keycode_name(code) if self.keymap or self.enc else "", "extra": len(k.cells) - 1,
+                        "label": V.keycode_name(code) if have else "", "extra": len(k.cells) - 1, "thru": thru,
+                        "cap": keynames.shown(V.keycode_name(self.code(0, r, c) if thru else code)) if have else keynames.printed((r, c)),
+                        "changed": have and self._was(layer, r, c) != code,
                         "caption": ("knob left" if k.cells[0][1] == 0 else "knob right") if k.kind == "enc" else ""})
         return out
 
@@ -472,15 +558,84 @@ class KeyboardBridge(QObject):
     def _cells(self, i):
         return kbd_layout.build(options=self.opts, encoders=bool(self.enc))[i].cells
 
-    @Slot(int, int, int, result=str)
-    def describe(self, layer, i, _unused=0):
-        cells = self._cells(i)
-        r, c = cells[0]
-        code = self.code(layer, r, c)
-        if r == "enc":
-            return "Layer %d, knob %s: %s  0x%04X" % (layer, "up/right (clockwise)" if c else "down/left (counter-clockwise)", V.keycode_name(code), code)
-        extra = "  (+%d more switch positions)" % (len(cells) - 1) if len(cells) > 1 else ""
-        return "Layer %d, key (%d,%d): %s  0x%04X%s" % (layer, r, c, V.keycode_name(code), code, extra)
+    def _was(self, layer, r, c):
+        """The code this key had when the app first saw the keyboard."""
+        if self.first is None:
+            return self.code(layer, r, c)
+        km, enc, _ = self.first
+        return enc.get((layer, c), self.code(layer, r, c)) if r == "enc" else km[layer][r][c]
+
+    @Slot(int, int, result="QVariant")
+    def describe(self, layer, i):
+        """The chosen key: its own name, what it does (tap and hold), what it did when the app opened."""
+        ks = kbd_layout.build(options=self.opts, encoders=bool(self.enc))
+        if not 0 <= i < len(ks) or not self.keymap:
+            return {}
+        r, c = ks[i].cells[0]
+        code, was = self.code(layer, r, c), self._was(layer, r, c)
+        name = V.keycode_name(code)
+        two = 0x2000 <= code < 0x5000 and " / " in name
+        tap, hold = name.split(" / ", 1) if two else (name, "")
+        return {"key": keynames.printed((r, c)), "tap": keynames.shown(tap) or tap, "tapName": tap, "hold": hold, "plain": code & 0xFF if two else code, "canHold": r != "enc" and (two or 4 <= code <= 0xFF),
+                "code": "0x%04X" % code, "thru": layer > 0 and code == 1, "was": (keynames.shown(V.keycode_name(was)) or V.keycode_name(was)) if was != code else "",
+                "wasCode": was, "knob": r == "enc" or ks[i].kind == "knob", "extra": len(ks[i].cells) - 1}
+
+    @Slot(result="QVariantList")
+    def changes(self):
+        """What is different since the app first saw the keyboard: [{layer, i, key, was, now, wasCode}]"""
+        out = []
+        for i, k in enumerate(kbd_layout.build(options=self.opts, encoders=bool(self.enc)) if self.first else ()):
+            r, c = k.cells[0]
+            for l in range(self.layers):
+                a, b = self._was(l, r, c), self.code(l, r, c)
+                if a != b:
+                    out.append({"layer": l, "i": i, "key": keynames.printed((r, c)), "was": keynames.shown(V.keycode_name(a)) or "None", "now": keynames.shown(V.keycode_name(b)) or "None", "wasCode": a})
+        return sorted(out, key=lambda d: d["layer"])
+
+    @Slot()
+    def putAllBack(self):
+        from openzoom_app import keymaphistory
+        via, layers = self.via, self.layers
+        if not via or not self.first:
+            return
+        v = {"keymap": self.first[0], "knob": {"%d,%d" % k: c for k, c in self.first[1].items()}}
+
+        def done(n):
+            self.message.emit("Keymap put back: %d change%s." % (n, "" if n == 1 else "s"), True)
+            self.connect()
+        self._run(lambda: keymaphistory.restore(via, v, layers), done, "Putting the keymap back")
+
+    @Slot(result="QStringList")
+    def hints(self):
+        """Things in the keymap that cannot work the way they look."""
+        import re
+        if not self.keymap:
+            return []
+        self._macro_init(), self._extras_init()
+        out = []
+        cells = [k.cells[0] for k in kbd_layout.build(options=self.opts, encoders=bool(self.enc))]
+        now = [[self.code(l, *rc) for rc in cells] for l in range(self.layers)]
+
+        def reached(codes):
+            return {int(m.group(1)) for c in codes for m in [re.search(r"(?:\(|Layer )(\d)\)?$", V.keycode_name(c))] if m}
+        before = reached(self._was(l, *rc) for l in range(self.layers) for rc in cells)
+        gone = sorted(before - reached(c for l in now for c in l) - {0})
+        out += ["No key reaches %s any more." % ("the Fn layer" if l == 1 else "layer %d" % l) for l in gone]
+        if self.macro_ok and self.macro_image:
+            empty = sorted({c - V.MACRO_BASE for l in now for c in l if 0 <= c - V.MACRO_BASE < V.MACRO_COUNT and not self.scripts[c - V.MACRO_BASE].strip()} - {V.MACRO_COUNT - 1})
+            out += ["Macro %d is on a key but has nothing in it." % n for n in empty]
+        seen = {}
+        for i, row in enumerate(self.extra_rows[X.COMBO]):
+            pair = frozenset(x.strip().upper() for x in row[:2])
+            if len(pair) == 2 and "" not in pair:
+                if pair in seen:
+                    out.append("Combos %d and %d use the same two keys." % (seen[pair], i))
+                seen.setdefault(pair, i)
+        on, _, pairs = self.socd_draft or self._socd_kept()
+        names = {V.keycode_name(c).split(" / ")[0] for c in now[0]}
+        if on:
+            out += ["%s is in a key pair for games but not on the Base layer." % n for n in dict.fromkeys(x for p in pairs for x in p) if n != "(none)" and n not in names]
+        return out
 
     keyWritten = Signal(int)               # key index whose code the keyboard confirmed
     keyWriteFailed = Signal(int, str)
@@ -539,7 +694,7 @@ class KeyboardBridge(QObject):
         cats = V.categories()
         items = [e for v in cats.values() for e in v] if category == "All" else cats.get(category, [])
         q = query.lower()
-        return [{"label": n, "code": c} for n, c in items if q in n.lower()]
+        return [{"label": n, "name": keynames.full(n), "code": c} for n, c in items if q in n.lower() or q in keynames.full(n).lower()]
 
     @Slot()
     def resetKeymap(self):
@@ -571,16 +726,71 @@ class KeyboardBridge(QObject):
         return hexrgb(qmk_hsv_to_rgb(int(hue) % 256, int(self.rgb["sat"]), 255))
 
 
-    # ---- auto save (the same "auto_save" setting as the classic app)
-    def _auto(self, name, fn, ms=1500):
-        if not settings.get("auto_save") or not self.via:
-            return
-        t = self._timers.get(name)
-        if t is None:
-            t = self._timers[name] = QTimer(self)
-            t.setSingleShot(True)
-            t.timeout.connect(fn)
-        t.start(ms)
+    # ---- what the keyboard would forget, or does not have yet (see uxbridge.SyncState)
+    def unsaved(self):
+        """[(key, name)]"""
+        if not self._connected:
+            return []
+        self._macro_init(), self._extras_init(), self._socd_init(), self._pk_init()
+        d = self._tool_changed()
+        socd = self.socd_draft is not None and self.socd_draft != self._socd_kept()
+        all_ = [("rgb", "Key lights", self.rgb != self.rgb_kept), ("layers", "Lights per layer", self.ll != self.ll_kept),
+                ("perkey", "Colours of single keys", self.pk_ok and self.pk_kept is not None and self.pk_colors != self.pk_kept),
+                ("macros", "Macros", self.macro_ok and bool(self.macro_image) and self.scripts != M.unpack(self.macro_image, V.MACRO_COUNT)),
+                ("extras", "Advanced keys", self.extras_kept is not None and self.extra_rows != self.extras_kept), ("socd", "Key pairs", self.socd_ok and socd),
+                ("tool", ", ".join(n for n, ks in (("Speed", {"rate", "mode", "ms"}), ("Sleep times", {"lights", "screen", "dim"}), ("Deep sleep", {"deep"})) if ks & d), bool(d))]
+        return [(k, n) for k, n, on in all_ if on]
+
+    def keep(self, auto=False):
+        """Save everything that waits. auto: by itself after a moment, so a half-made pair of keys is left alone."""
+        for k, _ in self.unsaved():
+            if k == "rgb":
+                self.saveLighting()
+            elif k == "layers":
+                self.saveSettings()
+            elif k == "perkey":
+                self.perkeySave()
+            elif k == "macros":
+                self.macroSave(auto)
+            elif k == "extras":
+                self.extrasSave()
+            elif k == "socd":
+                on, mode, pairs = self.socd_draft
+                if not auto or not on or all(("(none)" in p) == (p[0] == p[1]) for p in pairs):
+                    self.socdApply(on, mode, pairs)
+            elif k == "tool":
+                self.toolApply(self.toolState())
+
+    def forget(self):
+        """Undo: back to what the keyboard keeps."""
+        for k, _ in self.unsaved():
+            if k == "rgb":
+                for n, v in self.rgb_kept.items():
+                    if self.rgb.get(n) != v:
+                        self.setRgb(n, v)
+            elif k == "layers":
+                for i, d in enumerate(self.ll_kept):
+                    if self.ll[i] != d:
+                        self.ll[i] = dict(d)
+                        self.setLayerLight(i + 1, "on", d["on"])
+            elif k == "perkey":
+                self.pk_dirty |= {i for i, c in enumerate(self.pk_kept) if c != self.pk_colors[i]}
+                self.pk_colors = list(self.pk_kept)
+                self._pk_flush()
+                self.perkeyChanged.emit()
+            elif k == "macros":
+                self.scripts = M.unpack(self.macro_image, V.MACRO_COUNT)
+                self._macro_count()
+                self.macrosChanged.emit()
+            elif k == "extras":
+                self.extra_rows = {t: [list(r) for r in rows] for t, rows in self.extras_kept.items()}
+                self.extrasChanged.emit()
+            elif k == "socd":
+                self.socd_draft = None
+                self.socdChanged.emit()
+            elif k == "tool":
+                self.tool_draft = {}
+                self.toolChanged.emit()
 
     # ---- macros
     macrosChanged = Signal()
@@ -626,6 +836,13 @@ class KeyboardBridge(QObject):
             self.macrosChanged.emit()
         self._run(work, done, "Reading the macros")
 
+    @Slot()
+    def macroRefresh(self):
+        """The page opens: read them again (Fn+M may have made one), unless something here is not saved yet."""
+        self._macro_init()
+        if self.via and self.macro_ok and self.macro_image and self.scripts == M.unpack(self.macro_image, V.MACRO_COUNT):
+            self.macroLoad()
+
     def _macro_count(self):
         try:
             self.macro_note = "%d of %d bytes used" % (M.used_bytes(self.scripts) + 1, len(self.macro_image) - 1 if self.macro_image else 0)
@@ -645,7 +862,6 @@ class KeyboardBridge(QObject):
         self.scripts[i] = text
         self._macro_count()
         self.macrosChanged.emit()
-        self._auto("macro", lambda: self.macroSave(True))
 
     @Slot()
     def macroSave(self, auto=False):
@@ -658,14 +874,25 @@ class KeyboardBridge(QObject):
         except M.MacroError as e:
             self.message.emit(("Not saved: %s" % e) if auto else str(e), False)
             return
-        old = self.macro_image
+        old, mine = self.macro_image, list(self.scripts)
 
-        def done(_):
-            self.macro_image = new
+        def work():
+            now = via.macro_read()                     # Fn+M on the keyboard may have saved a macro meanwhile
+            image = new
+            if now != old:
+                was, there = M.unpack(old, V.MACRO_COUNT), M.unpack(now, V.MACRO_COUNT)
+                image = M.pack([there[i] if m == was[i] else m for i, m in enumerate(mine)], len(now))
+            via.macro_write(now, image)
+            return image
+
+        def done(image):
+            self.macro_image = image
+            if image != new:
+                self.scripts = [t if self.scripts[i] == mine[i] else self.scripts[i] for i, t in enumerate(M.unpack(image, V.MACRO_COUNT))]
             self._macro_count()
             self.macrosChanged.emit()
             self.message.emit("Macros saved.", True)
-        self._run(lambda: via.macro_write(old, new), done, "Saving the macros")
+        self._run(work, done, "Saving the macros")
 
     # ---- advanced keys (tap dance, combos, key overrides)
     extrasChanged = Signal()
@@ -713,6 +940,7 @@ class KeyboardBridge(QObject):
                 self.extras_ok, self.extras_note = True, ""
                 for (t, i), d in data.items():
                     self.extra_rows[t][i] = list(X.decode(t, d))
+                self.extras_kept = {t: [list(r) for r in rows] for t, rows in self.extra_rows.items()}
             self.extrasChanged.emit()
         self._run(work, done, "Reading the advanced keys")
 
@@ -727,10 +955,10 @@ class KeyboardBridge(QObject):
         if self.extra_rows[table][i][col] == text:
             return
         self.extra_rows[table][i][col] = text
-        self._auto("extras", lambda: self.extrasSave(True), 1200)
+        self.edited.emit()
 
     @Slot()
-    def extrasSave(self, auto=False):
+    def extrasSave(self):
         self._extras_init()
         via = self.via
         if not via:
@@ -748,7 +976,13 @@ class KeyboardBridge(QObject):
             for t, i, d in out:
                 via.extras_set(t, i, d)
             via.tool_save()
-        self._run(work, lambda _: self.message.emit("Advanced keys saved.", True), "Saving the advanced keys")
+        now = {t: [list(r) for r in rows] for t, rows in self.extra_rows.items()}
+
+        def done(_):
+            self.extras_kept = now
+            self.edited.emit()
+            self.message.emit("Advanced keys saved.", True)
+        self._run(work, done, "Saving the advanced keys")
 
     # ---- SOCD cleaning
     socdChanged = Signal()
@@ -778,11 +1012,15 @@ class KeyboardBridge(QObject):
 
     @Slot(result="QVariant")
     def socdState(self):
+        on, mode, pairs = self.socd_draft or self._socd_kept()
+        return {"enabled": on, "mode": mode, "pairs": pairs}
+
+    def _socd_kept(self):
         self._socd_init()
         by = {v: n for v, n in self.SOCD_KEYS}
         names = [["(none)" if not a else by.get(a, "(none)"), "(none)" if not b else by.get(b, "(none)")] for a, b in self.socd["pairs"]]
         mode = dict(V.SOCD["modes"]).get(self.socd["mode"] or 1, V.SOCD["modes"][1][1])
-        return {"enabled": self.socd["enabled"], "mode": mode, "pairs": names}
+        return self.socd["enabled"], mode, names
 
     @Slot()
     def socdLoad(self):
@@ -805,19 +1043,10 @@ class KeyboardBridge(QObject):
         self._run(work, done, "Reading SOCD")
 
     @Slot(bool, str, "QVariantList")
-    def socdAuto(self, enabled, mode, pairs):
-        """An edit in the SOCD panel: saved by itself after a moment when "Save changes automatically" is on (invalid pairs are skipped)."""
-        by = {n for _, n in self.SOCD_KEYS}
-        try:
-            for a, b in pairs:
-                ka, kb = [x in ("", "(none)") for x in (a, b)]
-                if enabled and (ka != kb or (a == b and not ka)):
-                    return
-        except (TypeError, ValueError):
-            return
-        args = (bool(enabled), str(mode), [list(p) for p in pairs])
-        self._socd_pending = args
-        self._auto("socd", lambda: self.socdApply(*self._socd_pending), 1200)
+    def socdEdit(self, enabled, mode, pairs):
+        """An edit on the page; it goes to the keyboard with Save (or by itself, see keep)."""
+        self.socd_draft = bool(enabled), str(mode), [[str(x) for x in p] for p in pairs]
+        self.socdChanged.emit()
 
     @Slot(bool, str, "QVariantList")
     def socdApply(self, enabled, mode, pairs):
@@ -840,12 +1069,15 @@ class KeyboardBridge(QObject):
         except (KeyError, ValueError) as e:
             self.message.emit(str(e) if isinstance(e, ValueError) else "Choose keys from the list.", False)
             return
-        self.socd = {"mode": m, "enabled": bool(enabled), "pairs": codes}
-
         def work():
             via.socd_set(m, bool(enabled), codes)
             via.tool_save()
-        self._run(work, lambda _: self.message.emit("SOCD settings saved.", True), "Saving SOCD")
+
+        def done(_):
+            self.socd, self.socd_draft = {"mode": m, "enabled": bool(enabled), "pairs": codes}, None
+            self.socdChanged.emit()
+            self.message.emit("Key pairs saved.", True)
+        self._run(work, done, "Saving the key pairs")
 
 
     # ---- per-key colours (raw HID 0x2A through perkey.PerKeyClient)
@@ -865,22 +1097,6 @@ class KeyboardBridge(QObject):
     def perkeyText(self):
         self._pk_init()
         return self.pk_text
-
-    pk_autosave = True
-
-    @Property(bool, notify=perkeyChanged)
-    def perkeyAutosave(self):
-        return self.pk_autosave
-
-    @Slot(bool)
-    def perkeySetAutosave(self, v):
-        v = bool(v)
-        if v != self.pk_autosave:
-            self.pk_autosave = v
-            t = self._timers.get("pksave")
-            if t is not None and not v:
-                t.stop()
-            self.perkeyChanged.emit()
 
     @Slot()
     def perkeyAttach(self):
@@ -914,6 +1130,7 @@ class KeyboardBridge(QObject):
         if self.via is None:
             return
         self.pk_client, self.pk_ok, self.pk_colors = client, True, [tuple(c) for c in colors]
+        self.pk_kept = list(self.pk_colors)
         self.pk_text = self._pk_info(info)
         self.perkeyChanged.emit()
 
@@ -932,7 +1149,7 @@ class KeyboardBridge(QObject):
                 continue
             r, c = k.cells[0]
             code = self.code(0, r, c) if self.keymap else 0
-            out.append({"x": k.x, "y": k.y, "w": k.w, "h": k.h, "leds": list(leds), "label": V.keycode_name(code) if self.keymap else "",
+            out.append({"x": k.x, "y": k.y, "w": k.w, "h": k.h, "leds": list(leds), "label": V.keycode_name(code) if self.keymap else "", "cap": keynames.shown(V.keycode_name(code)) if self.keymap else keynames.printed((r, c)),
                         "colour": hexrgb(self.pk_colors[leds[0]])})
         return out
 
@@ -954,7 +1171,8 @@ class KeyboardBridge(QObject):
             t.setSingleShot(True)
             t.setInterval(70)
             t.timeout.connect(self._pk_flush)
-        t.start()
+        if not t.isActive():
+            t.start()
 
     @Slot("QVariantList", int, int, int)
     def perkeyAssignHsv(self, leds, h, s, v):
@@ -990,26 +1208,31 @@ class KeyboardBridge(QObject):
 
         def done(note):
             if note:
-                self.pk_text = note
-                self.perkeyChanged.emit()
-            if self.pk_autosave and self.via:
-                t = self._timers.get("pksave")
-                if t is None:
-                    t = self._timers["pksave"] = QTimer(self)
-                    t.setSingleShot(True)
-                    t.timeout.connect(lambda: self.perkeySave(True))
-                t.start(1500)
+                self._pk_on(note)
 
         self._run(work, done, "Writing the colours")
 
     @Slot()
-    def perkeySave(self, quiet=False):
+    def perkeySave(self):
         self._pk_init()
         client = self.pk_client
         if not client:
             return
         self._pk_flush()
-        self._run(lambda: client.save(), lambda _: (self.message.emit("Per-key colours saved.", True) if not quiet else None), "Saving the colours")
+        now = list(self.pk_colors)
+
+        def done(_):
+            self.pk_kept = now
+            self.perkeyChanged.emit()
+            self.message.emit("Colours of single keys saved.", True)
+        self._run(lambda: client.save(), done, "Saving the colours")
+
+    def _pk_on(self, text):
+        """The keyboard runs (and keeps) the per-key effect now."""
+        self.pk_text = text
+        self.rgb["effect"] = self.rgb_kept["effect"] = PERKEY_EFFECT
+        self.perkeyChanged.emit()
+        self.dataChanged.emit()
 
     @Slot()
     def perkeyRead(self):
@@ -1020,6 +1243,7 @@ class KeyboardBridge(QObject):
 
         def done(r):
             self.pk_colors, self.pk_dirty = [tuple(c) for c in r], set()
+            self.pk_kept = list(self.pk_colors)
             self.perkeyChanged.emit()
             self.message.emit("Colours read from the keyboard.", True)
         self._run(client.read_all, done, "Reading the colours")
@@ -1032,10 +1256,7 @@ class KeyboardBridge(QObject):
             return
         self._pk_flush()
 
-        def done(_):
-            self.pk_text = "Per-key effect is ON."
-            self.perkeyChanged.emit()
-        self._run(lambda: client.mode(True), done, "Selecting the per-key effect")
+        self._run(lambda: client.mode(True), lambda _: self._pk_on("Per-key effect is ON."), "Selecting the per-key effect")
 
     @Property(int, constant=True)
     def ledCount(self):
@@ -1057,11 +1278,26 @@ class KeyboardBridge(QObject):
 
     @Slot(result="QVariant")
     def toolState(self):
+        d = self._tool_kept()
+        return {**d, **self.tool_draft} if d["ok"] else d
+
+    def _tool_changed(self):
+        d = self._tool_kept()
+        return {k for k, v in self.tool_draft.items() if d.get(k) != v}
+
+    @Slot(str, "QVariant")
+    def toolEdit(self, key, value):
+        """rate, mode, ms, deep, lights, screen or dim: goes to the keyboard with Save."""
+        self.tool_draft[key] = value if isinstance(value, str) else int(value)
+        self.toolChanged.emit()
+
+    def _tool_kept(self):
         t = getattr(self, "tool", None)
         if not t:
             return {"ok": False}
-        return {"ok": True, "rate": dict(V.USB_RATES).get(t["usb_rate"], str(t["usb_rate"])),
-                "mode": dict(V.DEBOUNCE_MODES).get(t["debounce_mode"], str(t["debounce_mode"])), "ms": t["debounce_ms"],
+        return {"ok": True, "rateOk": t["usb_rate"] is not None, "chargeOk": t.get("charge_weak") is not None, "charge": bool(t.get("charge_weak")),
+                "rate": dict(V.USB_RATES).get(t["usb_rate"], str(t["usb_rate"])),
+                "mode": dict(V.DEBOUNCE_MODES).get(t["debounce_mode"], str(t["debounce_mode"])), "ms": t["debounce_ms"] or 0,
                 "deepOk": bool(t.get("deep_sleep_min")), "deep": t.get("deep_sleep_min") or V.DEEP_SLEEP["default"],
                 "timersOk": t.get("lights_s") is not None, "lights": t.get("lights_s") or V.TIMERS["lights_default_s"],
                 "screen": t.get("screen_min") or 0, "dim": t.get("dim_s") or V.TIMERS["dim_default_s"]}
@@ -1099,10 +1335,28 @@ class KeyboardBridge(QObject):
             return via.tool_get()
 
         def done(t):
-            self.tool = t
+            self.tool, self.tool_draft = t, {}
             self.toolChanged.emit()
             self.message.emit("Keyboard settings saved.", True)
         self._run(work, done, "Saving the keyboard settings")
+
+    @Slot(bool)
+    def setChargeWeak(self, on):
+        """Hall Effect board: charge from weak USB ports with the key lights off, or from strong ports only. Applied and saved at once."""
+        via = self.via
+        if not via or not self.toolState().get("chargeOk"):
+            return
+
+        def work():
+            via.tool_set(V.TOOL_CHARGE_WEAK, int(on))
+            via.tool_save()
+            return via.tool_get()
+
+        def done(t):
+            self.tool = t
+            self.toolChanged.emit()
+            self.message.emit("Charging setting saved.", True)
+        self._run(work, done, "Saving the charging setting")
 
     @Slot(str)
     def backupExport(self, path):
@@ -1116,10 +1370,14 @@ class KeyboardBridge(QObject):
             return
 
         def work():
-            b = backup.make_backup(via, self.layers, self.lopts, self.enc)
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(backup.dumps(b))
-        self._run(work, lambda _: self.message.emit("Settings saved to %s" % path, True), "Saving the settings file")
+            b = backup.read(via)
+            backup.save(b, path)
+            return backup.missing(b)
+
+        def done(no):
+            self.message.emit("Settings saved to %s." % path + ((" NOT in the file: %s. %s" % (", ".join(no), "Use the USB cable to save the macros too."
+                              if self.overRadio else "This firmware does not have them.")) if no else ""), not no)
+        self._run(work, done, "Saving the settings file")
 
     @Slot(str)
     def backupRestore(self, path):
@@ -1136,12 +1394,22 @@ class KeyboardBridge(QObject):
         except (OSError, ValueError) as e:
             self.message.emit("Cannot read that file: %s" % e, False)
             return
-        keymap, layers = self.keymap, self.layers
+        layers, no, folder = self.layers, [], self.backup_dir()
 
-        def done(changes):
-            self.message.emit("Settings restored: " + (", ".join(changes) if changes else "nothing differed from the keyboard"), True)
-            self.connect()
-        self._run(lambda: backup.apply_backup(via, b, keymap, layers), done, "Restoring the settings")
+        def work():
+            before, _ = backup.save_auto(via, folder)          # the way back from a wrong file
+            return before, backup.apply_backup(via, b, via.read_keymap(layers), layers, skipped=no)
+
+        def done(r):
+            before, changes = r
+            self.message.emit("Settings restored: %s.%s The settings from before are in %s" % (
+                ", ".join(changes) if changes else "nothing differed from the keyboard",
+                " NOT restored: %s%s." % (", ".join(no), " (use the USB cable)" if self.overRadio else "") if no else "", before), not no)
+            if backup.RECONNECT in changes:
+                QTimer.singleShot(3000, self.connect)
+            else:
+                self.connect()
+        self._run(work, done, "Restoring the settings")
 
     @Slot()
     def enterDfu(self):

@@ -77,8 +77,8 @@ class ScreenUpdate:
                 TITLE,
                 "Downloaded and checked %s.\nSHA-256: %s\n\nThis replaces the firmware of the screen module. It takes about 3 minutes.\n\n"
                 "What you do:\n 1. Keep the keyboard on its USB cable and close other programs that use the screen.\n"
-                " 2. Remove the top half of the keyboard so the screen is disconnected.\n 3. Press Yes. When the window asks, put the top half "
-                "back on within 2 minutes and wait until it says Done.\n\n"
+                " 2. Press Yes and wait until it says Done.\n 3. Only if the window asks for it: take the top half of the keyboard off "
+                "and put it back on within 2 minutes.\n\n"
                 "If the screen module has firmware that is not OpenZoom (the original one), the app first saves a copy of it in "
                 "your user folder, OpenZoom\\backups. Keep that file: it is the only way back to the original look.\n\n"
                 "If something goes wrong halfway the screen stays dark, but nothing is broken for good: do the same steps again. "

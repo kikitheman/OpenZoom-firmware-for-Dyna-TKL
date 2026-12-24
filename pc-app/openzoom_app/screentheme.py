@@ -22,7 +22,7 @@ MAX_PAGES = 8
 VALUES = 40                       # value slots the PC can feed (command 0x70)
 STRINGS = 6                       # string slots (command 0x71)
 MAX_FONTS = 4
-AREA = 0x200000                   # bytes the screen keeps for the theme (0xDF0000..0xFF0000)
+AREA = 0x940000                   # bytes the screen keeps for the theme (0x6B0000..0xFF0000; older screen firmware: 2 MB, oza.theme_area)
 MAX_IMAGE = AREA - 8
 TEXT_MAX = 31
 
@@ -428,7 +428,7 @@ class Theme:
         if len(self.fonts) > MAX_FONTS:
             raise ThemeError(f"At most {MAX_FONTS} fonts.")
         for w in self.widgets:
-            if len(self.fonts) < w.font != sysfont.BODY or not 1 <= w.scale <= 8 or w.align > 2 or len(w.text.encode("latin-1", "replace")) > (255 if w.type == T_PARA else TEXT_MAX):
+            if len(self.fonts) < w.font != sysfont.BODY and not (w.font == 6 and w.type in (T_ICON, T_PET)) or not 1 <= w.scale <= 8 or w.align > 2 or len(w.text.encode("latin-1", "replace")) > (255 if w.type == T_PARA else TEXT_MAX):
                 raise ThemeError("An item has a font, scale, alignment or text the screen cannot use.")
         if sum(1 for w in self.widgets if w.type == T_PAGE) >= MAX_PAGES:
             raise ThemeError(f"At most {MAX_PAGES} pages.")
@@ -569,7 +569,8 @@ def parse(img: bytes):
             slot, dec, warn, crit, anim, aperiod = struct.unpack_from("<BBhhBB", img, woff + wsize * i + 24)
         markers += t == T_PAGE
         late = False if t == T_PAGE else late or t == T_SPRITE
-        if (t == 0 or t > T_CYCLE or anim > A_TYPE or (t == T_BACKDROP and (flags > B_PHOTO or flags in BACK_BYTES and not HEADER <= x | y << 16 <= size - BACK_BYTES[flags])) or (t > T_RECT and wsize < 32) or font > sysfont.BODY or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
+        if (t == 0 or t > T_RING or anim > A_TYPE or (t == T_BACKDROP and (flags > B_MADE or flags == B_MADE and w not in (1, 2) or flags in BACK_BYTES and not HEADER <= x | y << 16 <= size - BACK_BYTES[flags])) or t == T_PANEL and not (16 <= w <= WIDTH and 16 <= h <= HEIGHT and x + w <= WIDTH and y + h <= HEIGHT and (flags & 255) * 2 <= min(w, h))
+                or t == T_RING and not (8 <= w <= 80 and 1 <= h <= 16 and w + h // 2 + 2 <= x < WIDTH - w - h // 2 - 2 and w + h // 2 + 2 <= y < HEIGHT - w - h // 2 - 2) or (t > T_RECT and wsize < 32) or font > sysfont.BODY + (t in (T_ICON, T_PET)) or (0 < font <= MAX_FONTS and fonts[font - 1] is None)
                 or not 1 <= scale <= 8 or align > 2 or toff >= size or markers >= MAX_PAGES
                 or t == T_MOTION and (late or not 1 <= dec <= DOTS_MAX or flags > M_RAIN or not w or not h or x + w > WIDTH or y + h > HEIGHT)
                 or t == T_CYCLE and not _cycle_ok(fg, wbg, alt, x, y, w, h)
@@ -588,22 +589,29 @@ def parse(img: bytes):
 
 # ---------------------------------------------------------------- preview (mirrors firmware/screen/app/theme.h)
 
+T_PANEL, T_RING = 27, 28                 # the looks of the built-in pages (looks.py, firmware looks.h): a panel of the background, the timer's ring
+B_MADE = 10                              # a background the screen makes itself: w = the look, with the page's panels on it
+
+
 class State:
     """What the status page shows: the keyboard's status frame, the clock and the date."""
 
     def __init__(self, charge=0, battery=87, os=1, conn=5, layer=1, leds=0, sod=13 * 3600 + 7 * 60 + 9, year=2026,
-                 month=12, day=14, weekday=1, values=None, strings=None, ms=0, tsecs=0, tmode=0, flags=0, bands=None):
+                 month=12, day=14, weekday=1, values=None, strings=None, ms=0, tsecs=0, tmode=0, flags=0, bands=None, ttotal=0):
         self.charge, self.battery, self.os, self.conn, self.layer, self.leds = charge, battery, os, conn, layer, leds
         self.sod, self.year, self.month, self.day, self.weekday = sod, year, month, day, weekday
         self.values = dict(values or {})                 # slot -> int16 (a slot that is missing shows "--")
         self.strings = list(strings or []) + [""] * STRINGS
         self.ms = ms
+        self.ttotal = ttotal                             # what a countdown, focus or break began with, in seconds
         self.tsecs, self.tmode, self.flags = tsecs, tmode, flags    # the screen's own timer; flags bit 0 = Win lock on
         self.bands = list(bands or [])                   # spectrum levels 0-255 (what the screen shows; missing = 0)
 
 
 _MONTHS = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
 _DAYS = "SUNMONTUEWEDTHUFRISAT"
+F_WORDS = 0x800                          # widget flag: names as words ("Focus", "December"); round bars (looks.SOFT)
+_MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
 
 def _blend(bg, fg, level, top):
@@ -695,6 +703,8 @@ def _grad(c1, c2, pos, top, x, y):
 
 def back_at(kind, c1, c2, p, x, y):
     """The colour of a page background at a pixel (the screen firmware's th_back_at)."""
+    if kind == B_MADE:                           # c1 is the finished background (looks.made)
+        return c1[y * WIDTH + x]
     if kind == B_PHOTO:                          # c1 is the picture
         k = 2 * (y * WIDTH + x)
         return c1[k] << 8 | c1[k + 1]
@@ -726,6 +736,8 @@ def back_at(kind, c1, c2, p, x, y):
 def background(kind, c1, c2, p):
     """The whole page background, row by row: the same values as back_at at every pixel, without asking it 55 040 times
     (a picture is one look-up table of its 256 colours, a gradient repeats every 4 pixels across or every 4 rows)."""
+    if kind == B_MADE:
+        return list(c1)
     if kind == B_PHOTO and len(c1) >= PHOTO_BYTES:
         return list(struct.unpack_from(">%dH" % (WIDTH * HEIGHT), c1))
     if kind == B_PICTURE and len(c1) >= 512 + WIDTH * HEIGHT:
@@ -758,6 +770,9 @@ def _content_raw(w, s, label):
         return label, fg, bg
     if w.type == T_CONN:
         names = {5: "USB", 4: "2.4G", 1: "BT1", 2: "BT2", 3: "BT3"}
+        if flags & F_WORDS:
+            names = {5: "USB", 4: "2.4 G", 1: "BT 1", 2: "BT 2", 3: "BT 3"} if w.dec else \
+                {5: "USB cable", 4: "2.4 GHz", 1: "Bluetooth 1", 2: "Bluetooth 2", 3: "Bluetooth 3"}
         if w.dec:                                # an indicator of one link: a box in alt while it is the active one, its text in alt2 while not
             text = (label + names.get(w.dec, "--"))[:TEXT_MAX]
             return (text, fg, w.alt) if s.conn == w.dec else (text, w.alt2, bg)
@@ -786,6 +801,8 @@ def _content_raw(w, s, label):
             return "--", fg, bg
         if flags & 4:
             return "%d" % s.day, fg, bg
+        if flags & 8 and flags & F_WORDS:
+            return _MONTH_NAMES[s.month - 1], fg, bg
         if flags & 8:
             return _MONTHS[3 * (s.month - 1):3 * s.month], fg, bg
         if flags & 16:
@@ -798,6 +815,8 @@ def _content_raw(w, s, label):
         if m == 2:
             return "%02d/%02d/%04d" % (s.month, s.day, s.year), fg, bg
         return "%d %s" % (s.day, _MONTHS[3 * (s.month - 1):3 * s.month]), fg, bg
+    if w.type == T_WEEKDAY and flags & F_WORDS:
+        return (_DAYS[3 * s.weekday:3 * s.weekday + 3].capitalize() if s.year and s.weekday < 7 else "---"), fg, bg
     if w.type == T_WEEKDAY:
         return (_DAYS[3 * s.weekday:3 * s.weekday + 3] if s.year and s.weekday < 7 else "---"), fg, bg
     if w.type == T_LAYER:
@@ -815,6 +834,11 @@ def _content_raw(w, s, label):
         if not on:
             return None
         return (label if label else ("NUM", "CAPS", "SCR", "WIN")[w.dec & 3]), fg, w.alt
+    if w.type == T_TIMER and flags & 4:          # what it counts from
+        t = s.ttotal
+        return ("Start it in the app" if not s.tmode else "" if s.tmode == 1 or not t else "of %d s" % t if t % 60 else "of %d min" % (t // 60)), fg, bg
+    if w.type == T_TIMER and flags & F_WORDS:
+        return ("Ready", "Stopwatch", "Countdown", "Focus", "Break")[s.tmode if s.tmode < 5 else 0], fg, bg
     if w.type == T_TIMER:
         if w.flags & 2:
             return ("READY", "STOPWATCH", "COUNTDOWN", "FOCUS", "BREAK")[s.tmode if s.tmode < 5 else 0], fg, bg
@@ -931,6 +955,14 @@ def _edge(data, rowbytes, bpp, gw, gh, px, py):
     return most
 
 
+@functools.lru_cache(maxsize=1024)
+def _levels(data, bpp, gw, gh, edge):
+    """One letter, unpacked: (the ink, the dark edge) of every pixel, row by row. Kept, because a moving preview draws the same letters again and again."""
+    top, rowbytes = (1 << bpp) - 1, (gw * bpp + 7) // 8
+    ink = [(data[y * rowbytes + (x * bpp >> 3)] >> (8 - bpp - (x * bpp & 7))) & top for y in range(gh) for x in range(gw)]
+    return ink, [0 if ink[y * gw + x] == top else _edge(data, rowbytes, bpp, gw, gh, x, y) for y in range(gh) for x in range(gw)] if edge else None
+
+
 def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False, edge=False):
     cw = _glyph_width(font, scale, ch)
     chh = (8 if font is None else font.height) * scale
@@ -949,26 +981,22 @@ def _draw_char(cv, font, scale, x, y, ch, fg, bg, trans=False, edge=False):
     bpp = font.bpp
     top = (1 << bpp) - 1
     shade = [_blend(bg, fg, v, top) for v in range(top + 1)]
-    rowbytes = (gw * bpp + 7) // 8
+    ink, dark = _levels(bytes(data), bpp, gw, font.height, bool(edge)) if gw else ((), None)
+    px, lay = cv.px, cv.lay
     for row in range(chh):
-        r = data[(row // scale) * rowbytes:(row // scale + 1) * rowbytes]
+        line, to = (row // scale) * gw, (y + row) * WIDTH + x
         for col in range(cw):
-            px = col // scale
-            v = 0
-            if px < gw:
-                bit = px * bpp
-                v = (r[bit >> 3] >> (8 - bpp - (bit & 7))) & top
-            if edge and v != top:
-                bk = cv.under(x + col, y + row) if trans else bg
-                e = _edge(data, rowbytes, bpp, gw, font.height, px, row // scale)
+            sx = col // scale
+            v = ink[line + sx] if sx < gw else 0
+            if v == top or not (trans or edge):
+                px[to + col] = shade[v]
+                continue
+            bk = (lay[to + col] if lay else cv.under(x + col, y + row)) if trans else bg
+            if edge:
+                e = dark[line + sx] if sx < gw else _edge(data, (gw * bpp + 7) // 8, bpp, gw, font.height, sx, row // scale)
                 if e:
                     bk = _blend(bk, EDGE_COLOUR, e, top)
-                cv.px[(y + row) * WIDTH + x + col] = _blend(bk, fg, v, top) if v else bk
-            elif trans and v != top:
-                bk = cv.under(x + col, y + row)
-                cv.px[(y + row) * WIDTH + x + col] = _blend(bk, fg, v, top) if v else bk
-            else:
-                cv.px[(y + row) * WIDTH + x + col] = shade[v]
+            px[to + col] = _blend(bk, fg, v, top) if v else bk
 
 
 # The pet: rectangles (x, y, w, h, colour 0 body / 1 eyes / 2 accent) in units of `scale` pixels; theme.h has the same table.
@@ -987,6 +1015,9 @@ def pet_frame(w, s):
 
 def _pet(cv, w, s):
     f, k = pet_frame(w, s), w.scale
+    if w.font == 6:                                      # the calm cat: the tail tells the typing
+        from . import looks
+        return looks.signs(cv, w.x, w.y, 1 + max(0, f - 1), w.fg, 0 if f == 1 else 4, w.bg)
     if w.x + 16 * k > WIDTH or w.y + 14 * k > HEIGHT:
         return
     cv.back_fill(w.x, w.y, 16 * k, 14 * k)
@@ -1026,6 +1057,9 @@ def _icon(cv, w, s):
     n = s.values.get(w.slot, 0)
     if w.x + ICON_SIZE > WIDTH or w.y + ICON_SIZE > HEIGHT:
         return
+    if w.font == 6:
+        from . import looks
+        return looks.signs(cv, w.x, w.y, 4 + n, w.fg) if 1 <= n <= len(WX_ICONS) else None
     cv.fill(w.x, w.y, ICON_SIZE, ICON_SIZE, w.bg)
     if 1 <= n <= len(WX_ICONS):
         px = icon_pixels(n)
@@ -1068,6 +1102,7 @@ def _battery_icon(cv, w, s):
 
 
 def _bar(cv, w, s):
+    from . import looks
     v = s.values.get(w.slot)
     pct = 0 if v is None or v < 0 else min(int(v), 100)
     col, track = w.fg, w.bg
@@ -1077,6 +1112,8 @@ def _bar(cv, w, s):
         col = w.alt
     if not w.w or not w.h or w.x + w.w > WIDTH or w.y + w.h > HEIGHT:
         return
+    if w.flags & F_WORDS:
+        return looks.bar(cv, w, pct, col)
     fill = w.w * pct // 100
     if fill:
         cv.fill(w.x, w.y, fill, w.h, col)
@@ -1091,6 +1128,9 @@ def _spectrum(cv, w, bands):
     n, gap = w.dec, w.scale
     if not 1 <= n <= BANDS_MAX or not w.h or w.x + w.w > WIDTH or w.y + w.h > HEIGHT or w.w < gap * (n - 1) + n:
         return
+    if w.flags & F_WORDS:
+        from . import looks
+        return looks.spectrum(cv, w, bands)
     bw = (w.w - gap * (n - 1)) // n
     off = (w.w - (bw * n + gap * (n - 1))) // 2
     cv.fill(w.x, w.y, w.w, w.h, w.bg)
@@ -1220,8 +1260,10 @@ def now_playing_widgets(o, artist="", title="", title_rows=4) -> list:
 
 def now_playing_page(o, artist="", title="") -> bytes:
     """The page as the image command 0x7A carries; a very long name loses a row rather than not fitting."""
+    from . import looks
+    look = int(o.get("bp_look", 0))
     for rows in (4, 3, 2, 1):
-        img = Theme(hex565({**DEFAULT_OPTIONS, **o}["np_bg"]), 0, now_playing_widgets(o, artist, title, rows)).build()
+        img = looks.theme(look, looks.now_playing({**DEFAULT_OPTIONS, **o}, artist, title, rows)).build() if look else Theme(hex565({**DEFAULT_OPTIONS, **o}["np_bg"]), 0, now_playing_widgets(o, artist, title, rows)).build()
         if len(img) <= PC_PAGE_MAX:
             break
     return img
@@ -1230,7 +1272,7 @@ def now_playing_page(o, artist="", title="") -> bytes:
 NOTIF_APP, NOTIF_SENDER, NOTIF_MESSAGE = 0, 1, 2      # option nt_show: how much of a notification the screen shows
 
 
-NOTIF_KEYS = ("nt_show", "bg", "accent", "text", "dim", "back_kind", "back_c1", "back_c2", "screen_font")       # the options these pages use
+NOTIF_KEYS = ("nt_show", "bp_look", "bg", "accent", "text", "dim", "back_kind", "back_c1", "back_c2", "screen_font")       # the options these pages use
 NOTIF_PAGES = 18                        # pages the screen keeps for browsing (screen.c NT_MAX)
 _LEFT, _RIGHT, _LINE = 10, WIDTH - 10, 22
 _ROW_MAX = 47                           # letters the firmware draws in a row of a paragraph (theme.h th_para)
@@ -1283,6 +1325,13 @@ class _NotifPage:
 def notifications_page(o, items) -> bytes:
     """The notifications page as command 0x7B carries it. items: [(app, title, text)], newest first, already in the
     screen's letters. Nothing scrolls: what is too long goes on rows or ends in "..."."""
+    if int(o.get("bp_look", 0)):
+        from . import looks
+        for n in (2, 1):
+            img = looks.theme(int(o["bp_look"]), looks.notifications({**DEFAULT_OPTIONS, **o}, items, n)).build()
+            if len(img) <= PC_PAGE_MAX:
+                break
+        return img
     show = {**DEFAULT_OPTIONS, **o}["nt_show"]
     counts = {}
     for app, _, _ in items:
@@ -1327,21 +1376,26 @@ def notification_pages(o, items) -> list:
     if {**DEFAULT_OPTIONS, **o}["nt_show"] == NOTIF_APP:
         return []
 
+    look = int(o.get("bp_look", 0))
+
     def page(i, rows, more):
         app, title, _ = items[i]
-        p = _NotifPage(o)
         place = "%d/%d%s" % (i + 1, len(items), " >" if more else "")
+        if look:
+            return looks.Ready(look, looks.notification({**DEFAULT_OPTIONS, **o}, place, app, title, rows))
+        p = _NotifPage(o)
         p.put(_LEFT, 6, _one(app, _RIGHT - _LEFT - 12 - p.wide(place), lambda t: p.letters.width(t, 0, 3), TEXT_MAX), p.accent, scale=3)
         p.put(_RIGHT, 9, place, p.dim, RIGHT)
         p.line(34)
         p.put(_LEFT, 38, p.one(title), p.dim)
         p.rows(60 if title else 40, rows, p.text)
         return p
-    out, metrics = [], _NotifPage(o)
+    from . import looks
+    out, metrics = [], looks.Ready(look, []) if look else _NotifPage(o)
     for i, (_, title, body) in enumerate(items):
         rows = metrics.wrap(body)
         while True:
-            n = 5 if title else 6
+            n = looks.READ_ROWS[not title] if look else 5 if title else 6
             while n > 1 and not page(i, rows[:n], True).fits():
                 n -= 1
             if len(out) + 2 + len(items) - 1 - i > NOTIF_PAGES:   # keep room for the others
@@ -1372,7 +1426,7 @@ def has_live_widgets(widgets) -> bool:
     return any(w.type in (T_VALUE, T_BAR) for w in widgets[first:])
 
 
-BUILTIN_NAMES = ("System monitor", "Weather", "Notifications", "Now playing", "Timer", "Typing pet", "Audio spectrum", "Calendar", "Layers", "Connections")
+BUILTIN_NAMES = ("System information", "Weather", "Notifications", "Now playing", "Timer", "Typing pet", "Audio spectrum", "Calendar", "Layers", "Connections")
 BUILTIN_ALL = 0x3F                      # the built-in pages enabled by default (the firmware's default mask, command 0x74)
 BUILTIN_SPECTRUM = 0x40                 # bit 6: the audio spectrum page, off until the PC asks for it (spectrum.py)
 BUILTIN_EVERY = 0x7F
@@ -1465,6 +1519,15 @@ def builtin_system_theme() -> "Theme":
     return builtin_themes()[0]
 
 
+def page_names(widgets, mask: int = BUILTIN_ALL) -> tuple:
+    """-> (what the pages are called, in the order of the screen without the picture; how many of them are the theme's). The theme's page with live values
+    is its system page; the others have no name of their own, only a number (the screen's page menu says the same: mn_item in menu.h)."""
+    own = split_pages(widgets, 0)
+    live = next((i for i, (_, ws) in enumerate(own) if i and any(w.type in (T_VALUE, T_BAR) for w in ws)), 0)
+    names = ["Status page"] + [BUILTIN_NAMES[0] if i == live else "Theme page %d" % (i + 1) for i in range(1, len(own))]
+    return names + [BUILTIN_NAMES[k] for k in builtin_indexes(widgets, mask)], len(own)
+
+
 def builtin_indexes(widgets, mask: int = BUILTIN_ALL) -> list:
     """Which built-in pages follow a theme's own pages: the enabled ones, the system monitor only when the theme
     has no live-value page of its own (the firmware's th_builtin_rebuild)."""
@@ -1553,34 +1616,49 @@ def _sprite_at(w, i, t):
     return col, lane + (tri >> 3) - 2, frame
 
 
+@functools.lru_cache(maxsize=8)
+def _hidden(boxes):
+    """1 for every pixel of the screen that lies in one of the boxes (x, y, w, h)."""
+    m = bytearray(WIDTH * HEIGHT)
+    for x, y, w, h in boxes:
+        x0, x1 = max(0, x), min(WIDTH, x + w)
+        if x1 > x0:
+            for r in range(max(0, y), min(HEIGHT, y + h)):
+                m[r * WIDTH + x0:r * WIDTH + x1] = bytes([1]) * (x1 - x0)
+    return bytes(m)
+
+
+@functools.lru_cache(maxsize=128)
+def _sprite_pixels(pic, f, sw, sh, kind, tl, row):
+    """One frame of a moving picture: [(x, y, colour, level, its own pixel and not the light left behind)]."""
+    pal = [struct.unpack_from("<HB", pic, 4 * i) for i in range(256)]
+    pixels = {}
+    for dy in range(sh):
+        at = FINE_PAL + (f * sh + dy) * sw
+        for dx, idx in enumerate(pic[at:at + sw]):
+            if idx:
+                pixels[sw - 1 - dx if kind == S_LEFT else dx, dy] = (*pal[idx], True)
+    for d in range(1, tl + 1):                                           # the light left behind
+        for r in (row, row + 1):
+            pixels.setdefault((-d if kind == S_RIGHT else sw - 1 + d, r), (pal[255][0], 8 - (d - 1) * 8 // tl, False))
+    return [(x, y, *v) for (x, y), v in pixels.items()]
+
+
 def _sprite(cv, w, ms, boxes):
     """The moving pictures, behind the boxes (x, y, w, h) of the other widgets."""
     sw, sh, kind, frames = w.fg, w.bg, w.flags & 15, w.warn & 255
     tl, row = (w.crit if w.flags & S_TRAIL else 0), w.warn >> 8
-    pal = [struct.unpack_from("<HB", w.pic, 4 * i) for i in range(256)]
+    px, hidden, ww, wh = cv.px, _hidden(tuple(boxes)), w.w, w.h
     for k in range(w.dec):
         x, y, f = _sprite_at(w, k, ms // 50)
         if x == -10000:
             continue
-        pixels, solid = {}, set()
-        for dy in range(sh):
-            for dx in range(sw):
-                sx = sw - 1 - dx if kind == S_LEFT else dx
-                idx = w.pic[FINE_PAL + (f * sh + dy) * sw + sx]
-                if idx:
-                    pixels[x + dx, y + dy] = pal[idx]
-                    solid.add((x + dx, y + dy))
-        for d in range(1, tl + 1):                                       # the light left behind
-            for r in (row, row + 1):
-                px = x - d if kind == S_RIGHT else x + sw - 1 + d
-                pixels.setdefault((px, y + r), (pal[255][0], 8 - (d - 1) * 8 // tl))
-        for (px, py), (col, lv) in pixels.items():
-            if 0 <= px < w.w and 0 <= py < w.h:
-                sx, sy = w.x + px, w.y + py
-                if not any(bx <= sx < bx + bw and by <= sy < by + bh for bx, by, bw, bh in boxes):
-                    own = (px, py) in solid
+        for dx, dy, col, lv, own in _sprite_pixels(w.pic, f, sw, sh, kind, tl, row):
+            if 0 <= x + dx < ww and 0 <= y + dy < wh:
+                at = (w.y + y + dy) * WIDTH + w.x + x + dx
+                if not hidden[at]:
                     top = FINE_SOLID if own else 8
-                    cv.px[sy * WIDTH + sx] = col if own and lv >= top else _blend(cv.px[sy * WIDTH + sx], col, lv, top)
+                    px[at] = col if own and lv >= top else _blend(px[at], col, lv, top)
 
 
 def _motion(cv, w, ms, boxes):
@@ -1615,20 +1693,44 @@ def _text_layout(w, s, fonts, system):
     return text, fg, tbg, font, scale, x, tw
 
 
-def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
+_last_parsed = (None, None)
+
+
+def _parsed(img):
+    """parse(), kept for the theme that is drawn again and again. For drawing only: nobody may change what it returns."""
+    global _last_parsed
+    kept = _last_parsed
+    if kept[0] is not img:
+        kept = _last_parsed = (img, (parse(img), system_of(img)))
+    return kept[1]
+
+
+@functools.lru_cache(4)
+def _behind(img):
+    """The status page out of focus, for the pages in the look Glass."""
+    from . import looks
+    return looks.blur(render(img, State()))
+
+
+def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None, look=0, canvas=False):
     """A Theme or an OZT1 image -> list of 320 x 172 RGB565 values, as the screen draws the whole page. media,
-    notif: the pages from the PC (now_playing_page, notifications_page), instead of the built-in ones."""
+    notif: the pages from the PC (now_playing_page, notifications_page), instead of the built-in ones. look: of the built-in pages (looks.py)."""
+    from . import looks
     theme = theme.build() if isinstance(theme, Theme) else theme
-    bg, _, all_widgets, fonts = parse(theme)
-    system = system_of(theme)
+    (bg, _, all_widgets, fonts), system = _parsed(theme)
     s = state or State()
     pages = split_pages(all_widgets, bg)
     pc = {2: notif, 3: media}
     for k in builtin_indexes(all_widgets, mask):
-        own = parse(pc[k]) if pc.get(k) else (BLACK, 0, _builtin_widgets(k))
+        own = parse(pc[k]) if pc.get(k) else (hex565(looks.COLOURS[look]["back"]), 0, looks.builtin(k, look)) if look else (BLACK, 0, _builtin_widgets(k))
         pages.append((own[0], own[2]))                     # the firmware's own pages, last
     bg, widgets = pages[page if 0 <= page < len(pages) else 0]
     back = next(((w.flags, w.pic if w.flags in BACK_BYTES else w.fg, w.bg, w.w) for w in widgets if w.type == T_BACKDROP), (B_SOLID, bg, bg, 2))
+    if back[0] == B_MADE and page < len(pages) - len(list(builtin_indexes(all_widgets, mask))):
+        back = (B_SOLID, back[1], back[1], 2)              # in a theme it is a plain colour
+    if back[0] == B_MADE:
+        back = (B_MADE, looks.made(back[3], looks.panels_of(widgets, s), _behind(theme) if back[3] == looks.GLASS else None), 0, 2)
+        system = looks.letters()
     global _CYCLE
     cyc = next((w for w in widgets if w.type == T_CYCLE), None)
     _CYCLE = (cyc.fg, cyc.bg, cyc.alt, ((s.ms // 50) * cyc.aperiod >> 5) % cyc.bg) if cyc else None
@@ -1654,7 +1756,10 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
                 [(w.x, w.y, 29, 14) if w.flags & 1 else (w.x, w.y, 44 * w.scale, 24 * w.scale) for w in widgets if w.type == T_BATTERY_ICON] + \
                 [(w.x, w.y, 16 * w.scale, 14 * w.scale) for w in widgets if w.type == T_PET] + [(w.x, w.y, 96, 96) for w in widgets if w.type == T_ICON]
     for w in widgets:
-        if w.type in (T_BACKDROP, T_MOTION, T_SPRITE, T_CYCLE):
+        if w.type in (T_BACKDROP, T_MOTION, T_SPRITE, T_CYCLE, T_PANEL):
+            continue
+        if w.type == T_RING:
+            looks.ring(cv, w, s)
             continue
         if w.type == T_BAR:
             _bar(cv, w, s)
@@ -1699,7 +1804,7 @@ def render(theme, state=None, page=0, mask=BUILTIN_ALL, media=None, notif=None):
             if w.type == T_MOTION:
                 _motion(cv, w, s.ms, boxes)
     _CYCLE = None
-    return cv.px
+    return cv if canvas else cv.px
 
 
 def scene(theme, keep=lambda w: True):
@@ -1765,6 +1870,10 @@ DEFAULT_OPTIONS = {
     "show_layer": True, "show_os": True, "show_caps": True, "show_date": False, "show_weekday": False,
     "date_format": 0, "start_page": 0, "label": "", "page_system": False, "live_feed": True, "feed_host": "1.1.1.1",
     "bp_system": True, "bp_weather": True, "bp_notif": True, "bp_media": True, "bp_timer": True, "bp_pet": True, "bp_spectrum": False, "bp_calendar": False, "bp_layers": False, "bp_links": False,     # built-in screen pages (the spectrum only when asked for)
+    "bp_look": 1,            # the look of the screen's own pages: 0 classic, 1 glass, 2 calm (looks.py)
+    "x_sys_look": 1,         # settings that know the looks (own_page_to_look has run once for the older ones)
+    "bp_menu": 0,            # the look of the page menu on the screen: 0 list, 1 knob (screenextras.pages_frame)
+    "bp_icons": 0,           # its signs: 0 lines, 1 lines in colour, 2 lines on glass, 3 none, 4 coloured tiles
     "x_weather": True, "x_notif": True, "x_notif_banner": False, "x_media": True, "x_city": "", "toast_layer": False, "toast_battery": True,
     "sys_bg": "#000000", "sys_label": "#808080", "sys_text": "#ffffff", "sys_good": "#00ff00", "sys_warn": "#ffff00", "sys_bad": "#ff0000",
     "sys_track": "#202428",      # system monitor page: background, row names, numbers, normal / warning / critical, empty part of the bars
@@ -2072,6 +2181,15 @@ def own_system_page(o: dict) -> bool:
     """The theme needs a system monitor page of its own: asked for, or coloured (the screen's built-in one has fixed colours)."""
     return bool(o.get("page_system")) or bool(o.get("bp_system", True)) and any(
         str(o.get(k, v)).lower() != v for k, v in DEFAULT_OPTIONS.items() if k.startswith("sys_"))
+
+
+def own_page_to_look(o: dict) -> bool:
+    """A look is chosen, and the theme brings a system page in the usual colours: that page cannot follow the look, so the screen's own one takes its
+    place. A page in the user's colours stays. -> True: changed, and the theme has to be sent again (the page is part of it)."""
+    if not o.get("bp_look") or not o.get("page_system") or own_system_page({**o, "page_system": False, "bp_system": True}):
+        return False
+    o.update(page_system=False, bp_system=True)
+    return True
 
 
 def with_system_colours(img: bytes, o: dict) -> bytes:

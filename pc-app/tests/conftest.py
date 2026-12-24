@@ -24,7 +24,8 @@ ble_feed.fallback = lambda: False       # nor the screen radio (each test also s
 
 @pytest.fixture(autouse=True)
 def _no_background_checks(monkeypatch, tmp_path):
-    from openzoom_app import ble_feed, settings, theme_tab
+    from openzoom_app import ble_feed, screenflash, settings, theme_tab
+    monkeypatch.setattr(screenflash, "backup_dir", lambda: str(tmp_path / "backups"))     # never the user's own backups
     monkeypatch.setattr(ble_feed, "fallback", lambda: False)     # a test never opens the real radio
     monkeypatch.setattr(theme_tab.ThemeTab, "check_fw", lambda self, force=False: None)     # the daily look at GitHub
     monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "settings.json"))

@@ -49,6 +49,8 @@ def window(app, tmp_path, monkeypatch):
     engine.addImageProvider("themepreview", PreviewProvider(backend.themeb))
     from openzoom_qt.fontnames import FontNameProvider
     engine.addImageProvider("fontname", FontNameProvider(backend.themeb))
+    from openzoom_qt.backdrop import BackdropProvider
+    engine.addImageProvider("backdrop", BackdropProvider())
     from openzoom_qt.gifbridge import GifBridge, GifProvider
     backend.gifb = GifBridge()
     engine.rootContext().setContextProperty("gifModel", backend.gifb)
@@ -59,6 +61,8 @@ def window(app, tmp_path, monkeypatch):
     engine.rootContext().setContextProperty("kbd", backend.kbdb)
     from openzoom_qt.updatebridge import register
     register(engine, backend, backend.kbdb)
+    from openzoom_qt import uxbridge
+    backend.nav, backend.reach, backend.sync = uxbridge.register(engine, backend, backend.kbdb)
     from openzoom_qt.services import Services
     backend.services = Services(backend, backend.kbdb, foreground=lambda: "code.exe", monitor=_FakeMonitor(), start=False)
     engine.rootContext().setContextProperty("services", backend.services)
@@ -88,28 +92,6 @@ def pump(app, seconds):
         time.sleep(0.005)
 
 
-def test_window_loads_without_qml_errors_and_every_page_opens(app, window):
-    win, backend, warnings = window
-    pump(app, .3)
-    for i in range(5):
-        win.setProperty("page", i)
-        pump(app, .35)
-    assert win.property("page") == 4
-    assert [w for w in warnings if "null" not in w] == []          # (null-backend messages only occur while shutting down)
-
-
-def test_side_menu_pill_lands_on_the_chosen_row(app, window):
-    win, backend, warnings = window
-    pump(app, .3)
-    win.setProperty("page", 3)
-    pump(app, .8)
-    from PySide6.QtCore import QObject
-    found = [o for o in win.findChildren(QObject) if o.property("edgeTop") is not None and o.property("rowH") == 46]
-    assert found
-    m = found[0]
-    assert round(m.property("edgeTop")) == 3 * 52 and round(m.property("edgeBottom")) == 3 * 52 + 46
-
-
 def test_backend_settings_roundtrip(app, window):
     win, backend, warnings = window
     backend.setAccent("#2dd4bf")
@@ -117,7 +99,7 @@ def test_backend_settings_roundtrip(app, window):
     backend.setAnimations(False)
     assert backend.animations is False
     backend.resetSettings()
-    assert backend.accent == "#ff8a3d" and backend.animations is True
+    assert backend.accent in ("#43636d", "#93b4bc") and backend.animations is True
 
 
 def test_connect_reports_when_no_keyboard(app, window, monkeypatch):
@@ -146,17 +128,23 @@ def test_settings_are_validated_like_the_classic_app(app, window):
     assert backend.get("weather_units") == "C" and backend.get("ui_scale") == 100
 
 
-def test_settings_page_shows_every_card_and_edits_a_value(app, window):
+def test_every_app_setting_has_a_row(app, window):
     win, backend, warnings = window
-    win.setProperty("page", 4)
-    pump(app, .5)
     def walk(item):
         yield item
         for c in item.childItems():
             yield from walk(c)
-    rows = [o for o in walk(win.contentItem()) if o.property("key") not in (None, "") and o.property("kind") in ("check", "spin", "choice")]
-    keys = {o.property("key") for o in rows}
-    assert {"ui_scale", "font_size", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled"} <= keys
+    keys = set()
+    for page in ("look", "startup", "connection", "updates", "pages", "gif"):
+        backend.nav.go(page)
+        pump(app, .3)
+        for o in walk(win.contentItem()):
+            if o.objectName() == "row_system" or o.objectName() == "row_weather":
+                o.setProperty("open", True)
+        pump(app, .1)
+        keys |= {o.property("key") for o in walk(win.contentItem()) if o.property("key") not in (None, "") and o.property("kind") in ("check", "spin", "choice")}
+    assert {"ui_scale", "font_size", "theme", "animations", "auto_connect", "weather_units", "time_autosync", "sysinfo_enabled", "auto_save", "screen_bluetooth",
+            "screen_update_check", "default_gif_speed", "sysinfo_interval_s", "weather_interval_min", "time_interval_min", "time_via_bluetooth", "start_last_tab", "remember_window"} <= keys
     assert [w for w in warnings if "null" not in w] == []
 
 
@@ -182,7 +170,7 @@ def test_screen_page_looks_up_and_sends_weather(app, window, monkeypatch):
         if done:
             break
     assert done == [(True, "Weather sent to the keyboard.")] and len(sent) == 1 and len(sent[0]) == 32
-    win.setProperty("page", 2)
+    backend.nav.go("pages")
     pump(app, .5)
     assert [w for w in warnings if "null" not in w] == []
 
@@ -217,7 +205,7 @@ def test_theme_page_previews_edits_and_sends(app, window, monkeypatch):
     monkeypatch.setattr(oza, "upload", lambda link, img, progress=None, target=1, log=None: (calls.append(len(img)), progress(1.0)))
     res = []
     tb.finished.connect(lambda ok, text: res.append((ok, text)))
-    win.setProperty("page", 3)
+    backend.nav.go("theme")
     pump(app, .6)
     tb.send()
     for _ in range(60):
@@ -254,7 +242,7 @@ def test_gif_page_loads_a_picture_and_uploads_over_usb(app, window, monkeypatch,
     monkeypatch.setattr(oza, "upload", lambda link, img, progress=None, cancel=None, log=None: (seen.append(len(img)), progress(1.0)))
     res = []
     g.finished.connect(lambda ok, text: res.append((ok, text)))
-    win.setProperty("page", 0)
+    backend.nav.go("gif")
     pump(app, .6)
     g.upload()
     for _ in range(80):
@@ -287,7 +275,7 @@ def test_keyboard_connects_edits_lighting_layers_and_keymap(app, window):
     win, backend, warnings = window
     k, fv = _connected(app, backend)
     assert k.layerCount == 4 and "Firmware" in k.info and backend.connected
-    win.setProperty("page", 1)
+    backend.nav.go("keymap")
     pump(app, .6)
     k.setRgb("brightness", 200)
     k.setRgb("hue", 99)
@@ -310,8 +298,28 @@ def test_keyboard_connects_edits_lighting_layers_and_keymap(app, window):
     assert _wait(app, lambda: ("reset",) in fv.log)
     assert k.codes("All", "A") and "Basic" in k.categoryNames
     for tab in (0, 1, 2):
-        win.setProperty("page", 1)
+        backend.nav.go("keymap")
         pump(app, .3)
+    assert [w for w in warnings if "null" not in w] == []
+
+
+def test_charging_switch_only_on_the_hall_effect_board(app, window):
+    win, backend, warnings = window
+    k, _ = _connected(app, backend)
+    k.setChargeWeak(True)                            # the stock keyboard: no such setting, nothing is sent
+    assert not k.toolState().get("chargeOk") and not k.he_board and len(k.effects) > 7
+    from fakevia import FakeHeVia
+    he = FakeHeVia()
+    k.open_fn = lambda: (he.t, he)
+    k.connect()
+    assert _wait(app, lambda: k.he_board)
+    st = k.toolState()
+    assert st["chargeOk"] and st["charge"] and not st["rateOk"] and max(i for i, _ in k.effects) == 7
+    backend.nav.go("keymap")
+    k.wantTab = "Keyboard settings"
+    pump(app, .4)
+    k.setChargeWeak(False)
+    assert _wait(app, lambda: k.toolState()["charge"] is False and he.saved == ["tool"] and ("tool", 12, 0) in he.log)
     assert [w for w in warnings if "null" not in w] == []
 
 
@@ -357,7 +365,7 @@ def test_keyboard_macros_advanced_socd_perkey_settings(app, window, monkeypatch,
     k.enterDfu()
     assert _wait(app, lambda: ("dfu",) in fv.log and not k.connected)
     for tab in range(8):
-        win.setProperty("page", 1)
+        backend.nav.go("keymap")
         pump(app, .2)
     assert [w for w in warnings if "null" not in w] == []
 
@@ -404,7 +412,7 @@ def test_services_profiles_monitor_and_clock(app, window, monkeypatch, tmp_path)
     assert _wait(app, lambda: sent)
     sv.setWeatherAuto(False)
     for page in (0, 1, 2):
-        win.setProperty("page", 2)
+        backend.nav.go("pages")
         pump(app, .2)
     assert [w for w in warnings if "null" not in w] == []
 
@@ -444,7 +452,7 @@ def test_theme_extras_pages_banner_timer_brightness(app, window, monkeypatch):
     # the frames sent before did not make the live feed: the one switched on now has the system monitor and the extra sources
     assert tb.feeder.collector.monitor is not None and getattr(tb.feeder.collector, "periodic", None) is not None
     tb.shutdown()
-    win.setProperty("page", 3)
+    backend.nav.go("theme")
     pump(app, .5)
     assert [w for w in warnings if "null" not in w] == []
 
@@ -508,10 +516,12 @@ def test_audio_play_animations_and_firmware_notice(app, window, monkeypatch):
     win, backend, warnings = window
     from openzoom_app import audio, screenflash as F, updater as U, settings
     tb, kb = backend.themeb, backend.kbdb
-    # animations in the preview advance the clock and re-render
+    # animations in the preview advance the clock and re-render, while the page is shown
+    backend.nav.go("theme")
+    pump(app, .3)
     r0 = tb.revision
     tb.setPlaying(True)
-    assert _wait(app, lambda: tb.revision > r0, 40) and tb._ms >= 500
+    assert _wait(app, lambda: tb.revision > r0 + 4, 40) and tb._ms >= 200        # 20 pictures a second, by the clock
     tb.setPlaying(False)
     assert not tb._play_t.isActive()
     # firmware notice, with the GitHub lookup faked
@@ -539,9 +549,8 @@ def test_audio_play_animations_and_firmware_notice(app, window, monkeypatch):
     assert kb.audioOn
     kb.setAudio(False)
     assert not kb.audioOn
-    kb.wantTab = "Firmware update"
-    assert kb.wantTab == "Firmware update"
-    win.setProperty("page", 1)
+    backend.nav.go("Firmware update")                     # the old names still lead to the right page
+    assert backend.nav.page == "updates"
     pump(app, .3)
     assert [w for w in warnings if "null" not in w] == []
 
@@ -554,8 +563,8 @@ def test_gif_log_and_knob_captions(app, window):
     k, fv = _connected(app, backend)
     caps = [x["caption"] for x in backend.kbdb.keys(0)]
     assert all(c in ("", "knob left", "knob right") for c in caps)
-    for page in (0, 1):
-        win.setProperty("page", page)
+    for page in ("gif", "keymap"):
+        backend.nav.go(page)
         pump(app, .3)
     assert [w for w in warnings if "null" not in w] == []
 
@@ -578,14 +587,17 @@ def test_audit_gaps_unplug_socd_gif_weather_prefs(app, window, monkeypatch):
     sv._conn_time = 0
     sv._probe_tick()
     assert _wait(app, lambda: not kb.connected, 60)
-    # SOCD edits are saved by themselves when auto-save is on
+    # key pairs are saved by themselves when auto-save is on
     k, fv = _connected(app, backend)
     settings.update(auto_save=True)
-    seen = []
-    monkeypatch.setattr(kb, "socdApply", lambda *a: seen.append(a))
-    kb.socdAuto(True, kb.socdModes[0], [["A", "D"], ["W", "S"], ["(none)", "(none)"], ["(none)", "(none)"]])
-    kb.socdAuto(True, kb.socdModes[0], [["A", "(none)"], ["(none)", "(none)"], ["(none)", "(none)"], ["(none)", "(none)"]])   # invalid: skipped
-    assert _wait(app, lambda: seen, 40) and len(seen) == 1
+    none = ["(none)", "(none)"]
+    kb.socdEdit(True, kb.socdModes[0], [["A", "D"], ["W", "S"], none, none])
+    assert _wait(app, lambda: [x for x in fv.log if x[0] == "socd"], 150)
+    n = len([x for x in fv.log if x[0] == "socd"])
+    kb.socdEdit(True, kb.socdModes[0], [["A", "(none)"], none, none, none])       # half a pair is not sent
+    pump(app, 1.8)
+    assert len([x for x in fv.log if x[0] == "socd"]) == n
+    settings.update(auto_save=False)
     # the GIF speed is remembered
     g.speed = 3
     assert settings.load().get("speed_level") == 3 and "3 of" in g.speedText

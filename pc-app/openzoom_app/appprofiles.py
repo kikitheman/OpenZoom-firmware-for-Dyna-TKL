@@ -15,6 +15,11 @@ DEFAULT = {"enabled": False, "profiles": []}
 
 def foreground_exe():
     """File name (lower case) of the program that owns the window in front, or '' if unknown. Windows only."""
+    return os.path.basename(foreground_path())
+
+
+def foreground_path():
+    """Its whole path, lower case, or ''."""
     if os.name != "nt":
         return ""
     try:
@@ -35,7 +40,7 @@ def foreground_exe():
             buf = ctypes.create_unicode_buffer(520)
             n = wintypes.DWORD(520)
             if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
-                return os.path.basename(buf.value).lower()
+                return buf.value.lower()
         finally:
             k.CloseHandle(h)
     except Exception:

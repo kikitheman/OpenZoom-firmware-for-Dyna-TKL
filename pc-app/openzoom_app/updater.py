@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.request
 import zipfile
+import zlib
 
 from . import release_sig
 
@@ -156,6 +157,15 @@ def _run(args, timeout):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, creationflags=flags)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def flash_content(image):
+    """The bytes of a firmware file that end up in the flash. The build adds a 16-byte tag (the DFU suffix: ids, "UFD", length, checksum)
+    that dfu-util checks and never writes, so a copy read back must be compared with this, not with the whole file."""
+    tagged = len(image) >= 16 and image[-8:-5] == b"UFD" and image[-5] == 16
+    if tagged and zlib.crc32(image[:-4]) ^ 0xFFFFFFFF == int.from_bytes(image[-4:], "little"):
+        return image[:-16]
+    return image
 
 
 def dfu_present(dfu):

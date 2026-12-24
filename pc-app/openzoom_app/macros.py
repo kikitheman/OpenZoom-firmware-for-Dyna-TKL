@@ -6,10 +6,12 @@ Editor script, one step per line (blank lines and lines starting with # are igno
     down LSFT             holds a key
     up LSFT               lets a key go
     wait 100              waits 100 milliseconds (0 to 65535)
+    blank                 stops here: you type, Tab goes on, Esc ends the macro
 Key names are the QMK basic key names without the KC_ prefix (A, ENT, F5, LCTL, ...) or a number such as 0x28.
 
 Buffer format (quantum/send_string): macros are separated by a zero byte. Plain bytes are typed as characters. 0x01 0x01 <key> taps,
-0x01 0x02 <key> holds, 0x01 0x03 <key> releases, 0x01 0x04 <digits> '|' waits. Only keys 4..255 are possible."""
+0x01 0x02 <key> holds, 0x01 0x03 <key> releases, 0x01 0x04 <digits> '|' waits,
+0x01 0x05 is a blank (OpenZoom, zd_retro.h). Only keys 4..255 are possible."""
 
 from . import keycodes as K
 
@@ -67,8 +69,10 @@ def encode(script):
                 if not arg.strip().isdigit() or not 0 <= int(arg) <= 65535:
                     raise MacroError("wait needs milliseconds from 0 to 65535.")
                 out += b"\x01\x04" + str(int(arg)).encode("ascii") + b"|"
+            elif cmd == "blank":
+                out += b"\x01\x05"
             else:
-                raise MacroError("Unknown step '%s' (use type, tap, down, up or wait)." % cmd)
+                raise MacroError("Unknown step '%s' (use type, tap, down, up, wait or blank)." % cmd)
         except MacroError as e:
             raise MacroError("Line %d: %s" % (n, e))
     return bytes(out)
@@ -97,6 +101,9 @@ def decode(data):
                     j += 1
                 lines.append("wait %d" % (int(data[i + 2:j]) if j > i + 2 else 0))
                 i = j + 1  # skip the '|' that ends the number
+            elif kind == 5:
+                lines.append("blank")
+                i += 2
             else:
                 i += 2
         elif 0x20 <= b <= 0x7E:

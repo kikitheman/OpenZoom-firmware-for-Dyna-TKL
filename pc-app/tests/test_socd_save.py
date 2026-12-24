@@ -17,12 +17,13 @@ class Bridge:
     via, SOCD_KEYS = object(), [(4, "A"), (7, "D"), (8, "P4")]
 
     def __init__(self):
-        self.message, self.saved = Signal(), []
+        self.message, self.socdChanged, self.saved = Signal(), Signal(), []
 
     def _socd_init(self):
         pass
 
     def _run(self, work, done, what):
+        done(None)                                # the keyboard took it
         self.saved.append(self.socd)
 
 
@@ -32,7 +33,7 @@ PAIRS = [["A", "D"], ["(none)", "P4"]]
 def test_off_saves_and_clears_the_unfinished_pair():
     b = Bridge()
     KeyboardBridge.socdApply(b, False, "Last key wins", PAIRS)
-    assert b.saved[0]["pairs"] == [(4, 7), (0, 0)] and not b.saved[0]["enabled"] and not b.message.sent
+    assert b.saved[0]["pairs"] == [(4, 7), (0, 0)] and not b.saved[0]["enabled"] and b.message.sent == [("Key pairs saved.", True)]
 
 
 def test_on_names_the_unfinished_pair():

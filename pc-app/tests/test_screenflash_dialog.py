@@ -85,7 +85,7 @@ def test_the_window_shows_steps_and_keeps_the_result(monkeypatch, tmp_path):
     try:
         _pump(root, 0.45)
         t = _texts(top)
-        assert any("remove the top half" in x for x in t) and "\u25B6" in t           # the first step is current
+        assert any("take the top half off" in x for x in t) and "\u25B6" in t           # the first step is current
         _pump(root, 0.5)
         t = _texts(top)
         assert "50%" in t and t.count("\u2713") == 2                                     # two steps done, the third is running

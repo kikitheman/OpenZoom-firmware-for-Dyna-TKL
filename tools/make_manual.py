@@ -125,7 +125,8 @@ def build(out):
     s += [keytable([
         ("LCD screen control", [
             ("Fn+Del", "Tap", "Screen on / off (remembered). Fn+RShift+Del does the same.", OK),
-            ("Ctrl + knob turn", "Turn", "Screen menu up (counter-clockwise) / down (clockwise). No volume change. See section 3.", OK),
+            ("Fn + knob turn", "Turn", "Screen menu up (counter-clockwise) / down (clockwise). No volume change. See section 3.", NT),
+            ("Fn + knob press", "Hold", "Back; held on for more than a second: the home page.", NT),
             ("Fn+Enter", "Tap", "Select / enter the sub-page. Fn + knob press does the same. Opens the screen menu or the notification reader (section 3).", OK),
             ("Fn+PgUp / Fn+PgDn", "Tap", "Menu down / up", OK),
             ("Fn+Esc", "Tap", "Back to the previous page. Fn+Backspace does the same.", OK),
@@ -160,11 +161,11 @@ def build(out):
             "was opened on a real screen (open, move, close) but its items are not each tested yet; its settings are kept in the screen's memory only (lost at power-off)."), Spacer(1, 1.5 * mm),
           keytable([
               ("Pages", [
-                  ("Ctrl + knob turn, Fn+PgDn / Fn+PgUp", "Turn / tap", "While no menu or notification is open: counter-clockwise or Fn+PgDn goes to the next page, clockwise or Fn+PgUp to the previous one. Order: status page, picture page, then the other pages of the look (the built-in pages that are switched on).", NT),
+                  ("Fn + knob turn, Fn+PgDn / Fn+PgUp", "Turn / tap", "While no menu or notification is open: counter-clockwise or Fn+PgDn goes to the next page, clockwise or Fn+PgUp to the previous one. Order: status page, picture page, then the other pages of the look (the built-in pages that are switched on).", NT),
               ]),
               ("Screen menu", [
                   ("Fn+Enter", "Tap", "Open the menu on any page except the picture page. It closes by itself after 12 s without a key. On the notifications page it opens the menu only while no notification is stored (otherwise it starts the reader, below).", OK),
-                  ("Ctrl + knob turn / Fn+PgUp / Fn+PgDn", "Turn / tap", "Move up (counter-clockwise or Fn+PgDn) or down (clockwise or Fn+PgUp) in the list, wrapping round.", OK),
+                  ("Fn + knob turn / Fn+PgUp / Fn+PgDn", "Turn / tap", "Move up (counter-clockwise or Fn+PgDn) or down (clockwise or Fn+PgUp) in the list, wrapping round.", OK),
                   ("Fn+Enter or Fn+knob press", "Tap", "Change the highlighted item (below).", OK),
                   ("Fn+Esc (or Fn+Backspace)", "Tap", "Close the menu and return to the page.", OK),
               ]),
@@ -178,7 +179,7 @@ def build(out):
               ]),
               ("Reading notifications", [
                   ("Fn+Enter", "Tap", "On the notifications page: open the newest notification.", OK),
-                  ("Ctrl + knob turn, Fn+PgUp / Fn+PgDn", "Turn / tap", "Go through them one by one: clockwise or Fn+PgUp next, counter-clockwise or Fn+PgDn previous, wrapping round. A new message does not move the one being read.", OK),
+                  ("Fn + knob turn, Fn+PgUp / Fn+PgDn", "Turn / tap", "Go through them one by one: clockwise or Fn+PgUp next, counter-clockwise or Fn+PgDn previous, wrapping round. A new message does not move the one being read.", OK),
                   ("Fn+Esc or Fn+Enter", "Tap", "Back to the overview. It also goes back by itself after a minute without a key.", OK),
               ]),
           ], header=True), Spacer(1, 1.5 * mm),
@@ -191,7 +192,7 @@ def build(out):
         ("Esc while plugging in", "Hold Esc while plugging in the USB cable. Built, not yet tested."),
         ("DFU button", "Hold the DFU button under the PCB and plug in the cable. Built, not yet tested."),
         ("OpenZoom PC app", "Settings > Update firmware downloads the latest release and does the flashing for you. Tested."),
-        ("Screen firmware", "Theme tab > Update screen firmware... updates the screen module itself (separate from the keyboard; you remove the top half of the keyboard while it runs). Tested on hardware (one unit, Windows): download, real update, skip when identical."),
+        ("Screen firmware", "Theme tab > Update screen firmware... updates the screen module itself (separate from the keyboard; the first time you take the top half of the keyboard off and put it back on when the app asks). Tested on hardware (one unit, Windows): download, real update, skip when identical."),
     ], widths=(0.24, 0.76)), Spacer(1, 3 * mm)]
 
     s += [section("5. Typing tools (set in the PC app)"), Spacer(1, 1 * mm),

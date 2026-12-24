@@ -14,7 +14,7 @@ import time
 from .via import TransportError, REPORT
 
 VID, PID = 0x5542, 0xC987  # stock ID, still used by the firmware today
-IDS = ((0x5542, 0xC987), (0x1209, 0xCA75))  # also accepts the pid.codes ID (1209:CA75) the project has requested
+IDS = ((0x5542, 0xC987), (0x1209, 0xCA75), (0xFEED, 0x4846))  # also accepts the pid.codes ID (1209:CA75) the project has requested, and our Hall Effect board (zoom_dyna_he)
 USAGE_PAGE, USAGE = 0xFF60, 0x61
 SYS = "/sys/class/hidraw"
 _DESC_MARK = bytes([0x06, 0x60, 0xFF, 0x09, 0x61])  # Usage Page (0xFF60), Usage (0x61)

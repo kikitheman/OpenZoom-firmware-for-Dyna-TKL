@@ -6,6 +6,10 @@ from PySide6.QtCore import QObject, Property, Signal, Slot
 
 from openzoom_app import settings, theme
 
+# quiet accents, each with a lighter one for the dark look; the first is the app's own
+QUIET = (("Slate", "#43636d"), ("Moss", "#5d6b4e"), ("Clay", "#7a5c50"), ("Indigo", "#5c5f7a"))
+DARK_ACCENTS = {"#43636d": "#93b4bc", "#5d6b4e": "#a9b894", "#7a5c50": "#cfab9c", "#5c5f7a": "#a9add0"}
+
 
 class Backend(QObject):
     accentChanged = Signal()
@@ -30,18 +34,20 @@ class Backend(QObject):
         self._sens_busy, self._sens_msg = False, ""
         try:
             from PySide6.QtGui import QGuiApplication
-            QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: self.lightChanged.emit())
+            QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: (self.lightChanged.emit(), self.accentChanged.emit()))
         except Exception:
             pass
 
     # ---- look
     @Property(str, notify=accentChanged)
     def accent(self):
-        return theme.valid_accent(settings.get("accent"))
+        c = settings.get("accent")
+        dark = DARK_ACCENTS.get(c or QUIET[0][1])
+        return dark if dark and not self.light else c or QUIET[0][1]
 
     @Slot(str)
     def setAccent(self, value):
-        settings.update(accent=theme.valid_accent(value))
+        settings.update(accent=settings.sanitize("accent", value))
         self.accentChanged.emit()
 
     @Property(bool, notify=lightChanged)
@@ -53,6 +59,10 @@ class Backend(QObject):
             h = QGuiApplication.styleHints()
             return h.colorScheme() == Qt.ColorScheme.Light
         return mode == "light"
+
+    @Property(bool, notify=lightChanged)
+    def glass(self):
+        return settings.get("style") == "glass"
 
     # full hardware sensors (LibreHardwareMonitor helper; one Windows administrator prompt)
     @Property(str, notify=sensorsChanged)
@@ -114,20 +124,6 @@ class Backend(QObject):
     def animations(self):
         return bool(settings.get("animations"))
 
-    @Slot(result=int)
-    def startPage(self):
-        """The page to open on: the last used one when "Open on the last used page" is on."""
-        if not settings.get("start_last_tab"):
-            return 0
-        try:
-            return max(0, min(4, int(settings.load().get("qt_last_page", 0))))
-        except (TypeError, ValueError):
-            return 0
-
-    @Slot(int)
-    def rememberPage(self, i):
-        settings.update(qt_last_page=int(i))
-
     @Property(float, notify=fontChanged)
     def fontScale(self):
         return max(9, min(24, int(settings.get("font_size") or 13))) / 13.0
@@ -141,9 +137,11 @@ class Backend(QObject):
     def uiFont(self):
         return settings.get("ui_font") or "Segoe UI"
 
-    @Property("QVariantList", constant=True)
+    @Property("QVariantList", notify=lightChanged)
     def accents(self):
-        return [[n, c] for n, c in theme.ACCENTS]
+        """[name, stored value, colour shown]; the first is the app's own ("")."""
+        quiet = [[n, c if i else "", c if self.light else DARK_ACCENTS[c]] for i, (n, c) in enumerate(QUIET)]
+        return quiet + [[n, c, c] for n, c in theme.ACCENTS]
 
     # ---- keyboard
     @Property(bool, notify=busyChanged)
@@ -344,8 +342,9 @@ class Backend(QObject):
             self.weatherResult.emit(True, self._summary(self._weather), int(self._weather["icon"]))
         if key == "ui_scale":
             self.restartNeeded.emit()
-        if key == "theme":
+        if key in ("theme", "style"):
             self.lightChanged.emit()
+            self.accentChanged.emit()
         self.settingChanged.emit(key)
         if key == "accent":
             self.accentChanged.emit()

@@ -12,7 +12,7 @@ import time
 
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
-from openzoom_app import hid_guard, oza, screenflash as F, settings, updater as U
+from openzoom_app import backup, hid_guard, oza, screenflash as F, settings, updater as U
 
 SCREEN_STEPS = list(F.STEPS)
 
@@ -111,6 +111,13 @@ class UpdateBridge(QObject):
     def kbFile(self):
         return self._kb["file"]
 
+    def _he_board(self):
+        """The releases hold firmware for the stock board only. It must not go onto the Hall Effect board."""
+        if not getattr(self.kbd, "he_board", False):
+            return False
+        self._set("kb", stage="failed", text="The keyboard connected last has the Hall Effect board. The releases have no firmware for it yet, so nothing was changed.")
+        return True
+
     @Slot()
     def kbCheck(self):
         """Step 1: look for the newest release. Changes nothing."""
@@ -118,6 +125,8 @@ class UpdateBridge(QObject):
             return
         if self.platform != "win32":
             self._set("kb", stage="failed", text="Updating from the app works on Windows only. Use the steps under How to flash (docs/flashing.md).")
+            return
+        if self._he_board():
             return
         self._kb_rel, self._kb_files = None, None
         self._set_busy(True)
@@ -177,13 +186,14 @@ class UpdateBridge(QObject):
     @Slot()
     def kbFlash(self):
         """Step 3 (after the explicit confirmation): flash mode if needed, wait for it, flash."""
-        if self._busy or self._kb["stage"] != "ready" or not self._kb_files:
+        if self._busy or self._kb["stage"] != "ready" or not self._kb_files or self._he_board():
             return
         dfu, binp, _ = self._kb_files
         tag = self._kb["tag"]
         kbd = self.kbd
         self._set_busy(True)
         self._set("kb", stage="flashing", text="Checking for flash mode...")
+        saved = []
 
         def job():
             present = U.dfu_present(dfu)
@@ -191,7 +201,12 @@ class UpdateBridge(QObject):
                 via = getattr(kbd, "via", None) if kbd else None
                 if not via:
                     raise U.UpdateError("Connect the keyboard with the USB cable first (or put it in flash mode yourself), then try again.")
-                self._back.emit(lambda: self._set("kb", text="Entering flash mode..."))
+                self._back.emit(lambda: self._set("kb", text="Saving the keyboard's settings..."))
+                try:
+                    saved.append(kbd._ex.submit(lambda: backup.save_auto(via, self.backup_dir())).result(timeout=60)[0])
+                except Exception as e:
+                    raise U.UpdateError("Nothing was flashed, because the settings could not be saved first: %s" % (e or "no answer"))
+                self._back.emit(lambda: self._set("kb", text="Settings saved. Entering flash mode..."))
                 try:                                       # on the keyboard bridge's own worker: one device call at a time
                     kbd._ex.submit(lambda: via.enter_dfu()).result(timeout=10)
                 except Exception as e:
@@ -209,8 +224,10 @@ class UpdateBridge(QObject):
                 self._set("kb", stage="failed", text=str(err))
                 return
             ok, out = r
+            note = ("\nYour settings from before the update are in %s. If something is missing: Backup and history > Restore from a file." % saved[0] if saved
+                    else "\nThe settings were not saved first, because the keyboard was already in flash mode.")
             if ok:
-                self._set("kb", stage="done", text="Flashed %s. The keyboard restarts now; press Connect on the Keyboard page when it is back." % tag)
+                self._set("kb", stage="done", text="Flashed %s. The keyboard restarts now; press Connect on the Connection page if the app does not find it by itself." % tag + note)
             else:
                 self._set("kb", stage="failed", text="Flashing did not finish. Keep the keyboard in flash mode and try again "
                           "(or follow How to flash).\n\n" + out[-800:])

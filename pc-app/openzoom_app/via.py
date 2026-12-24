@@ -28,6 +28,7 @@ TOOL_USB_RATE, TOOL_DEBOUNCE_MS, TOOL_DEBOUNCE_MODE = 0, 1, 2
 TOOL_DEEP_SLEEP = 5  # OpenZoom addition: deep sleep minutes on battery (0 = firmware default 15)
 DEEP_SLEEP = {"default": 15, "max": 240}  # minutes (a dict: the test that bans command ids 0x0A/0x0B looks at int constants)
 TOOL_LIGHTS, TOOL_SCREEN, TOOL_DIM = 6, 7, 8  # OpenZoom additions, stored in 5 s steps (lights), minutes (screen), seconds (BT dim)
+TOOL_CHARGE_WEAK = 12  # Hall Effect board only (zoom_dyna_he.c): 1 = charge from 500 mA USB ports with the key lights off, 0 = strong ports only
 TIMERS = {"lights_default_s": 60, "lights_max_s": 1275, "lights_step_s": 5, "screen_max_min": 240, "dim_default_s": 20, "dim_max_s": 255}  # screen 0 = firmware default (3 min on Bluetooth, 10 min otherwise)
 SOCD_VALUE_ID = 5  # zd_tune.c SOCD_VALUE_ID: sub 0 = [mode, enabled], sub 1..4 = pair [key a, key b]
 APPMAP_MAX = 24  # zd_appmap.h ZD_APPMAP_MAX
@@ -36,6 +37,16 @@ LAYERLIGHT_LAYERS = 3  # layers 1..3
 THEMELIGHT_VALUE_ID = 9  # zd_tune.c THEMELIGHT_VALUE_ID: the LED frames of the theme on the screen (zd_themelight.h)
 THEME_EFFECT = 12  # ZD_THEME, below in EFFECTS
 APPMAP_VALUE_ID = 7  # zd_tune.c APPMAP_VALUE_ID: per-program key replacements in RAM (zd_appmap.h)
+GAME_VALUE_ID = 10  # zd_tune.c GAME_VALUE_ID: game mode, SOCD and steering for the game in front (zd_game.h)
+GAME_OPTIONS = {"win": 1, "plain": 2, "awake": 4}
+STEER_VALUE_ID = 11  # zd_tune.c STEER_VALUE_ID: smooth steering (zd_steer.h)
+# zd_steer_core.h ZS_...: keys, times in 10 ms steps, percent
+STEER_FIELDS = ("pad", "left", "right", "gas", "brake", "precise", "full", "turn", "back", "catch", "pedal", "max", "precise_max", "curve", "skip", "skip_pedal")
+STEER_BUTTONS = (("A", 0x1000), ("B", 0x2000), ("X", 0x4000), ("Y", 0x8000), ("LB", 0x100), ("RB", 0x200), ("View", 0x20), ("Menu", 0x10),
+                 ("Left stick press", 0x40), ("Right stick press", 0x80), ("D-pad up", 1), ("D-pad down", 2), ("D-pad left", 4), ("D-pad right", 8))  # zd_pad_bit
+BATLOG_VALUE_ID = 12  # zd_tune.c BATLOG_VALUE_ID: battery log, read only (zd_batlog.h)
+SMART_VALUE_ID = 13  # zd_tune.c SMART_VALUE_ID: switch health, macros after the fact, cat mode, Mod-Tap (zd_smart.h)
+SMART_FIELDS = ("health", "retro_s", "retro_slot", "cat", "tap")  # zd_smart_t
 EXTRAS_VALUE_ID = 6  # zd_tune.c EXTRAS_VALUE_ID: sub = (table << 4) | index, then the entry bytes (zd_extras.h)
 SOCD = {"pairs": 4, "modes": [(0, "Off"), (1, "Last key wins"), (2, "Neutral (both = nothing)"), (3, "First key wins")]}
 TOOL_DFU, DFU_MAGIC = 9, 0xD5  # OpenZoom: starts the flash-mode (DFU) bootloader after ~300 ms; the keyboard disappears from USB
@@ -197,7 +208,17 @@ class Via:
     # Tool page (zd_tune.c)
     def tool_get(self):
         g = lambda sub: self.custom_get(CH_TOOL, TOOL_VALUE_ID, sub)[4]
-        t = {"usb_rate": g(TOOL_USB_RATE), "debounce_ms": g(TOOL_DEBOUNCE_MS), "debounce_mode": g(TOOL_DEBOUNCE_MODE)}
+        try:
+            charge = g(TOOL_CHARGE_WEAK)
+        except ViaError:
+            charge = None
+        try:
+            t = {"usb_rate": g(TOOL_USB_RATE), "debounce_ms": g(TOOL_DEBOUNCE_MS), "debounce_mode": g(TOOL_DEBOUNCE_MODE)}
+        except ViaError:
+            if charge is None:
+                raise
+            t = dict.fromkeys(("usb_rate", "debounce_ms", "debounce_mode"))  # the Hall Effect board has none of these
+        t["charge_weak"] = charge
         try:  # firmware older than this setting answers "unhandled"
             t["deep_sleep_min"] = g(TOOL_DEEP_SLEEP) or DEEP_SLEEP["default"]
         except ViaError:
@@ -260,6 +281,113 @@ class Via:
         except ViaError:
             return None
 
+    # Game mode (RAM, only the options are saved with tool_save)
+    def game_get(self):
+        """{on, app, user, socd, steer, pad, options} or None when the firmware has no game mode."""
+        try:
+            r = self.custom_get(CH_TOOL, GAME_VALUE_ID, 0)
+            o = self.custom_get(CH_TOOL, GAME_VALUE_ID, 2)[4]
+        except ViaError:
+            return None
+        return {"on": bool(r[4]), "app": bool(r[5]), "user": r[6], "socd": r[7], "steer": bool(r[8]), "pad": bool(r[9]), "options": o}
+
+    def game_set(self, game, socd, steer):
+        """What the program in front asks for. socd: 0 the keyboard's own setting, 1 on, 2 off."""
+        self.custom_set(CH_TOOL, GAME_VALUE_ID, 1, int(game), socd, int(steer))
+
+    def game_options(self, mask):
+        self.custom_set(CH_TOOL, GAME_VALUE_ID, 2, mask)
+
+    def steer_get(self):
+        """The keyboard's own steering settings by STEER_FIELDS name, "buttons" = the keys of STEER_BUTTONS; None when the firmware
+        has no steering."""
+        try:
+            r = self.custom_get(CH_TOOL, STEER_VALUE_ID, 0)
+            b = self.custom_get(CH_TOOL, STEER_VALUE_ID, 2)
+        except ViaError:
+            return None
+        return {**dict(zip(STEER_FIELDS, r[4:4 + len(STEER_FIELDS)])), "buttons": list(b[4:4 + len(STEER_BUTTONS)])}
+
+    def steer_set(self, d, game=False):
+        """game: for the game in front only (kept in RAM until steer_own), else the keyboard's own (tool_save keeps them)."""
+        self.custom_set(CH_TOOL, STEER_VALUE_ID, 5 if game else 2, *d["buttons"])
+        self.custom_set(CH_TOOL, STEER_VALUE_ID, 4 if game else 0, *[int(d[k]) for k in STEER_FIELDS])
+
+    def steer_own(self):
+        self.custom_set(CH_TOOL, STEER_VALUE_ID, 6)
+
+    def steer_limit(self, percent):
+        """Largest angle at the car's present speed; the keyboard forgets it after a second."""
+        self.custom_set(CH_TOOL, STEER_VALUE_ID, 3, percent)
+
+    def steer_live(self):
+        """{wheel -1..1, gas 0..1, brake 0..1, buttons [names], on, present}"""
+        r = self.custom_get(CH_TOOL, STEER_VALUE_ID, 1)
+        bits = r[8] | r[9] << 8
+        return {"wheel": int.from_bytes(r[4:6], "little", signed=True) / 32767, "gas": r[6] / 255, "brake": r[7] / 255,
+                "buttons": [n for n, b in STEER_BUTTONS if bits & b], "on": bool(r[10]), "present": bool(r[11])}
+
+    def batlog_info(self):
+        """{first, next, now, percent, mv, flags} or None when the firmware has no battery log."""
+        try:
+            r = self.custom_get(CH_TOOL, BATLOG_VALUE_ID, 0)
+        except ViaError:
+            return None
+        n = lambda at, size: int.from_bytes(r[at:at + size], "little")
+        return {"first": n(5, 4), "next": n(9, 4), "now": n(13, 4), "percent": r[17], "mv": n(18, 2), "flags": r[20]} if r[4] == 1 else None
+
+    def batlog_read(self, first, end):
+        """The raw 8-byte records first..end-1."""
+        out = []
+        answers = self._many([pad(bytes((CUSTOM_GET, CH_TOOL, BATLOG_VALUE_ID, 1)) + i.to_bytes(4, "little")) for i in range(first, end, 3)])
+        for a in answers:
+            out += [a[8 + 8 * k:16 + 8 * k] for k in range(3)]
+        return out[:end - first]
+
+    # Switch health, macros after the fact, cat mode, Mod-Tap (zd_smart.h)
+    def smart_get(self):
+        """The settings by SMART_FIELDS name, or None when the firmware lacks them."""
+        try:
+            r = self.custom_get(CH_TOOL, SMART_VALUE_ID, 0)
+        except ViaError:
+            return None
+        return dict(zip(SMART_FIELDS, r[4:4 + len(SMART_FIELDS)]))
+
+    def smart_set(self, d):
+        """Used at once, kept with tool_save."""
+        self.custom_set(CH_TOOL, SMART_VALUE_ID, 0, *[int(d[k]) for k in SMART_FIELDS])
+
+    def health_read(self):
+        """The counts of every key as {(row, column): 8 raw bytes} (cable only). The keyboard renews them once a minute."""
+        cells = ROWS * COLS
+        answers = self._many([pad(bytes((CUSTOM_GET, CH_TOOL, SMART_VALUE_ID, 1, i))) for i in range(0, cells, 3)])
+        raw = b"".join(a[8:32] for a in answers)
+        return {(i // COLS, i % COLS): raw[8 * i:8 * i + 8] for i in range(cells)}
+
+    def health_reset(self, row=None, col=None):
+        """Forget the counts of one key (a new switch), or of all."""
+        self.custom_set(CH_TOOL, SMART_VALUE_ID, 2, 0xFF if row is None else row * COLS + col)
+
+    def cat_state(self):
+        """(locked by cat mode, a macro waits at a blank)"""
+        r = self.custom_get(CH_TOOL, SMART_VALUE_ID, 3)
+        return bool(r[4]), bool(r[5])
+
+    def cat_lock(self, on):
+        self.custom_set(CH_TOOL, SMART_VALUE_ID, 3, int(on))
+
+    def taphold_read(self):
+        """What the Mod-Tap keys learned: [{code, tap, hold, taps, holds, misses, wait, with_key}], times in ms (cable only)."""
+        out = []
+        for a in self._many([pad(bytes((CUSTOM_GET, CH_TOOL, SMART_VALUE_ID, 4, i))) for i in range(16)]):
+            n = lambda at: a[8 + at] | a[9 + at] << 8
+            if n(0):
+                out.append({"code": n(0), "tap": a[10] * 2, "hold": a[12] * 2, "taps": n(6), "holds": n(8), "misses": n(10), "wait": n(12), "with_key": n(14)})
+        return out
+
+    def taphold_forget(self):
+        self.custom_set(CH_TOOL, SMART_VALUE_ID, 5, 0xFF)
+
     def layerlight_get(self):
         """The lighting of layers 1..3 as [{"on", "effect", "hue", "sat", "brightness"}], or None when the firmware lacks the feature."""
         out = []
@@ -295,11 +423,10 @@ class Via:
 
     def _many(self, reports, window=8):
         """Reports that may be repeated and differ in their first 6 bytes, a few at a time: one by one each costs about 30 ms, because exchange()
-        first waits for stray reports."""
+        first waits for stray reports. -> the answers, in the order of the reports."""
+        got = {}
         if not (hasattr(self.t, "write") and hasattr(self.t, "read")):      # over the radio
-            for r in reports:
-                self._x(*r)
-            return
+            return [self._x(*r) for r in reports]
         for i in range(0, len(reports), window):
             part = reports[i:i + window]
             for _ in range(4):
@@ -314,11 +441,14 @@ class Via:
                         raise TransportError("Read from the keyboard failed (was it unplugged?).")
                     if a[0] == UNHANDLED and any(a[1:6] == r[1:6] for r in part):
                         raise ViaError("the keyboard refused the data")
+                    if any(a[:6] == r[:6] for r in part):
+                        got[bytes(a[:6])] = bytes(a)
                     part = [r for r in part if a[:6] != r[:6]]              # anything else is a stray report
                 if not part:
                     break
             else:
                 raise TransportError("The keyboard did not answer.")
+        return [got[bytes(r[:6])] for r in reports]
 
     def enter_dfu(self):
         """Ask the firmware to start its DFU bootloader. The keyboard then leaves USB, so a late or missing reply is normal."""
@@ -333,8 +463,9 @@ class Via:
 
 # ---- keycode names
 CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
+    0x7E00: "Lock keyboard (cat mode)", 0x7E01: "Save typed keys as macro",
     0x7E08: "USB mode", 0x7E09: "Bluetooth 1", 0x7E0A: "Bluetooth 2", 0x7E0B: "Bluetooth 3",
-    0x7E0D: "2.4 GHz mode",
+    0x7E0D: "2.4 GHz mode", 0x7E0E: "Game mode on/off", 0x7E0F: "Steering on/off",
     0x7E10: "Screen up", 0x7E11: "Screen down", 0x7E12: "Screen enter", 0x7E13: "Screen back",
     0x7E14: "Screen on/off", 0x7E15: "Battery level", 0x7E16: "Sleep now", 0x7E1A: "SOCD on/off",
     0x7E1B: "Screen dimmer", 0x7E1C: "Screen brighter", 0x7E1D: "Screen stopwatch", 0x7E1E: "Screen Pomodoro", 0x7E1F: "Screen timer reset",
@@ -345,6 +476,8 @@ EXTRAS = {  # QMK features switched on in keyboard.json: Caps Word, Repeat Key (
 EXTRAS.update({0x5700 + i: "Tap dance %d" % i for i in range(8)})
 MACRO_BASE, MACRO_COUNT = 0x7700, 16  # QK_MACRO_0..15, filled in from the Macros page
 SPECIAL = {0x7C00: "Bootloader", 0x7C01: "Reboot"}  # shown, never offered in the picker
+HOLD_MODS = [("Ctrl", 0x01), ("Shift", 0x02), ("Alt", 0x04), ("Win", 0x08), ("RCtrl", 0x11), ("RShift", 0x12), ("RAlt", 0x14), ("RWin", 0x18)]
+HOLDS = [n for n, _ in HOLD_MODS] + ["Layer %d" % i for i in range(1, 4)]
 LAYER_BASES = [(0x5200, "TO"), (0x5220, "MO"), (0x5240, "DF"), (0x5260, "TG"), (0x52C0, "TT")]
 
 
@@ -364,9 +497,23 @@ def _names():
 NAMES = _names()
 
 
+def two_job_code(tap, hold):
+    """The code of a key that types `tap` (a key code up to 255) and is `hold` (one of HOLDS) while held."""
+    if not 4 <= tap <= 0xFF:
+        raise ValueError("only a normal key can be the tap")
+    if hold.startswith("Layer "):
+        return 0x4000 | int(hold[6:]) << 8 | tap      # QK_LAYER_TAP
+    return 0x2000 | dict(HOLD_MODS)[hold] << 8 | tap  # QK_MOD_TAP
+
+
 def keycode_name(code: int) -> str:
     if code in NAMES:
         return NAMES[code]
+    if 0x2000 <= code < 0x5000 and code & 0xFF:
+        mods = {m: n for n, m in HOLD_MODS}
+        hold = "Layer %d" % (code >> 8 & 15) if code >= 0x4000 else mods.get(code >> 8 & 31)
+        if hold:
+            return "%s / %s" % (NAMES.get(code & 0xFF, "0x%02X" % (code & 0xFF)), hold)
     for base, n in LAYER_BASES:
         if base <= code < base + 0x20:
             return "%s(%d)" % (n, code - base)

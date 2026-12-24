@@ -126,6 +126,11 @@ def test_pages_frame_with_spectrum_colours():
     assert f == screen_frame(0x74, bytes((0, 0x7F, 2, 0x00, 0x1F, 0x07, 0xFF, 0xFF, 0xFF, 0)))       # the last byte: pages 7 to 9
     assert X.pages_frame(1, 0, ("#000000",) * 3) == screen_frame(0x74, bytes((0, 1, 0)) + b"\0\1" * 3 + b"\0")
     assert X.pages_frame(0x3FF, 0) == screen_frame(0x74, bytes((0, 0x7F, 0, 7)))               # pages 7 to 9 alone: byte 3
+    for menu, high in ((None, 7), ((0, 0), 0x0F), ((1, 0), 0x1F), ((0, 1), 0x2F), ((1, 4), 0x9F)):                                       # the page menu: bit 3 it is given, bit 4 the knob, bits 5 to 7 the signs
+        assert X.pages_frame(0x3FF, 0, ("#0000ff",) * 3, menu)[-2] == high
+    for look in (0, 1, 2):                                                # the look of the pages: a byte more, only after the menu's
+        f = X.pages_frame(0x3FF, 0, ("#0000ff",) * 3, (1, 4), look)
+        assert f[-3:-1] == bytes((0x9F, 0x80 | look)) and X.pages_frame(0x3FF, 0, None, None, look) == X.pages_frame(0x3FF, 0)
     assert X.pages_frame(0x3FF, 0, ("#0000ff",) * 3) == screen_frame(0x74, bytes((0, 0x7F, 0)) + b"\x00\x1f" * 3 + b"\x07")
 
 
@@ -335,7 +340,7 @@ def test_the_feed_sends_the_page_when_the_song_or_an_option_changes(monkeypatch)
     assert len(sent) == 2
     tab.o["np_left"] = True
     f._page()
-    assert len(sent) == 3 and sent[2] == T.now_playing_page({"np_left": True}, "A", "B")
+    assert len(sent) == 3 and sent[2] == T.now_playing_page({"np_left": True, "bp_look": 1}, "A", "B")
     tab.o["np_cover"] = False
     tab.x_sources["media"].art = "abc"
     assert col.cover() == (0, b"")

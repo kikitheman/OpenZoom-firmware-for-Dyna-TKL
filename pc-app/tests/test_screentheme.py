@@ -119,7 +119,19 @@ def test_image_is_checked_like_the_firmware_checks_it():
         th.build()
 
 
-def test_too_large_theme_is_refused_with_advice():
+def test_a_large_theme_needs_a_screen_that_keeps_it(monkeypatch):
+    """Screen firmware from before the areas moved keeps 2 MB: nothing is sent, and the sentence says why."""
+    from test_oza import FakeKeyboardScreen
+    dev = FakeKeyboardScreen()
+    link = oza.UsbLink(dev)
+    monkeypatch.setattr(oza, "theme_area", lambda link: 0x200000)
+    with pytest.raises(oza.OzaError, match="newer screen firmware"):
+        oza.upload(link, b"OZT1" + bytes(3 << 20), log=lambda m: None, target=1)
+    assert bytes(dev.theme_flash[:16]) == b"\xff" * 16
+
+
+def test_too_large_theme_is_refused_with_advice(monkeypatch):
+    monkeypatch.setattr(T, "MAX_IMAGE", 0x200000 - 8)
     pics = [bytes([i]) * T.sprite_bytes(128, 128, 64) for i in range(2)]        # two of the largest moving pictures: a little over 2 MB
     th = T.Theme(widgets=[T.Widget(T.T_SPRITE, w=200, h=150, fg=128, bg=128, flags=T.S_BOB | T.S_FINE, dec=1, warn=64, aperiod=1, pic=p) for p in pics])
     with pytest.raises(T.ThemeError, match="smaller"):
@@ -158,7 +170,7 @@ def test_theme_upload_end_to_end():
     img = th.build()
     dev = FakeKeyboardScreen()
     link = oza.UsbLink(dev)
-    assert oza.theme_area(link) == 0x200000 == T.AREA == oza.MAX_THEME + 8
+    assert oza.theme_area(link) == 0x940000 == T.AREA == oza.MAX_THEME + 8
     seen = []
     oza.upload(link, img, progress=seen.append, log=lambda m: None, target=1)
     assert bytes(dev.theme_flash[:len(img)]) == img and seen[-1] == 1.0

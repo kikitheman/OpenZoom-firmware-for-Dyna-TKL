@@ -7,9 +7,14 @@ exists but is untested on real Linux ([docs/linux.md](../docs/linux.md)).
 Protocol: `docs/lcd.md`. Only the image-upload sequence is implemented for the screen's BLE side; the app
 never sends OTA, reset or factory commands.
 
-## Pages (sidebar)
-Screen (image / GIF upload), Keyboard (Keymap, Lighting with Effects and Per-key colours), Weather
-(weather, screen time, system monitor values), Settings (app preferences and the Keyboard section). The window has a sidebar with page titles (redesign 2026-12-07).
+## Pages (menu)
+- **Layout & Keys:** Keymap, Macros, Advanced keys, Programs, Key lock
+- **Display & Lighting:** Screen theme, Screen pages, Picture or GIF, Key lights, Brightness and sleep
+- **Performance & Connection:** Connection, Speed, Games, Battery, Switch health
+- **Firmware & Storage:** Updates, Backup and history, Recovery
+- **App Preferences:** Appearance, Startup, Logs and about
+
+What each page holds and why: [docs/ux-redesign.md](../docs/ux-redesign.md). The code: [docs/gpu-ui.md](../docs/gpu-ui.md).
 
 ## Run
 Use the zip of a release: unzip the whole folder and start `OpenZoomTKLToolbox.exe`. From source (Python 3.10 or newer):

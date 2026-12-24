@@ -9,15 +9,16 @@ Item {
     property int step: 1
     property int value: 0
     signal edited(int value)
-    implicitWidth: 120
-    implicitHeight: 36
+    implicitWidth: 112
+    implicitHeight: 34
+    opacity: enabled ? 1 : 0.5
     function commit(v) { v = Math.max(from, Math.min(to, Math.round(v))); if (v !== value) edited(v); input.text = String(value) }
-    Rectangle { anchors.fill: parent; radius: 10; color: Theme.btnFill; border.width: 1; border.color: input.activeFocus ? Theme.accent : Theme.btnEdge }
+    Rectangle { anchors.fill: parent; radius: Theme.r; color: Theme.panel; border.width: 1; border.color: input.activeFocus ? Theme.accent : Theme.border }
     Repeater {
         model: 2
         Item {
             x: index === 0 ? 0 : f.width - 32; width: 32; height: f.height
-            Text { anchors.centerIn: parent; text: index === 0 ? "−" : "+"; color: ma.containsMouse ? Theme.accent : Theme.dim; font.pixelSize: Theme.fs(18) }
+            Text { anchors.centerIn: parent; text: index === 0 ? "−" : "+"; color: ma.containsMouse ? Theme.fg : Theme.dim; font.pixelSize: Theme.fs(18) }
             MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: f.commit(f.value + (index === 0 ? -f.step : f.step)) }
         }

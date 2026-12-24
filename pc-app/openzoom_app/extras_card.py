@@ -7,9 +7,9 @@ try:
 except ImportError:        # the GPU interface is packed without tkinter and only uses page_mask() from here
     tk = ttk = None
 
-from . import screenextras as X, screenfeed, screentheme as T, settings, weather
+from . import looks, screenextras as X, screenfeed, screentheme as T, settings, weather
 
-PAGES = (("bp_system", "System monitor"), ("bp_weather", "Weather"), ("bp_notif", "Notifications"),
+PAGES = (("bp_system", "System information"), ("bp_weather", "Weather"), ("bp_notif", "Notifications"),
          ("bp_media", "Now playing"), ("bp_timer", "Timer and Pomodoro"), ("bp_pet", "Typing pet"))
 
 
@@ -23,7 +23,7 @@ def toast_flags(o) -> int:
 
 
 def pages(o) -> bytes:
-    return X.pages_frame(page_mask(o), toast_flags(o), [o.get("sp_c%d" % i) or T.DEFAULT_OPTIONS["sp_c%d" % i] for i in (1, 2, 3)])
+    return X.pages_frame(page_mask(o), toast_flags(o), looks.spectrum_colours(o), (o.get("bp_menu", 0), o.get("bp_icons", 0)), o.get("bp_look", looks.GLASS))
 
 
 def attach(tab, collector):

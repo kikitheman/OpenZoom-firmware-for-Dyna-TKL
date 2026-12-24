@@ -1,8 +1,9 @@
 """Theme page backend for the GPU interface: the same options, rendering and upload code as the tkinter Theme tab
 (screentheme, oza), none of its widgets. The preview picture is served to QML by an image provider."""
 import threading
+import time
 
-from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Property, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
 
@@ -22,7 +23,13 @@ COLOURS = [("bg", "Background"), ("clock", "Clock"), ("accent", "Connection"), (
 EXTRA_COLOURS = [("back_c1", "Background colour 1"), ("back_c2", "Background colour 2"), ("clock_alt", "Clock pulse colour"),
                  ("bars_c1", "Edge bars colour 1"), ("bars_c2", "Edge bars colour 2")]
 SAMPLE = {"cpu_temp": 58, "gpu_temp": 71, "cpu_load": 34, "gpu_load": 82, "ram_pct": 61, "vram_pct": 47,
-          "cpu_fan": 1180, "gpu_fan": 1650, "net_down": 124, "net_up": 18, "ping": 23, "disk_pct": 72}
+          "cpu_fan": 1180, "gpu_fan": 1650, "net_down": 124, "net_up": 18, "ping": 23, "disk_pct": 72,
+          "wx_temp": 4, "wx_hi": 6, "wx_lo": 1, "wx_hum": 78, "wx_wind": 14, "wx_code": 4, "notif_count": 3, "media_pos": 83, "media_left": -148, "media_progress": 36, "wpm": 72, "keys": 8412}
+EXAMPLE = [("Mail", "Anna", "Lunch at noon tomorrow? The place by the river has a table for four."), ("Chat", "Ben", "Build is green"), ("Mail", "Clara", "Thanks!")]
+BANDS = (107, 178, 234, 204, 158, 188, 140, 168, 122, 92, 132, 102, 71, 87, 51, 33)
+
+
+SEND_AGAIN = "System information follows the look now. Send the theme to the screen once more: the old page is part of it."
 
 
 class PreviewProvider(QQuickImageProvider):
@@ -41,6 +48,8 @@ class PreviewProvider(QQuickImageProvider):
 class ThemeBridge(QObject):
     optionsChanged = Signal()
     previewChanged = Signal()
+    frameChanged = Signal()                # a new picture only: a playing preview draws 20 a second, the words around it stay
+    _drawn = Signal(object)
     busyChanged = Signal()
     progress = Signal(float)
     finished = Signal(bool, str)
@@ -55,6 +64,8 @@ class ThemeBridge(QObject):
         if saved and "opt_ver" not in saved:
             saved.pop("x_media", None)
         self.o = T.options(**{k: v for k, v in (saved or {}).items() if k in T.DEFAULT_OPTIONS})
+        if saved and "x_sys_look" not in saved and T.own_page_to_look(self.o):      # settings from before the looks
+            self._xmsg = SEND_AGAIN
         self._preset = "Classic" if not saved else "Custom"
         if self.o["x_theme"] in private_themes.names():
             self._preset = self.o["x_theme"]
@@ -64,6 +75,7 @@ class ThemeBridge(QObject):
         self._rev = 0
         self._size = ""
         self._pages = ["Status page"]
+        self._own_pages = 1                              # how many of them are the theme's
         self._busy = False
         self._cache = {}
         self._msg = "Needs the USB cable and the OpenZoom screen firmware (v5)."
@@ -127,7 +139,13 @@ class ThemeBridge(QObject):
                 value = int(round(float(value)))
             except (TypeError, ValueError):
                 return
-            if key == "clock_scale":
+            if key == "bp_menu":
+                value = 1 if value else 0
+            elif key == "bp_icons":
+                value = max(0, min(4, value))
+            elif key == "bp_look":
+                value = max(0, min(2, value))
+            elif key == "clock_scale":
                 value = max(1, min(8, value))
             elif key.endswith("_font_px"):
                 value = max(8, min(64, value))
@@ -153,9 +171,11 @@ class ThemeBridge(QObject):
             self._hooks(key)
             return
         self.o[key] = value
+        if key == "bp_look" and T.own_page_to_look(self.o):
+            self._say(SEND_AGAIN)
         if key in private_themes.SWITCHES:
             self.o["x_items"] = {**self.o["x_items"], key: value}
-        if self._preset != "Custom" and not mine:
+        if self._preset != "Custom" and not mine and key not in ("bp_menu", "bp_icons", "bp_look"):        # these are not part of a theme
             self._preset, self.o["x_theme"] = "Custom", ""
         self.optionsChanged.emit()
         self._timer.start()
@@ -415,7 +435,17 @@ class ThemeBridge(QObject):
     def pages(self):
         return self._pages
 
-    @Property(int, notify=previewChanged)
+    @Property("QStringList", notify=previewChanged)
+    def ownPages(self):
+        """The screen's own pages, those a look (Glass, Calm) is for."""
+        return self._pages[self._own_pages:]
+
+    @Property(str, notify=previewChanged)
+    def previewPage(self):
+        """The page the preview shows; the first one when the wanted page was switched off."""
+        return self.state["page"] if self.state["page"] in self._pages else self._pages[0]
+
+    @Property(int, notify=frameChanged)
     def revision(self):
         return self._rev
 
@@ -459,23 +489,15 @@ class ThemeBridge(QObject):
                 img = self._theme().build()
             widgets = T.parse(img)[2]
             mask = extras_card.page_mask(self.o)
-            names = ["Status page"] + ["Theme page %d" % i for i in range(1, len(T.split_pages(widgets, 0)))]
-            names += [T.BUILTIN_NAMES[k] for k in T.builtin_indexes(widgets, mask)]
+            names, self._own_pages = T.page_names(widgets, mask)
             self._pages = names
             if self.state["page"] not in names:
                 self.state["page"] = names[0]
-            st = T.State(charge=2 if self.state["charging"] else 0, battery=int(self.state["battery"]), conn=CONN.get(self.state["conn"], 5),
-                         leds=2 if self.state["caps"] else 0, values={T.SLOTS[k]: v for k, v in SAMPLE.items()}, ms=self._ms)
-            px = T.render(img, st, names.index(self.state["page"]), mask)
-            pic = T.to_image(px).convert("RGBA").resize((640, 344))
             self._layout_refresh(names)
             it = self._lay_now(self.lay_sel) if self.lay_sel else None
-            if it is not None and not it["hide"]:
-                from PIL import ImageDraw
-                x, y, w, h = layout_card.box_of(it)
-                ImageDraw.Draw(pic).rectangle((x * 2 - 2, y * 2 - 2, (x + w) * 2 + 2, (y + h) * 2 + 2), outline=(255, 190, 60))
-            q = QImage(pic.tobytes(), pic.width, pic.height, 4 * pic.width, QImage.Format.Format_RGBA8888).copy()
-            self.image = q
+            self._shot = (img, names.index(self.state["page"]), mask, layout_card.box_of(it) if it is not None and not it["hide"] else None,
+                          self._own_page(self.state["page"]))
+            self.image = self._draw(self._shot, self._state(), self._ms)
             self._img = img
             self._size = "Theme size %d KB of %d KB" % (max(1, len(img) // 1024), T.MAX_IMAGE // 1024)
         except T.ThemeError as e:
@@ -484,6 +506,38 @@ class ThemeBridge(QObject):
         self._rev += 1
         self._save_options()
         self.previewChanged.emit()
+        self.frameChanged.emit()
+
+    _shot = None                               # (theme image, page, pages switched on, frame round a part, what the built-in pages need): what is drawn
+
+    def _own_page(self, name):
+        """What T.render needs to show a page of the screen's own as the screen will: its look, and with an example what the PC sends."""
+        o = self.o
+        more = {"look": int(o.get("bp_look", 0))}
+        if name == "Now playing":
+            more["media"] = T.now_playing_page(o, "Artist", "A song with a long name")
+        elif name == "Notifications":
+            more["notif"] = T.notifications_page(o, EXAMPLE)
+        return more
+    _draw_lock = threading.Lock()              # screentheme keeps the colour cycle in one place for the picture it draws
+
+    def _state(self):
+        return dict(charge=2 if self.state["charging"] else 0, battery=int(self.state["battery"]), conn=CONN.get(self.state["conn"], 5),
+                    leds=2 if self.state["caps"] else 0, values={T.SLOTS[k]: v for k, v in SAMPLE.items()}, strings=["", self.o.get("x_city") or "Berlin", "Anna: Lunch at noon?", "", "Artist", "A song with a long name"],
+                    tmode=3, tsecs=765, ttotal=1500, bands=BANDS)
+
+    @classmethod
+    def _draw(cls, shot, state, ms):
+        """One picture of the screen, 640 x 344; any thread."""
+        img, page, mask, box, more = shot
+        with cls._draw_lock:
+            px = T.render(img, T.State(ms=ms, sod=(13 * 3600 + 7 * 60 + 9 + ms // 1000) % 86400, **state), page, mask, **more)
+        pic = T.to_image(px).convert("RGBA").resize((640, 344))
+        if box is not None:
+            from PIL import ImageDraw
+            x, y, w, h = box
+            ImageDraw.Draw(pic).rectangle((x * 2 - 2, y * 2 - 2, (x + w) * 2 + 2, (y + h) * 2 + 2), outline=(255, 190, 60))
+        return QImage(pic.tobytes(), pic.width, pic.height, 4 * pic.width, QImage.Format.Format_RGBA8888).copy()
 
     _saved = None
 
@@ -751,12 +805,17 @@ class ThemeBridge(QObject):
     def syncLighting(self):
         kbd = getattr(self, "kbd", None)
         if kbd is None or not kbd.via:
-            self._say("Connect the keyboard on the Keyboard page first.")
+            self._say("Connect the keyboard first.")
             return
         hue, sat = X.colour_to_hs(self.o.get("accent") or "#00ffff")
         via = kbd.via
+
+        def done(_):
+            kbd.rgb.update(hue=hue, sat=sat)
+            kbd.dataChanged.emit()
+            self._say("Lighting colour set (hue %d, saturation %d)." % (hue, sat))
         kbd._run(lambda: via.rgb_set("color", hue, sat),
-                 lambda _: self._say("Lighting colour set (hue %d, saturation %d). Save it on the Keyboard page to keep it." % (hue, sat)), "Setting the lighting")
+                 done, "Setting the lighting")
 
     def _autostart(self):
         """The live feed (system values, now playing, notifications, weather) and the audio spectrum start by themselves
@@ -820,6 +879,11 @@ class ThemeBridge(QObject):
                     f.stop()
             except Exception:
                 pass
+        if hasattr(self, "_play_t"):
+            self._play_t.stop()
+        if self._wake is not None:
+            self._due = None
+            self._wake.set()
         extras_card.stop(self)
         from openzoom_app import ble_feed
         ble_feed.radio.close()
@@ -852,15 +916,9 @@ class ThemeBridge(QObject):
     lay_items = []
 
     def _lay_page(self):
-        name = self.state["page"]
-        if name == "Status page":
-            return 0
-        if name.startswith("Theme page "):
-            try:
-                return int(name.split()[-1])
-            except ValueError:
-                return None
-        return None
+        """The theme page the preview shows, or None for one of the screen's own."""
+        i = self._pages.index(self.state["page"]) if self.state["page"] in self._pages else 0
+        return i if i < self._own_pages else None
 
     def _layout_refresh(self, names):
         try:
@@ -954,9 +1012,14 @@ class ThemeBridge(QObject):
         self._drag0 = None
 
 
-    # ---- play the animations in the preview
+    # ---- play the animations in the preview: 20 pictures a second like the screen itself, drawn by a thread of their own
+    STEP = 50                                  # ms, one step of every movement in the screen firmware
     _ms = 0
     _playing = False
+    _shown = True
+    _keeps = False                             # the choice is remembered
+    _wake = None                               # set: draw the next picture
+    _due = None
 
     @Property(bool, notify=playChanged)
     def playing(self):
@@ -964,35 +1027,72 @@ class ThemeBridge(QObject):
 
     @Slot(bool)
     def setPlaying(self, on):
+        if self._keeps and bool(on) != self._playing and hasattr(self, "_play_t"):
+            settings.update(preview_play=bool(on))
         self._playing = bool(on)
         if not hasattr(self, "_play_t"):
             self._play_t = QTimer(self)
+            self._play_t.setTimerType(Qt.TimerType.PreciseTimer)
             self._play_t.timeout.connect(self._play_tick)
-        if on and self._shown:
-            self._play_t.start(500)
-        else:
-            self._play_t.stop()
+            self._drawn.connect(self._show)
+        self._play()
         self.playChanged.emit()
 
-    _shown = True
+    @Slot()
+    def playFromStart(self):
+        """The window with the drawn keyboard: its screen moves whenever the window can be seen, unless the owner switched that off."""
+        self._keeps = True
+        self.setPlaying(settings.load().get("preview_play", True) is not False)
 
     @Slot(bool)
     def setPreviewShown(self, shown):
-        """The page tells whether the preview can be seen (page in front, window not hidden or minimised): a playing preview
-        is drawn only then, instead of twice a second while the app sits in the tray."""
+        """The window tells whether the preview can be seen (not hidden or minimised): a playing preview is drawn only then."""
         self._shown = bool(shown)
-        t = getattr(self, "_play_t", None)
-        if t is None:
-            return
-        if self._shown and self._playing:
-            if not t.isActive():
-                t.start(500)
-        else:
-            t.stop()
+        if hasattr(self, "_play_t"):
+            self._play()
+
+    def _play(self):
+        on = self._shown and self._playing
+        if on and not self._play_t.isActive():
+            self._from = time.monotonic() - self._ms / 1000
+            self._play_t.start(self.STEP)
+        elif not on:
+            self._play_t.stop()
 
     def _play_tick(self):
-        self._ms += 500
-        self.refresh()
+        """Time goes on by the clock, not by the number of pictures: a slow picture is left out, the movement keeps its speed."""
+        self._ms = int((time.monotonic() - self._from) * 1000) // self.STEP * self.STEP
+        if self._shot is None or self._img is None or self._due is not None:
+            return
+        self._due = (self._shot, self._state(), self._ms)
+        if self._wake is None:
+            self._wake = threading.Event()
+            threading.Thread(target=self._painter, args=(self._wake,), daemon=True, name="oz-preview").start()
+        self._wake.set()
+
+    def _painter(self, wake):
+        while True:
+            wake.wait()
+            wake.clear()
+            due = self._due
+            if due is None:                    # shutdown
+                return
+            try:
+                q = self._draw(*due)
+            except Exception:                  # refresh() tells what is wrong with a theme
+                q = None
+            try:
+                self._drawn.emit((due[0], q))
+            except RuntimeError:               # the app has gone
+                return
+
+    @Slot(object)
+    def _show(self, got):
+        self._due = None
+        if got[1] is not None and got[0] is self._shot and self._playing:       # not a picture of what was changed meanwhile
+            self.image = got[1]
+            self._rev += 1
+            self.frameChanged.emit()
 
     # ---- notice about a newer screen firmware (only a notice; nothing is installed here)
     _fw_info = None

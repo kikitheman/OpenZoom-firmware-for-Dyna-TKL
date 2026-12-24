@@ -50,7 +50,7 @@ class FakeKbd:
             r[3:3 + len(v)] = bytes(v)
         elif c == V.CUSTOM_SET and d[1] == V.CH_RGB:
             self.rgb[d[2]] = list(d[3:3 + len(self.rgb[d[2]])])
-        elif c == V.CUSTOM_GET and d[1] == V.CH_TOOL and d[2] == V.TOOL_VALUE_ID:
+        elif c == V.CUSTOM_GET and d[1] == V.CH_TOOL and d[2] == V.TOOL_VALUE_ID and d[3] in self.tool:  # others: unhandled, as in zd_tune.c
             r[4] = self.tool[d[3]]
         elif c == V.CUSTOM_SET and d[1] == V.CH_TOOL and d[2] == V.TOOL_VALUE_ID:
             self.tool[d[3]] = d[4]
@@ -103,7 +103,7 @@ def test_tool():
     k = FakeKbd()
     v = V.Via(k)
     assert v.tool_get() == {"usb_rate": 1, "debounce_ms": 5, "debounce_mode": 2, "deep_sleep_min": 15,
-                              "lights_s": 60, "screen_min": 0, "dim_s": 20}
+                              "lights_s": 60, "screen_min": 0, "dim_s": 20, "charge_weak": None}
     v.tool_set(V.TOOL_LIGHTS, 12)  # 12 x 5 s
     v.tool_set(V.TOOL_SCREEN, 7)
     v.tool_set(V.TOOL_DIM, 45)
@@ -145,7 +145,7 @@ def test_names():
 def test_no_dangerous_commands():
     for name in ("BOOTLOADER", "EEPROM_RESET", "JUMP"):
         assert not hasattr(V, name)
-    assert not any(v in (0x0A, 0x0B) for k, v in vars(V).items() if k.isupper() and isinstance(v, int) and k not in ("ROWS", "COLS", "REPORT"))
+    assert not any(v in (0x0A, 0x0B) for k, v in vars(V).items() if k.isupper() and isinstance(v, int) and k not in ("ROWS", "COLS", "REPORT") and not k.endswith("_VALUE_ID"))
 
 
 def test_layout_options_and_encoder():

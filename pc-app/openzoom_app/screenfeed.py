@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 
-from . import oza, screentheme as T
+from . import looks, oza, screentheme as T
 from .weather import screen_frame
 
 NO_VALUE = -0x8000
@@ -274,13 +274,13 @@ class Collector:
                 return src.cover()
         return None
 
-    def pages(self) -> list:
-        """[(command, image)]: the pages the sources design (now playing, notifications)."""
-        return [(src.page_cmd, src.page()) for src in self.extras if hasattr(src, "page_cmd")]
+    def pages(self, plain=False) -> list:
+        """[(command, image)]: the pages the sources design (now playing, notifications). plain: for a screen without the looks (looks.py)."""
+        return [(src.page_cmd, src.page(True) if plain else src.page()) for src in self.extras if hasattr(src, "page_cmd")]
 
-    def reading(self):
+    def reading(self, plain=False):
         """The notifications to browse on the screen, or None when no source knows them."""
-        return next((src.reading() for src in self.extras if hasattr(src, "reading")), None)
+        return next((src.reading(True) if plain else src.reading() for src in self.extras if hasattr(src, "reading")), None)
 
     def strings(self) -> dict:
         out = {}
@@ -363,6 +363,7 @@ class Feeder:
         self._read_sent = (None, -1e9)
         self._pages_sent = {}                       # command -> (image, when)
         self._failed = False                        # the last send did not get through
+        self._plain_until = -1e9                    # the screen refused a page in a look: until then it gets the classic ones
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -375,21 +376,34 @@ class Feeder:
         self._stop.set()
         self.note = "Off."
 
+    def _designed(self, get):
+        return get(True) if time.monotonic() < self._plain_until else get()
+
+    def _refused(self, img) -> bool:
+        """The screen did not take a page: if it was in a look, an older screen gets the classic ones for a while."""
+        if not looks.of(img):
+            return False
+        self._plain_until = time.monotonic() + 120.0
+        return True
+
     def _page(self):
         """Keep the pages the PC designs in place; asked again every few seconds, the screen may have restarted."""
         put, get = getattr(self.send, "page", None), getattr(self.collector, "pages", None)
-        for cmd, img in (get() if put and get else ()):
+        for cmd, img in (self._designed(get) if put and get else ()):
             now, (old, at) = time.monotonic(), self._pages_sent.get(cmd, (None, -1e9))
             if now < at or (img == old and now - at < COVER_CHECK_S):
                 continue
             self._pages_sent[cmd] = (img, now)
-            if put(cmd, img) is None:
+            took = put(cmd, img)
+            if took is None:
                 self._pages_sent[cmd] = (img, now + 30.0)      # an older screen firmware: it has its own page only
+            elif took is False and self._refused(img):
+                self._pages_sent.pop(cmd)                      # the classic one with the next turn
 
     def _read(self):
         """The same for the notifications that can be browsed on the screen: [(key, image)]."""
         put, get = getattr(self.send, "read", None), getattr(self.collector, "reading", None)
-        pages = get() if put and get else None
+        pages = self._designed(get) if put and get else None
         now, (old, at) = time.monotonic(), self._read_sent
         if pages is None or now < at or (pages == old and now - at < COVER_CHECK_S):
             return
@@ -399,8 +413,11 @@ class Feeder:
                 new = keys.index(k) - i
                 break
         self._read_sent = (pages, now)
-        if put([img for _, img in pages], new) is None:
+        took = put([img for _, img in pages], new)
+        if took is None:
             self._read_sent = (pages, now + 30.0)
+        elif took is False and pages and self._refused(pages[0][1]):
+            self._read_sent = (None, -1e9)
 
     def _cover(self):
         """Keep the screen's album cover right. Screens that cannot keep one get the small picture again and again."""

@@ -7,6 +7,8 @@ from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
 from openzoom_app import appprofiles as AP, screentime, settings, sysinfo, weather as W
 from openzoom_app import via as V
+from .gamebridge import Battery, Games
+from .smartbridge import Smart
 
 
 class Services(QObject):
@@ -25,6 +27,11 @@ class Services(QObject):
         self.engine = AP.Engine(lambda: (kbd.via, kbd.keymap) if kbd.via is not None and kbd.keymap else (None, None),
                                 **({"foreground": foreground} if foreground else {}), host=self._host())
         self.cfg = self.engine.cfg
+        self._games = Games(kbd, self, foreground)
+        self._battery = Battery(kbd, self)
+        self._battery.hold = self._hw_busy
+        self._smart = Smart(kbd, self)
+        self._smart.hold = self._hw_busy
         self._status = ""
         self._busy_tick = False
         self._weather_auto = False
@@ -64,6 +71,18 @@ class Services(QObject):
         elif key in ("sysinfo_enabled", "sysinfo_interval_s"):
             self._mon_timer.start(300)
 
+    @Property(QObject, constant=True)
+    def games(self):
+        return self._games
+
+    @Property(QObject, constant=True)
+    def battery(self):
+        return self._battery
+
+    @Property(QObject, constant=True)
+    def smart(self):
+        return self._smart
+
     _stopped = False
     updater = None                       # set by main: the firmware update bridge (its writes must not be disturbed)
     _probe_fails = 0
@@ -77,6 +96,9 @@ class Services(QObject):
     # ---- connection events
     def _connection(self):
         self.engine.reset()
+        self._games.connection()
+        self._battery.connection()
+        self._smart.connection()
         self._conn_time = time.monotonic()
         if self.kbd.connected:
             try:
@@ -224,11 +246,18 @@ class Services(QObject):
             return
         self._busy_tick = True
         k = self.kbd
-        k._run(self.engine.tick, lambda r: self._profile_done(), "Program profiles", quiet=True)
+
+        def tick():
+            try:
+                self.engine.tick()
+            finally:
+                self._games.engine.tick()
+        k._run(tick, lambda r: self._profile_done(), "Program profiles", quiet=True)
         QTimer.singleShot(2000, lambda: setattr(self, "_busy_tick", False))    # never stuck if a call fails
 
     def _profile_done(self):
         self._busy_tick = False
+        self._games.ticked()
         e = self.engine
         via = self.kbd.via
         if not self.cfg["enabled"]:
@@ -340,6 +369,10 @@ class Services(QObject):
         via = self.kbd.via
         if via is not None and not self._hw_busy():
             def restore():
+                try:
+                    self._games.quit(via)           # on its own: a failure here must not keep the rest from being put back
+                except Exception:
+                    pass
                 if self.engine.applied is not None:
                     via.appmap_set([])
                 self.engine.sync_light(via, None)

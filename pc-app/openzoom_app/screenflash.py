@@ -1,11 +1,13 @@
 """Writes the OpenZoom screen firmware to the screen module through the keyboard, and fetches it from the GitHub releases.
 
 How it works (docs/screen-update.md, docs/investigation-screen-firmware.md): the keyboard talks to the module's boot ROM, which
-only listens for a short time after the module starts. So the user takes the top half of the keyboard off (which unplugs the screen), the app arms the keyboard
-(HID command 0x2C), and the keyboard answers the module's greeting as soon as the screen is connected again. The firmware area of
+only listens for a short time after the module starts. So the app asks our screen firmware to start again (command 0x7E, firmware/screen/app/to_rom.h) and arms
+the keyboard (HID command 0x2C), which answers the module's greeting. If the screen does not do it (the maker's firmware, an older or a hanging one) the user
+takes the top half of the keyboard off and puts it back on, which does the same. The firmware area of
 the module (the first 0x26000 bytes of its flash, where the boot ROM looks for its program) is then read, saved if it holds
 somebody else's firmware, erased and written block by block and read back, block 0 (the image header) last. The boot ROM
 itself cannot be written, so a failed write is repaired by running the same steps again.
+A screen that already runs a firmware of ours with this gets a new one while it runs, with the progress on its display (fwup.py).
 
 No tkinter here (the dialog is screenflash_dialog.py). Needs a keyboard firmware built with ZD_SCREEN_ROM=yes
 ZD_SCREEN_ROM_RESTORE=yes (the releases are)."""
@@ -20,7 +22,8 @@ from . import updater as U
 FW_END = 0x26000                 # the firmware area of the module
 FW_BIG = radiowords.FW_BIG       # the area of our image with the radio (needs keyboard firmware that allows it)
 BLOCK, PAGE = 0x1000, 256
-FW_MAX = 0xB40000                # the firmware area may grow up to here: the GIF animations start at this address
+FW_MAX = 0x1FF000                # the largest screen firmware: the screen takes a new one in 2 MB, with a sector in front (oza_upload.h)
+MAKER_END = 0xB40000             # up to here the maker's firmware keeps its data; our GIF and theme areas begin below it
 FLASH_SIZE = 0x1000000           # the module's whole flash chip
 CHUNK = 0x10000                  # piece size of the full backup
 KEYS = (0xFFB000, 0xFFD000)      # the Bluetooth key store: the keyboard never reads it out (zd_screen_rom.c)
@@ -28,6 +31,8 @@ FULL_PREFIX = "screen_full_backup_"
 TAG = b"OpenZoom screen firmware v5"     # in every image of ours (firmware/screen/app/screen.c, fw_tag)
 ASSET = re.compile(r"^openzoom_screen_[\w.\-]+\.bin$")
 HID_ID = 0x2C
+RESTART_CMD, RESTART_WORD = 0x7E, b"\x00TOROM5A"
+RESTART_WAIT_S = 4.0             # no greeting by then: the screen does not restart by itself
 ARM_WAIT_S = 125                 # the keyboard gives up after 2 minutes
 (IDLE, ARMED, WAIT_OK, WAIT_ENABLE, WAIT_DATA, OPEN, WAIT_LEAVE, DONE, FAILED, WAIT_ERASE, WAIT_WRITE, STUCK, WAIT_INFO,
  WAIT_STATUS, WAIT_HASH) = range(15)
@@ -38,10 +43,13 @@ ERRORS = ("none", "The screen module did not greet the keyboard within 2 minutes
           "The keyboard could not talk to the module.", "The module refused to erase or write.")
 
 
-STEPS = ("Disconnect the screen: remove the top half of the keyboard, then put it back on",
+STEPS = ("Connect to the screen (if it does not answer by itself, this page asks you to take the top half off)",
          "Read the screen module (the first time: a full backup, about an hour)",
          "Write the changed parts and check them",
          "Start the screen")
+
+
+TOP_OFF = "Take the top half of the keyboard off so the screen is disconnected, then put it back on."
 
 
 def step_of(frac):
@@ -334,8 +342,30 @@ def flash(transport, image, progress=lambda fraction, text: None, cancel=None, b
     except U.UpdateError as e:
         raise FlashError(str(e))
     cancelled = lambda: cancel is not None and cancel.is_set()
+    from . import fwup
+    said = fwup.write(transport, image, progress, cancelled, cancel, clock, sleep)     # while the screen runs, if its firmware can
+    if said:
+        return said
     return _armed(transport, clock, sleep,
                   lambda rom, ended: _session(rom, image, progress, cancelled, backup_dir, clock, sleep, ended))
+
+
+def _ask_restart(transport, sleep):
+    """Asks the screen to start again so that its boot ROM greets the keyboard. -> True if it will (0.4 s after the cable went quiet, so arm the
+    keyboard at once). Only our own firmware is asked: the maker's never gets this command. Never raises: without it the user cuts the power."""
+    from . import oza
+    try:
+        link = oza.UsbLink(transport)
+        if not oza.is_openzoom_screen(link):
+            return False
+        for n in range(3):
+            answer = link.request(RESTART_CMD, RESTART_WORD, 0.8)
+            if not answer or len(answer) < 2 or answer[0] != 0xFE or answer[1] != 1:
+                return bool(answer) and bytes(answer[:2]) == b"\xfe\x00"
+            sleep(1.0)                                    # 1: busy with an upload that is just ending
+    except oza.OzaError:
+        pass
+    return False
 
 
 def _armed(transport, clock, sleep, session):
@@ -347,6 +377,7 @@ def _armed(transport, clock, sleep, session):
         stale = rom.ask(1)
     if stale[2] not in (IDLE, DONE, FAILED):
         raise FlashError("The keyboard is busy with another screen session. Unplug and re-plug the keyboard's USB cable, then try again.")
+    rom.restarts = _ask_restart(transport, sleep)
     if rom.ask(0, (0).to_bytes(4, "little") + PAGE.to_bytes(2, "little") + bytes([1, 0x5A, 0xA5]))[2] != 1:
         raise FlashError("The keyboard is busy with another screen session. Unplug and re-plug its USB cable, then try again.")
     ended = [False]                                       # True once the keyboard's session is over (left, or aborted)
@@ -385,9 +416,10 @@ def _wait_for_module(rom, progress, cancelled, clock, sleep, ended):
         rom.ask(3)
         ended[0] = True
         raise NotSupported("This keyboard's firmware cannot write the screen module. Update the keyboard firmware first "
-                           "(Settings > Update firmware), then try again.")
+                           "(Updates page), then try again.")
     start = clock()
-    progress(0.0, "Take the top half of the keyboard off so the screen is disconnected, then put it back on.")
+    by_itself = rom.restarts
+    progress(0.0, "The screen restarts by itself. Leave the keyboard as it is." if by_itself else TOP_OFF)
     while True:
         step, err, _ = rom.step()
         if step == OPEN:
@@ -398,8 +430,14 @@ def _wait_for_module(rom, progress, cancelled, clock, sleep, ended):
             rom.ask(3)
             ended[0] = True
             raise Cancelled("Cancelled. Nothing was written.")
+        if by_itself and clock() - start > RESTART_WAIT_S:
+            by_itself = False
+            progress(0.0, TOP_OFF)
+        if by_itself:
+            sleep(0.05)
+            continue
         left = max(0, int(ARM_WAIT_S - (clock() - start)))
-        progress(0.0, "Waiting for the module: put the top half of the keyboard back on (%d s left)" % left)
+        progress(0.0, "%s (%d s left)" % (TOP_OFF, left))
         sleep(0.3)
 
 
@@ -535,8 +573,8 @@ def default_backup(folder):
 
 
 def restore(transport, path, progress=lambda fraction, text: None, cancel=None, clock=time.monotonic, sleep=time.sleep):
-    """Writes the maker's firmware and data back from a full backup: every block below FW_MAX that differs. The pairing key and the
-    GIF and theme areas above are not touched (the maker's firmware does not use what OpenZoom stored there)."""
+    """Writes the maker's firmware and data back from a full backup: every block below MAKER_END that differs. The pairing key and
+    what OpenZoom stored above are not touched (the maker's firmware does not use it); a GIF and the first part of a theme are overwritten."""
     data = read_full_backup(path)
     cancelled = lambda: cancel is not None and cancel.is_set()
 
@@ -545,10 +583,10 @@ def restore(transport, path, progress=lambda fraction, text: None, cancel=None, 
         modified = False
         try:
             order = []
-            for a in range(0, FW_MAX, CHUNK):
+            for a in range(0, MAKER_END, CHUNK):
                 if cancelled():
                     raise Cancelled("Cancelled. Nothing was written.")
-                progress(0.02 + 0.22 * a / FW_MAX, "Comparing the screen module with the backup")
+                progress(0.02 + 0.22 * a / MAKER_END, "Comparing the screen module with the backup")
                 if rom.md5(a, CHUNK) != _md5(data[a:a + CHUNK]):
                     order += [b for b in range(a, a + CHUNK, BLOCK) if rom.md5(b, BLOCK) != _md5(data[b:b + BLOCK])]
             if not order:

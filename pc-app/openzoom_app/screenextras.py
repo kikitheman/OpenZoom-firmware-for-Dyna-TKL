@@ -298,20 +298,21 @@ class PaneSource:
         say = "%s: %s" % (title, text) if title and text else (text or title or app)
         return [toast_frame(say, 5)]
 
-    def look(self) -> dict:
+    def look(self, plain=False) -> dict:
+        """The options of the page. plain: for a screen without the looks Glass and Calm."""
         o = self.options()
-        return {k: o[k] for k in T.NOTIF_KEYS if k in o}
+        return {k: 0 if plain and k == "bp_look" else o[k] for k in T.NOTIF_KEYS if k in o}
 
-    def page(self) -> bytes:
-        look = self.look()
+    def page(self, plain=False) -> bytes:
+        look = self.look(plain)
         key = (self.items(), look)
         if key != self._page[0]:
             self._page = (key, T.notifications_page(look, key[0]))
         return self._page[1]
 
-    def reading(self) -> list:
+    def reading(self, plain=False) -> list:
         """[(which notification and part, page)] for browsing on the screen."""
-        items, look = self.items(), self.look()
+        items, look = self.items(), self.look(plain)
         if (items, look) != self._reading[0]:
             pages, keys = [], []
             for i, img in T.notification_pages(look, items):
@@ -574,12 +575,14 @@ class MediaSource:
             self._cover, self._cover_src = (oza.cover_sum(px) if px else 0, px), art
         return self._cover
 
-    def page(self) -> bytes:
-        """The now-playing page for this track and the options (made again only when one of them changed)."""
+    def page(self, plain=False) -> bytes:
+        """The now-playing page for this track and the options (made again only when one of them changed). plain: for a screen without the looks."""
         with self._lock:
             m = self.info
         names = (screen_text(m["artist"]), screen_text(m["title"])) if m else ("", "")
-        o = {k: v for k, v in dict(self.options()).items() if k.startswith("np_") or k == "screen_font"}
+        o = {k: v for k, v in dict(self.options()).items() if k.startswith("np_") or k in ("screen_font", "bp_look")}
+        if plain:
+            o["bp_look"] = 0
         key = (names, tuple(sorted(o.items())))
         if key != self._page[0]:
             self._page = (key, T.now_playing_page(o, *names))
@@ -702,10 +705,12 @@ def toast_frame(text: str, seconds: int = 4) -> bytes:
     return screen_frame(0x72, bytes((0, max(1, min(30, int(seconds))))) + data)
 
 
-def pages_frame(mask: int, toast_flags: int = 0x02, spectrum=None) -> bytes:
+def pages_frame(mask: int, toast_flags: int = 0x02, spectrum=None, menu=None, look=None) -> bytes:
     """Command 0x74: which built-in pages exist (bit 0 system, 1 weather, 2 notifications, 3 now playing, 4 timer, 5 typing pet, 6 audio spectrum, 7 calendar, 8 layers, 9 links) and the
     automatic banners (bit 0 layer change, bit 1 low battery).  spectrum: three '#rrggbb' colours of the spectrum page
-    (low, middle, top); all black would mean "the screen's own colours", so it is sent as almost black."""
+    (low, middle, top); all black would mean "the screen's own colours", so it is sent as almost black.
+    menu: the page menu's look (0 list or 1 knob, signs 0 to 4: screentheme bp_icons); it goes with the colours only, and screens without the menu ignore it.
+    look: of these pages, 0 classic, 1 glass, 2 calm (looks.py); one more byte after the menu's."""
     tail = b""
     if spectrum:
         cols = [T.hex565(c) for c in spectrum]
@@ -713,4 +718,7 @@ def pages_frame(mask: int, toast_flags: int = 0x02, spectrum=None) -> bytes:
             cols = [0x0001] * 3
         tail = b"".join(bytes((c >> 8, c & 0xFF)) for c in cols)
     high = (mask >> 7) & 0x07                  # pages 7 to 9 (calendar, layers, links): after the colours, or alone as byte 3
-    return screen_frame(0x74, bytes((0, mask & 0x7F, toast_flags & 0xFF)) + tail + (bytes((high,)) if tail or high else b""))
+    if tail and menu is not None:
+        high |= 0x08 | (int(menu[0]) & 1) << 4 | (int(menu[1]) & 7) << 5     # bit 3: a look is given, bit 4: the knob, bits 5 to 7: the signs
+    last = bytes((0x80 | int(look) & 3,)) if tail and look is not None else b""
+    return screen_frame(0x74, bytes((0, mask & 0x7F, toast_flags & 0xFF)) + tail + (bytes((high,)) if tail or high else b"") + last)
