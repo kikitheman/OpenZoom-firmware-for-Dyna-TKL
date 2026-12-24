@@ -1,0 +1,22 @@
+{
+    "keyboard_name": "OpenZoom HE test board",
+    "manufacturer": "OpenZoom",
+    "maintainer": "OpenZoom",
+    "processor": "AT32F405",
+    "bootloader": "at32-dfu",
+    "usb": {"vid": "0xFEED", "pid": "0x4845", "device_version": "0.0.1"},
+    "features": {"bootmagic": false, "extrakey": false, "mousekey": false, "nkro": true, "raw": true},
+    "host": {"default": {"nkro": true}},
+    "matrix_size": {"rows": 1, "cols": 4},
+    "ws2812": {"pin": "B8", "driver": "pwm"},
+    "layouts": {
+        "LAYOUT": {
+            "layout": [
+                {"matrix": [0, 0], "x": 0, "y": 0},
+                {"matrix": [0, 1], "x": 1, "y": 0},
+                {"matrix": [0, 2], "x": 0, "y": 1},
+                {"matrix": [0, 3], "x": 1, "y": 1}
+            ]
+        }
+    }
+}
