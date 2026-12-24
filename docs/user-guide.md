@@ -33,9 +33,9 @@ The complete table, with hold times and test status, is in [keybindings.md](keyb
 | Fn+V | Switch to 2.4 GHz receiver. Hold 3 seconds to pair (then unplug and replug the receiver) |
 | Fn+Space | USB cable only |
 | Fn+Del | Screen on / off |
-| Fn+Esc, Fn+Backspace, Fn+Enter | Screen menu back (Esc and Backspace do the same) / select |
+| Fn+Esc, Fn+Backspace, Fn+Enter | Screen: back (Esc and Backspace do the same; hold for home) / select |
 | Fn+PgUp, Fn+PgDn | Screen menu down / up |
-| Knob (turn, Ctrl held) | Screen menu up / down. Without Ctrl, the knob changes volume (Fn+knob no longer opens the menu) |
+| Fn + knob | The whole screen menu: turn = up / down, press = select, hold (0.3 s) = back, hold on (1.2 s) = home. Without Fn the knob is volume and play / pause |
 | Fn+Up / Fn+Down | RGB brightness up / down |
 | Fn+Insert | Show battery level on the number row while held, even with the lights off |
 | Fn+Shift + the light keys | Control the bottom light only (brightness, speed, on/off, mode, hue, saturation). Built, not tested |
@@ -74,19 +74,21 @@ If the keyboard seems dead: unplug and replug the cable twice, then try Fn+RShif
 
 The PC app (`pc-app/`) runs on Windows (Linux: untested) and does not replace the firmware. Building the exe: [pc-app/README.md](../pc-app/README.md).
 
-- **Layout:** the sidebar has GIF Upload, Keyboard, Screen (weather, time, system monitor) and Settings. Closing the window hides the app in the tray (Windows); right-click the tray icon for Quit.
-- **Upload:** pick an image or GIF, choose Fill, Fit or Stretch, check the preview, then Upload to keyboard. Uploads go over Bluetooth to the screen. Close the phone app first.
-- **Keyboard:** edit keys (click a key, then a code, or type your own hex code under the list), lighting and per-key colours. Needs the USB cable. The keyboard's own settings are on the Settings page (next bullet).
-- **Settings page, Keyboard section** (formerly the Keyboard > Tool tab; needs the USB cable and a connected keyboard): USB rate, debounce, deep sleep, lights-off, screen-off and Bluetooth dim times; **Save settings to file / Restore settings from file** (keymap, knob, layout options, lighting, Tool settings); **Enter flash mode (DFU)** (asks first; the keyboard then shows as `2E3C:DF11`).
-- **Update firmware** (Settings page, Keyboard section; also **How to flash**): finds the newest GitHub release (pre-releases included), downloads its flasher zip, checks the SHA-256, asks again, then enters flash mode and flashes with the bundled dfu-util. Needs internet and the USB cable. Windows only. Built, not yet tested on hardware.
-- **Lighting:** effect, brightness, speed, saturation and a colour wheel. Save keeps the setting.
-- **Weather:** look up a city and send the weather (and the PC time) to the screen over USB. Optional System monitor (Settings): CPU/GPU temperature, fan and network speed on the screen's system info page; CPU temperature and fans need the one-time sensor helper install (administrator prompt).
-- **Macros** (Keyboard page, Macros tab): 16 slots of short key sequences stored in the keyboard. One step per line (`type Hello`, `tap ENT`, `down LSFT`, `up LSFT`, `wait 100`). Save macros to keyboard writes them; then put Macro 0 to 15 (Keymap list, category Macros) on a key. Syntax and examples: [macros.md](macros.md). Tested on hardware (basic use).
-- **Advanced keys** (Keyboard page, Advanced keys tab): three tables stored in the keyboard, 8 rows each. *Tap dance*: one key sends different things for tap, hold, double tap, tap then hold; put Tap dance 0 to 7 (Keymap list, Extras) on a key. *Combos*: two keys pressed together (within 30 ms) send a result. *Key overrides*: while a modifier is held a key sends something else (Shift + Backspace = Delete). Keys are written as QMK names without KC_ (A, ENT, F5), with modifiers (Ctrl+Shift+A), Macro 3, or hex. Save to keyboard writes all three tables. Tested on hardware.
-- **Save changes automatically** (Settings page, Defaults): when ticked, edits in Advanced keys, Macros and the SOCD panel are written to the keyboard about a second after you stop typing. A half-finished row is not saved; the page says what is missing. Off by default; the Save buttons always work.
-- **SOCD cleaning** (Settings page, below the Keyboard section): for games, when both keys of a pair such as A and D are held, the keyboard decides what the PC sees. Modes: last key wins, first key wins, neutral (both held = nothing). Up to 4 pairs; the button Use A/D and W/S fills the usual pair. Apply and save writes it to the keyboard. A key in the Keymap list (OpenZoom > SOCD on/off) switches it on and off. Built, not yet tested on hardware.
-- **New key codes** in the Keymap list (category Extras): Caps Word (capitals until a non-letter), and Repeat key and Alt repeat key (repeat the last key). Built, not yet tested on hardware.
-- **Settings:** window and theme, auto-connect (connects when the cable is plugged in), default GIF speed, weather and screen-clock timers, system monitor, tray and Start with Windows.
+- **Menu:** five areas (Layout & Keys, Display & Lighting, Performance & Connection, Firmware & Storage, App Preferences), 21 pages. Bottom left: which keyboard, how the app reaches it, and the battery. A page says so when something needs the USB cable. Closing the window hides the app in the tray (Windows); right-click the tray icon for Quit.
+- **Saving:** a change works at once. What the keyboard would forget shows in a bar at the bottom with one **Save to keyboard** and one **Undo**. *Save changes by itself* (App Preferences > Startup, off by default) saves about a second after you stop. A half-finished row is not saved; the app says what is missing.
+- **Picture or GIF:** pick an image or GIF, choose Fill, Fit or Stretch, check the preview, then Upload to keyboard. It goes over the USB cable to the OpenZoom screen firmware, and over Bluetooth to the original one (close the phone app first).
+- **Keymap:** click a key on the drawing (or walk with the arrow keys), then what it does. The panel beside it shows the present job, what it was before, and *While held* for a second job. **Changes since you opened the app** lists them all with *Put back*. *Custom code* takes a hex code.
+- **Speed, Brightness and sleep, Battery:** USB polling rate and debounce; brightness of the screen and the lights, and when they go off; deep sleep, battery history.
+- **Connection:** what you type over and what the app uses are two different links. Which keys switch the first one, and pairing the app with the screen's Bluetooth.
+- **Updates:** finds the newest GitHub release (pre-releases included), downloads it, checks the SHA-256, saves your keyboard settings to a file, and flashes when you hold the button. Needs internet and the USB cable. Windows only. Built, not yet tested on hardware.
+- **Backup and history:** everything you set on the keyboard in one file, restore it, and earlier keymaps. **Recovery:** what to do when the keyboard does not answer, flash mode, the original screen firmware.
+- **Key lights:** *Whole keyboard* (effect, brightness, speed, hue, saturation), *Single keys* (click keys or drag a box over them), *Per layer*.
+- **Screen theme and Screen pages:** how the status page looks, and which other pages the screen has: system monitor, weather, notifications, now playing, timer, typing pet, audio spectrum and more, each with its settings in the same row. CPU temperature and fans need the one-time sensor set-up (administrator prompt).
+- **Macros** (Layout & Keys): 16 slots of short key sequences stored in the keyboard. One step per line (`type Hello`, `tap ENT`, `down LSFT`, `up LSFT`, `wait 100`). **Save to keyboard** writes them; then put Macro 0 to 15 (Keymap page, category Macros) on a key. Syntax and examples: [macros.md](macros.md). Tested on hardware (basic use).
+- **Advanced keys** (Layout & Keys): three tables stored in the keyboard, 8 rows each. *Tap dance*: one key sends different things for tap, hold, double tap, tap then hold; put Tap dance 0 to 7 (Keymap page, category Extras) on a key. *Combos*: two keys pressed together (within 30 ms) send a result. *Key overrides*: while a modifier is held a key sends something else (Shift + Backspace = Delete). Keys are written as QMK names without KC_ (A, ENT, F5), with modifiers (Ctrl+Shift+A), Macro 3, or hex. Tested on hardware.
+- **Key pairs, also called SOCD** (Performance & Connection > Games): for games, when both keys of a pair such as A and D are held, the keyboard decides what the PC sees. Modes: last key wins, first key wins, neutral (both held = nothing). Up to 4 pairs; switching them on for the first time fills in A/D and W/S. A key (Keymap page, category OpenZoom, SOCD on/off) switches it on and off. Built, not yet tested on hardware.
+- **New key codes** on the Keymap page (category Extras): Caps Word (capitals until a non-letter), and Repeat key and Alt repeat key (repeat the last key). Built, not yet tested on hardware.
+- **App Preferences:** light or dark, colour, font and size; what the app does by itself (connect, tray, Start with Windows); logs and version.
 - **Linux:** a hidraw backend exists but has not been tested on a real Linux machine ([linux.md](linux.md)).
 
 ## Troubleshooting
@@ -97,7 +99,7 @@ plugged in again. The original firmware does the same.
 **The screen shows nothing.** Check the screen is on (Fn+Del), then press a key. After a long time with the
 screen off, the keyboard has reset in earlier tests; see [lcd.md](lcd.md).
 
-**Keys type twice (or are missed).** Change the debounce mode or time on the PC app's Keyboard tab (Tool page; a VIA-style web
+**Keys type twice (or are missed).** Change the debounce mode or time on the PC app's Speed page ( a VIA-style web
 configurator offers the same setting). The default is eager, 5 ms.
 
 **Reading the counters.** Connect the keyboard, then run:

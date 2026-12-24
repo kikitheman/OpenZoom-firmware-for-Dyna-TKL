@@ -21,7 +21,7 @@ all keys: [keybindings.md](keybindings.md), printable key sheet: [OpenZoom_TKL_D
 ## Layers and special keys
 
 Layer 0 is the normal layout. Holding Fn gives layer 1 (the keys above, lighting, screen and media keys). Holding Fn and Right Shift gives
-layer 2 (restart). Every key can be changed in the PC app (Keyboard tab, USB cable) or with VIA-compatible tools.
+layer 2 (restart). Every key can be changed in the PC app (Keymap page) or with VIA-compatible tools.
 
 - Fn+N: N-key rollover on / off (the N key flashes green or red).
 - Fn+Win: lock / unlock the Windows key.
@@ -31,7 +31,7 @@ layer 2 (restart). Every key can be changed in the PC app (Keyboard tab, USB cab
 
 ## Knob
 
-Turn = volume, press = play / pause. Hold **Ctrl** and turn to move around the screen (pages and menu) without changing the volume.
+Turn = volume, press = play / pause. Hold **Fn** and the knob works the screen instead: turn = move, press = select, hold = back, hold on = home page **[not tested on hardware]**.
 
 ## Lighting
 
@@ -44,35 +44,35 @@ Turn = volume, press = play / pause. Hold **Ctrl** and turn to move around the s
 | Fn+Shift + the same keys | The 8 lights under the keyboard instead **[not tested on hardware]** |
 | Fn+Insert (hold) | Shows the battery on the number row: keys 1 to 0 = 10% to 100%. Red at 20% or less, blue while charging. |
 
-More effects and per-key colours are in the PC app (Keyboard tab, Lighting): [lighting.md](lighting.md).
+More effects and per-key colours are in the PC app (Key lights page): [lighting.md](lighting.md).
 
 ## Screen
 
 - Fn+Del turns the screen on and off.
-- Ctrl + turn the knob (or Fn+PgDn / Fn+PgUp) changes the page: status, picture, then the other pages. [not tested on hardware]
+- Fn + turn the knob (or Fn+PgDn / Fn+PgUp) changes the page: status, picture, then the other pages. [not tested on hardware]
 - Fn+F3 / Fn+F4: screen dimmer / brighter (OpenZoom screen firmware only).
 - Fn+F5 stopwatch start / pause, Fn+F6 25-minute Pomodoro timer, Fn+Home reset the timer **[not tested on hardware]**.
 
-**Screen menu:** removed. Brightness, banners, the stopwatch and the pet page are set in the PC app (Screen page).
+**Screen menu:** removed. Brightness, banners, the stopwatch and the pet page are set in the PC app (Brightness and sleep, Screen pages).
 
-**Notifications:** on the notifications page, Fn+Enter opens the newest one. Ctrl + knob (or Fn+PgUp / Fn+PgDn) goes through them one by one,
+**Notifications:** on the notifications page, Fn+Enter opens the newest one. Fn + knob (or Fn+PgUp / Fn+PgDn) goes through them one by one,
 Fn+Esc goes back (it also goes back by itself after a minute). This needs "App and sender" or "App, sender and message" in the app.
 
-## PC app: Theme tab
+## PC app: Screen theme and Screen pages
 
-The Theme tab changes how the screen looks. Pick a look, choose which pages are on, and what the free places on the main page show.
+**Screen theme** changes how the screen looks: pick a preset, change it, send it. **Screen pages** chooses which pages are on and what they show.
 
 - **Screen font:** Ubuntu (default), each look's own font, the old pixel letters, or a font file of your own. It is stored in the theme **[not yet seen on the screen]**.
 - **Notifications page:** show app, sender and message (default), app and sender, or app names only. The text goes to the keyboard screen over USB and nowhere else. You can leave out apps. The texts go to the screen only and are not saved.
-- **Brightness:** slider for the screen backlight.
+- **Brightness:** on the page Brightness and sleep, for the screen and the lights.
 
 Details: [screen-themes.md](screen-themes.md), [screen-features.md](screen-features.md).
 
 ## Update screen firmware button
 
-The screen has its own firmware, separate from the keyboard. Theme tab, **Update screen firmware...** downloads the newest release, checks it, and writes it
-to the screen module. The app tells you each step: you take the top half of the keyboard off (this disconnects the screen), put it back on
-within 2 minutes, and wait. If the module runs another firmware, the app saves a backup first. Do not unplug the USB cable during the write.
+The screen has its own firmware, separate from the keyboard. The page **Updates** downloads the newest release, checks it, and writes it
+to the screen module. The screen restarts by itself for it. Only when the app asks (the first time, or when the screen hangs) you take the top half of the
+keyboard off, put it back on within 2 minutes, and wait. If the module runs another firmware, the app saves a backup first. Do not unplug the USB cable during the write.
 **[tested on hardware: one unit, Windows, release rc.7]** Read [screen-update.md](screen-update.md) first.
 
 ## Battery and sleep

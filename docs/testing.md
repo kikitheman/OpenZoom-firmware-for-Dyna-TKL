@@ -101,7 +101,7 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | K7 | Fn+Caps sleeps at once (lights, screen; processor after the settle time) | Implemented | not re-tested after the fix |
 | K8 | Fn+RShift+Del | Not implemented | permanently unmapped (owner decision) |
 | K5a | Hold a key, switch mode (Fn+Z/X/C/V, Fn+Space, cable in or out): no key stays stuck or repeats on any host | Implemented | built only |
-| A1 | PC app: key rebinding (Keyboard tab) | Tested on hardware | owner 2026-12-07 |
+| A1 | PC app: key rebinding (Keymap page) | Tested on hardware | owner 2026-12-07 |
 | A2 | PC app: weather icons 1 to 7 (3 cloud, 4 rain, 5 snow, 6 moon, 7 cloudy moon verified; 1 and 2 not individually verified) | Tested on hardware | owner 2026-12-07; icons 0 and 8 are not offered |
 | A3 | PC app: tray icon basics | Tested on hardware | tray menu clicks (Quit, Open), Start with Windows (HKCU Run, `--minimized`) not tested |
 | A4 | PC app: system monitor (CPU/GPU temperature, fan, network) and the elevated sensor helper (task `OpenZoom Sensors`, UDP 127.0.0.1:47613) | Implemented | not recorded as tested on the keyboard; screen scaling of fan and network values unverified |
@@ -110,12 +110,50 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | F1 | Windows flasher (`Flash_OpenZoom.bat` from the v0.1.0-beta.2 release zip): backup, checksum check, flash | Tested on hardware | owner 2026-12-07, worked |
 | F2 | Deep sleep time setting (PC app Tool page) | Tested on hardware | owner 2026-12-08 |
 | F4 | Timers on the Tool page (lights off, screen off, Bluetooth dim) | Tested on hardware | owner 2026-12-08: the timers work |
-| F5 | Settings backup and restore | Tested in simulation (unit tests) | not tested on hardware |
+| F5 | Settings backup and restore: every setting comes back, a part the keyboard refuses is named, old files still load, damaged files are refused before anything is written, a lost connection leaves no file | Backup: tested on hardware (2026-12-24, all parts read, a second reading was the same). Restore: tested in simulation (`pc-app/tests/test_backup.py`) | restore not tested on hardware |
+| F9 | Settings saved by the app before a keyboard update and before a restore | Tested in simulation (`test_qt_update.py`, `test_qt_smart.py`) | not tested on hardware |
 | F6 | Enter flash mode button | Tested on hardware | owner 2026-12-08: the keyboard enters DFU from the app (fixed build) |
 | F8 | Shorter wireless frame gaps (2.4 GHz 1 ms, Bluetooth 3 ms): fast rolls without dropped or stuck keys | Tested on hardware (basic) | owner 2026-12-08: no doubled letters, NKRO works on both; dropped keys and long-run use not specifically checked |
 | F7 | Screen clock restored from flash after total power loss (saved every 3 min; resent about 1 s after the screen returns) | Tested on hardware | owner 2026-12-08, PC app closed: time came back at once. With the PC app's system monitor running it was slow before the fix; that case not retested |
 | F3 | Screen clock corrected after processor deep sleep (ERTC on LICK, calibrated) | Reopened | owner 2026-12-08, time right after a sleep; owner 2026-12-13: clock stood still over a deep sleep. Reworked (ERTC kept over resets, anchor in ERTC data registers, multi-day count, stale time not shown): built, not hardware-tested. Test in docs/battery-optimizations.md |
 | K5b | Key held on 2.4 GHz while the cable is plugged in | Known limitation | receiver keeps the key down until the cable is unplugged; same on stock firmware; 7 workarounds tried, none worked (see user guide) |
+
+## Game mode, steering, battery log (added 2026-12-23)
+
+| # | Test | Result |
+|---|---|---|
+| GM1 | Fn+G: green flash, Windows key does nothing, screen shows the lock icon; Fn+G again: red flash, all back | [built] |
+| GM2 | App running, a game comes to the front: game mode on by itself; back on the desktop: off | [built] |
+| GM3 | 2.4 GHz, game mode on, 5 minutes without a key: the first key arrives at once | [built] |
+| GM4 | SOCD "On in this game" and "Off in this game" override the saved setting only while that game is in front | [built] |
+| ST1 | Xbox controller switched on in the app: the keyboard reconnects by itself, Windows lists an Xbox 360 controller, typing and the app still work | [built] |
+| ST2 | "Try it here": wheel, pedals and buttons move with the keys; the precision key holds half a turn; Full pedal | [built] |
+| ST3 | A racing game shows Xbox buttons and steers; no switching between keyboard and controller signs | [built] |
+| ST4 | A game with its own settings gets them, another one the common ones | [built] |
+| ST5 | Less steering at high speed in a game that shares its speed | [built] |
+| ST6 | Controller switched off: Windows no longer lists it; also after PC sleep and after a replug | [built] |
+| BL1 | After a day on battery the Battery page shows records; the time left is plausible after a few days | [built] |
+| UP1 | Update from v1.0.0: own keymap and macros are still there, Fn+G and Fn+J work | [built] |
+
+The logic of all three runs on the PC in `tests/game`, `tests/steer` and `tests/batlog`.
+
+## Switch health, cat mode, macros, Mod-Tap (added 2026-12-23)
+
+| # | Test | Result |
+|---|---|---|
+| SH1 | Counts per key rise in the app (up to a minute later) and survive a replug after an hour | [built] |
+| SH2 | A switch with a bad contact is marked, and stops typing double after the second time | [built] |
+| SH3 | Fast typing and gaming feel the same as before | [built] |
+| CM1 | A flat hand on the letters locks (red); both Shift keys for 1 s unlock; nothing stays pressed | Tested on hardware, basic (owner 2026-12-24: "seems to work perfectly") |
+| CM2 | A day of normal typing and shortcuts never locks it; nor does a game in game mode | [built] |
+| CM3 | Fn+B locks with the lights off too, and they are off again after the unlock | [built] |
+| MA1 | Type a line, Fn+M (green), Fn+comma types it again, also with Ctrl shortcuts in it | Tested on hardware, basic (owner 2026-12-24: "Fn+M works"); Ctrl shortcuts not reported |
+| MA2 | Fn+M after a pause of 6 s, and over a macro made by hand: red, nothing changed | [built] |
+| MA3 | A macro with two blanks: Tab goes on, Esc ends it, normal Tab afterwards | [built] |
+| MT1 | Caps Lock as "CAPS / Ctrl": taps, Ctrl+C, and fast typing around it | [built] |
+| UP2 | Update from the build before: own keymap, macros and settings are still there, Fn+B, Fn+M and Fn+comma work | [built] |
+
+The logic runs on the PC in `tests/smart` (with the real debounce code) and `tests/debounce`.
 
 ## Test procedures (what the owner does; record date and result in the Notes column)
 - **W3 rollover:** open any key tester page, hold 6+ keys at once, including modifiers; every key must show. Repeat in wireless mode.

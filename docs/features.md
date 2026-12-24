@@ -17,7 +17,7 @@ screen module over Bluetooth.
 | Feature | What you get | Status |
 |---|---|---|
 | Upload your own GIF or image | PC app or command-line tool, sent over Bluetooth. Fill, Fit or Stretch, preview before upload, GIF speed 1 to 40 | GIF upload tested on hardware; the PC app's upload page not yet recorded |
-| Weather | Look up a city in the Screen tab (no API key); the app finds your weather and sends it with one click. Auto-refresh (default every 30 minutes, set in Settings) while the app is open | Tested on hardware |
+| Weather | Look up a city on Screen pages > Weather (no API key); the app finds your weather and sends it with one click. Auto-refresh (default every 30 minutes, set in the same row) while the app is open | Tested on hardware |
 | Time and date sync | The PC sends its time when the keyboard connects, and the keyboard re-sends it about every minute while the screen is on | Built, not yet hardware-tested |
 | Kept across a replug | Weather is saved in keyboard memory. The keyboard holds the time and date and sends both to the screen again when it is on | Built, not yet hardware-tested |
 | Battery, connection and layer status | Status block on the screen | Status block seen on hardware; live updates not yet recorded in detail |
@@ -31,7 +31,7 @@ screen module over Bluetooth.
 | Fn+PgUp / Fn+PgDn | Menu down / up | Tested on hardware (basic) |
 | Fn+Enter | Select | Tested on hardware |
 | Fn+Esc | Back | Tested on hardware |
-| Ctrl + knob turn | Menu up / down | Tested on hardware (was Fn + knob) |
+| Fn + knob: turn, press, hold, hold on | Menu up / down, select, back, home page | Built (Ctrl + knob did this from 2026-12-08 to 2026-12-24) |
 | Fn+Backspace | Back / exit submenu (same as Fn+Esc; added after the owner got stuck in the System info submenu) | Tested on hardware (owner 2026-12-07) |
 | Fn+RShift+Del | Nothing (the original keyboard's per-key display; permanently not implemented by owner decision) | - |
 
@@ -66,7 +66,7 @@ Bluetooth battery reporting to the computer, are not yet tested.
 |---|---|
 | Per-key colours from the PC app, shown on a drawn keyboard | Tested on hardware (per-key colours on all keys, shifts and underglow) |
 | Keyboard picture: put your own photo at `pc-app/assets/keyboard_photo.png` and the keys sit over it | Built, not yet hardware-tested |
-| Colour wheel in the PC app's Lighting page, plus Save | Built, not yet hardware-tested |
+| Hue, saturation and brightness on the PC app's Key lights page, plus Save | Built, not yet hardware-tested |
 | Fn+Up / Fn+Down: RGB brightness | Tested on hardware (basic) |
 | Effect change (Fn+]) | Tested on hardware (basic) |
 | Hue (Fn+P / Fn+;), saturation (Fn+[ / Fn+'), effect speed (Fn+Left / Fn+Right), on/off (Fn+\) | Built, not yet hardware-tested |
@@ -82,7 +82,7 @@ Bluetooth battery reporting to the computer, are not yet tested.
 
 - **Split Space** (three space switches as separate keys): stored in the keyboard. Tested on hardware.
 - **Split Left Shift, Split Right Shift, Split Backspace, ISO-Enter:** PC app options that redraw the board. Kept in the app only. Built, not yet hardware-tested.
-- **Remapping:** VIA-compatible. A VIA-style web configurator reads values back; the PC app's Keyboard tab writes a key change as soon as you click a code. Built, not yet hardware-tested for writes.
+- **Remapping:** VIA-compatible. A VIA-style web configurator reads values back; the PC app's Keymap page writes a key change as soon as you click a code. Built, not yet hardware-tested for writes.
 - **Knob:** volume by default; the screen menu with Ctrl held. Knob keys per layer are set in the PC app. Built.
 - **Media keys** on Fn+F7 to F12 (previous, play/pause, next, mute, volume down, volume up) and display brightness on Fn+F1 / F2. Built, not yet hardware-tested.
 
@@ -100,16 +100,25 @@ Set in the PC app, stored in the keyboard, working over USB, Bluetooth and 2.4 G
 | [Combos](advanced-keys.md) | Two keys together send something else (8) | Tested on hardware |
 | [Program profiles](program-profiles.md) | Key replacements that change with the program in front (app watches the active window; keyboard does it on USB, the app types them on the PC over Bluetooth / 2.4 GHz) | Built, not tested |
 | [Key overrides](advanced-keys.md) | Modifier + key sends something else, e.g. Shift+Backspace = Delete (8) | Tested on hardware |
-| Save automatically | Optional setting: Advanced keys, Macros and SOCD are written to the keyboard as you edit | Built, tested in the app only |
+| [Game mode](game-mode.md) | Fn+G, or by itself when a game is in front: no Windows key, no combos or tap dance, 2.4 GHz link stays awake, SOCD per game | Built, not tested on hardware |
+| [Smooth steering](smooth-steering.md) | The driving keys work an Xbox controller: the wheel turns gradually, with a precision key, pedals, buttons, settings per game and less steering at high speed; cable only | Built, not tested on hardware |
+| [Switch health](switch-health.md) | Presses and contact bounces per key on a coloured keyboard; a key that types double is filtered by itself | Built, not tested on hardware |
+| [Cat mode](cat-mode.md) | A paw on the keys locks the keyboard; both Shift keys unlock it | Tested on hardware (owner 2026-12-24, basic use) |
+| [Save what you just typed](macros.md#save-what-you-just-typed) | Fn+M turns the last keys into a macro, Fn+comma plays it; off until switched on | Tested on hardware (owner 2026-12-24, basic use) |
+| [Macros with blanks](macros.md#blanks) | A macro stops where you type something yourself, Tab goes on | Built, not tested on hardware |
+| [Two jobs on one key](mod-tap.md) | Letter when tapped, Ctrl or a layer when held, timed by how you type | Built, not tested on hardware |
+| Earlier keymaps | The app keeps every keymap change on the PC; compare and put back on Backup and history | Built, tested in the app only |
+| [Battery log](battery-log.md) | The keyboard records its battery level; the app shows a graph, the time left and the use per day | Built, not tested on hardware |
+| Settings backup | Everything you set on the keyboard in one file (Backup and history); the app also saves one before a keyboard update and before a restore, in your user folder under `OpenZoom\backups`. Use the cable: over Bluetooth the macros are left out | Tested in the app only |
+| Save automatically | Optional setting: everything the save bar lists is written to the keyboard as you edit | Built, tested in the app only |
 
 ## PC app (OpenZoom, Windows 11)
 
 - Upload images and GIFs, check the preview, and send weather and time to the screen (see Screen above).
-- **Keyboard tab:** keymap editor over USB, lighting, and (on the Settings page) USB polling rate, debounce and timers. Built, not yet hardware-tested for writes.
-- **Layout:** a sidebar with four pages (Screen, Keyboard, Weather, Settings). The Keyboard page has Keymap, Lighting (Effects and Per-key colours) and Tool. Built.
+- **Look and menu (version 1.1):** five areas with 21 pages, a flat quiet look in light and dark, one drawing of the keyboard for keys, lights and switch health, one Save and one Undo, changed keys with *Put back*, and a plain sentence wherever the cable is needed. Tested with a stand-in keyboard only; see [ux-redesign.md](ux-redesign.md).
 - **Keybinding from the app:** rebinding a key and the weather icons work on the owner's keyboard (owner 2026-12-07).
 - **Auto-connect:** connects when the cable is plugged in and drops when it is pulled. Can be switched off. Built.
-- **System monitor:** CPU and GPU temperature, fan speed and network speed are sent to the screen's system info page (Settings > System monitor). CPU temperature and fans need the optional elevated sensor helper (LibreHardwareMonitor, scheduled task `OpenZoom Sensors`, one Windows prompt to install); without administrator rights the app says so and everything else keeps working. Built; how the screen scales the fan and network values is not verified.
+- **System monitor:** CPU and GPU temperature, fan speed and network speed are sent to the screen's system info page (Screen pages > System information). CPU temperature and fans need the optional elevated sensor helper (LibreHardwareMonitor, scheduled task `OpenZoom Sensors`, one Windows prompt to install); without administrator rights the app says so and everything else keeps working. Built; how the screen scales the fan and network values is not verified.
 - **Tray (Windows):** notification-area icon, closing the window hides it there, only one copy runs, optional Start with Windows (per-user, starts hidden). The tray basics work on the owner's PC; the tray menu clicks and Start with Windows are not yet tested.
 - **Linux:** a hidraw backend exists, written without a Linux machine; **not tested on real Linux** ([linux.md](linux.md)).
 - **Settings:** UI scale (75 to 200 %), dark / light / system theme, default GIF speed, weather refresh and units (display only), screen clock sync, system monitor, startup options, resizable window. Built.

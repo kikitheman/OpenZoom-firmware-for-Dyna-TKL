@@ -45,8 +45,10 @@ freezing it (`zd_trace.c`).
 
 ## Behaviours worth knowing
 - **VIA keeps its own keymap copy.** Keys changed in `keymap.c` do not appear on a keyboard whose flash already holds a VIA
-  keymap. `ZD_KEYMAP_VERSION` in `zd_tune.c` forces a one-time reset to the built-in keymap; **raise it whenever `keymap.c`
-  changes.**
+  keymap. `ZD_KEYMAP_VERSION` in `zd_tune.c` says which version it holds; **raise it whenever `keymap.c`
+  changes** and add a step to `zd_tune_keymap_check()` that gives saved keymaps the new keys (only where the owner put nothing).
+  Without such a step the saved keymap is reset. QMK itself drops the saved keymap, macros and settings at every new build date;
+  `via_init_kb()` keeps them from version 10 on. This only holds while their place in the EEPROM stays the same.
 - **Command keys** (Left Shift + Right Shift + B / N) only act while both Shift keys are physically held (`IS_COMMAND` in
   `config.h`): after a reset a Shift could stay pressed on the host side, and typing "b" then jumped to DFU.
 - **Tool page** (`zd_tune.c`): USB polling rate (1 to 8 kHz; at High Speed only 1/2/4/8 kHz exist, other values round down;
