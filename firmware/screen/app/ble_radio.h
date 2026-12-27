@@ -218,13 +218,16 @@ static void bhk_rtos_hook(uint32_t a, uint32_t b) { // the stock leaves this hoo
     OPT_HALF &= (uint16_t)~0x100u;
 }
 // Flash is written or erased: the radio code is in the flash, so the radio interrupt must not run. The kernel catches up afterwards.
+__attribute__((used)) static volatile uint8_t bhk_flash; // the flash is being written: no code can be read from it
 static void bhk_flash_begin(void) {
+    bhk_flash = 1;
     if (ble_state == BLE_RUN && !ble_held) {
         REG(0xE000E180UL) = 1u; // clear-enable: interrupt 0 (the radio)
         ble_held          = 1;
     }
 }
 static void bhk_flash_end(void) {
+    bhk_flash = 0;
     if (ble_held) {
         ble_held          = 0;
         REG(0xE000E100UL) = 1u;

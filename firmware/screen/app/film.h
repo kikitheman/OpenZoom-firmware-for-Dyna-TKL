@@ -549,6 +549,14 @@ TH_CODE static void fm_all(void) { // the display shows something else
     }
 }
 
+// Another theme, perhaps at the same address: its film begins at the first picture. The number of the old one's may be beyond its end.
+TH_CODE static void fm_forget(void) {
+    fm.film = 0;
+#ifdef TH_SCENE
+    sc.b = 0;
+#endif
+}
+
 TH_CODE static void fm_open(const uint8_t *film) { // its picture is in the memory
     if (fm.film == film) {
         return;

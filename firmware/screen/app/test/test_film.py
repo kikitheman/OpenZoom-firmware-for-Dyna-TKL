@@ -91,6 +91,22 @@ def test_damaged_films_do_no_harm(made):
                 pass                              # the preview may give up
 
 
+def test_a_shorter_film_takes_the_place_of_a_longer_one(made, tmp_path):
+    """It begins at its first picture, though it lies at the same address as the one before (that stopped a screen on 2026-12-26)."""
+    d, data, host, run = made
+    pics = b"".join(scene(i) for i in range(3))
+    (tmp_path / "in.rgb").write_bytes(pics)
+    assert run(d / "pack.exe", tmp_path / "in.rgb", tmp_path / "b.ozf", 30, 100).returncode == 0
+    names = {"long": data, "short": (tmp_path / "b.ozf").read_bytes()}
+    for name, f in names.items():
+        (tmp_path / name).write_bytes(T.Theme(widgets=[T.Widget(T.T_BACKDROP, flags=T.B_FILM, pic=f)]).build())
+    out = []
+    for first, steps in (("short", 0), ("long", 12)):
+        assert run(host, tmp_path / first, "--then", tmp_path / "short", steps, tmp_path / "out").returncode == 0
+        out.append((tmp_path / "out").read_bytes())
+    assert out[0] == out[1] and len(out[0]) == 9 * 2 * W * H
+
+
 def test_header(made):
     d, data, _, _ = made
     assert film.length(data) == len(data) and film.frames_rate(data) == (N, 30)

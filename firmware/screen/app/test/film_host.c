@@ -69,6 +69,24 @@ static int      level(uint16_t a, uint16_t b) { // the largest difference in one
     int r = abs((a >> 11) - (b >> 11)), g = abs((a >> 5 & 63) - (b >> 5 & 63)) / 2, u = abs((a & 31) - (b & 31));
     return r > g ? (r > u ? r : u) : g > u ? g : u;
 }
+// film_host THEME --then NEXT STEPS OUT: NEXT takes the place of THEME after so many steps, and what the display shows then
+static int then(const char *next, int steps, const char *to, uint32_t size) {
+    struct th_state s;
+    th_state_basic(&s, 0, 87, 1, 5, 1, 0, 36000, 2026, 12, 25, 5);
+    th_use(img, size);
+    th_page_paint(0);
+    th_draw(&s, 0, 1);
+    for (; steps; steps--) memset(sent, 0, sizeof sent), fm_refresh(&s, 0, 2, 16667, 0);
+    FILE *f = fopen(next, "rb"), *out = fopen(to, "wb");
+    size = (uint32_t)fread(img, 1, size, f); // not larger than the first
+    if (!th_valid(img, size)) return 3;
+    th_use(img, size);
+    th_page_paint(0);
+    th_draw(&s, 0, 1);
+    for (int k = 0; k < 9; k++) memset(sent, 0, sizeof sent), fm_refresh(&s, 0, 2, 16667, 0), fwrite(lcd, sizeof lcd, 1, out);
+    fclose(out);
+    return 0;
+}
 int main(int argc, char **argv) {
     FILE *f = argc > 1 ? fopen(argv[1], "rb") : 0, *check = 0, *dump = 0;
     int   damage = 0;
@@ -81,6 +99,7 @@ int main(int argc, char **argv) {
     if (fread(img, 1, size, f) != size) return 2;
     fclose(f);
     if (!th_valid(img, size)) { printf("not a valid theme\n"); return 3; }
+    if (argc > 5 && !strcmp(argv[2], "--then")) return then(argv[3], atoi(argv[4]), argv[5], size);
     th_use(img, size);
     struct th_state s;
     th_state_basic(&s, 0, 87, 1, 5, 1, 0, 10 * 3600 + 24 * 60 + 40, 2026, 12, 25, 5);

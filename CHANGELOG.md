@@ -30,6 +30,7 @@ A new app window built around your keyboard, a new look and menu on the screen, 
 - **Films as theme backgrounds**, about half a minute at up to 60 pictures a second, and themes up to 9.25 MB (it was 2).
 - **Live parts in themes:** figures, signs and lights that come and go by themselves over a film, with the time, a notification, Caps Lock or the weather.
 - **A new clock**, milled from metal, as the first page while you have no theme: silver with the look Glass, gunmetal with Calm.
+- **[built]** **The screen restarts itself after a crash**, and shows the built-in clock after three crashes in a row ([how](docs/screen-restart.md)).
 - **Smoother:** 60 pictures a second on the cable, 47 on battery; heavy themes draw about twice as fast.
 - **Uploads are much faster**, and an update of the screen sends only what is new.
 

@@ -1121,7 +1121,7 @@ TH_CODE static void pc_pages_drop(void) {
 _Static_assert(NT_RAM + 18u * PC_PAGE_MAX <= 0x1100E000UL, "the notifications must fit the RAM");
 #include "notif_read.h" // reading the notifications one by one (command 0x7C, Fn+Enter)
 
-TH_CODE static void pc_page_command(const uint8_t *p, uint32_t n) {
+UP_FAR static void pc_page_command(const uint8_t *p, uint32_t n) {
     uint8_t  cmd = up_cmd, status = 0;
     if (cmd == 0x7C) {
         nt_command(p, n);
@@ -1210,7 +1210,7 @@ TH_CODE static void handle_ext(uint8_t cmd, const uint8_t *p, uint16_t n) {
         int changed = th_bmask != mask;
         if (n >= 11 && (p[10] & 0x80u) && (p[10] & 3u) < 3u && (p[10] & 3u) != th_look) { // the look of the built-in pages
             th_look = p[10] & 3u;
-            theme_changed |= th_img == th_default || ml_is(0); // the built-in clock is another one
+            theme_changed |= th_img == th_default || ml_is(0) ? 2u : 0u; // the built-in clock is another one
             mn_want = (uint8_t)((mn_want & 15u) | th_look << 4);
             mn_save = changed = 1;
         }
@@ -1509,10 +1509,57 @@ static void uart_rx_poll(void) {
 #define UART0_IRQ 9u
 static void (*vtab[32])(void) __attribute__((section(".vtab")));
 
+#ifdef BLE
+#define CRASH_CODE TH_FAR_CODE
+#include "crash.h"
+#define CRASH_AT ((volatile uint32_t *)(0x1100E000UL - 4u * CRASH_WORDS)) // the end of the RAM: free in every build (screen_ble.ld)
+static struct crash crash;
+TH_CODE static void clk_normal(void);
+__attribute__((section(".hi.text"), noinline)) static void fl_switch(uint32_t mode, uint32_t cap);
+
+TH_FAR_CODE __attribute__((used)) static void crash_end(uint32_t pc) { // interrupts off, on a fresh stack
+    uint32_t n = crash_note(CRASH_AT, &crash, ms_now, pc, REG(0xE000ED28UL), REG(0xE000ED38UL));
+    clk_normal();
+    if (fl_mode) {
+        fl_switch(0, 0); // as before an update: what the boot ROM knows
+    }
+    for (uint32_t i = n < CRASH_SLOW ? 0u : 300u; i; i--) {
+        delay_ms(100);
+    }
+    __asm__ volatile("dsb" ::: "memory");
+    REG(0xE000ED0CUL) = 0x05FA0004UL | (REG(0xE000ED0CUL) & 0x700u);
+    for (;;) {
+    }
+}
+
+// Every fault, and what "cannot be" (low_ram.h). In RAM: the flash may be busy. Then it waits until that has ended (2 s at 48 MHz) and leaves no note.
+__attribute__((naked)) static void fault_stop(void) {
+    __asm__ volatile("mrs r3, primask\n cpsid i\n"
+                     "mov r0, lr\n"
+                     "cmn lr, #32\n" // an exception (else it was called, and lr says from where)
+                     "bcc 1f\n"
+                     "mov r1, sp\n"
+                     "sub r1, r1, #0x11000000\n"
+                     "cmp r1, #0xDF00\n" // is the stack in the RAM?
+                     "bhi 1f\n"
+                     "ldr r0, [sp, #24]\n"
+                     "1: ldr r1, =__ble_stack_top\n mov sp, r1\n"
+                     "ldr r1, =bhk_flash\n ldrb r1, [r1]\n"
+                     "orrs r1, r3\n"
+                     "bne 2f\n"
+                     "ldr r1, =crash_end\n bx r1\n"
+                     "2: mov r1, #0x2000000\n"
+                     "3: subs r1, #1\n bne 3b\n"
+                     "ldr r1, =0xE000ED0C\n ldr r0, =0x05FA0004\n dsb\n str r0, [r1]\n"
+                     "4: b 4b\n"
+                     ".ltorg\n");
+}
+#else
 static void fault_stop(void) {
     for (;;) {
     }
 }
+#endif
 
 TH_CODE static void irq_rx(int on) {
     __asm__ volatile("cpsid i" ::: "memory");
@@ -1996,6 +2043,10 @@ TH_CODE static void handle_fast(const uint8_t *p, uint16_t n) {
         send_reply(0x78, 0, low_has | (uint32_t)low_swaps << 16);
         return;
     }
+    if (p[1] == 0xF2 && n >= 3 && p[2] >= 0xE4 && p[2] <= 0xE7) { // the crash before this start (crash.h): how many in a row, where, why, address
+        send_reply(0x78, 0, (&crash.n)[p[2] & 3u]);
+        return;
+    }
     if (p[1] == 0xF2 && n >= 3) {
         send_reply(0x78, 0, mn_command(p[2]));
         return;
@@ -2215,6 +2266,12 @@ TH_FAR_CODE static void look_peek(void) {
 }
 #endif
 TH_CODE static void load_theme(void) {
+#ifdef BLE
+    if (crash.n >= CRASH_MANY) {
+        th_use(0, 0); // it crashed again and again: the built-in clock
+        return;
+    }
+#endif
     if (!th_valid(FL_PTR(THEME_ADDR), THEME_AREA) && th_valid(FL_PTR(THEME_OLD), THEME_OLD_AREA)) {
         th_use(FL_PTR(THEME_OLD), THEME_OLD_AREA); // sent before the areas moved (oza_upload.h)
         return;
@@ -2623,6 +2680,9 @@ TH_CODE __attribute__((noinline)) static void cpu_idle(void) {
 // The start-up and the main loop run from flash (1 KB of RAM back). They only call the flash erase and write functions,
 // which stay in RAM and return when the flash is readable again.
 TH_CODE __attribute__((noinline)) static void app(void) {
+#ifdef BLE
+    crash_read(CRASH_AT, &crash); // before the self-test writes over it
+#endif
     uart_puts("v5A");
     uart_keep_slow_divider();
     clock_setup();
@@ -2765,6 +2825,11 @@ TH_CODE __attribute__((noinline)) static void app(void) {
         hz_task();
 #endif
         if (theme_changed) {
+#ifdef BLE
+            if (theme_changed & 1u) {
+                crash.n = 0; // another theme: it gets its chance
+            }
+#endif
             theme_changed = 0;
             load_theme();
             if (page > th_page_total()) {

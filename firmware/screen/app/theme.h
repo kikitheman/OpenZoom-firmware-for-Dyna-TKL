@@ -535,6 +535,9 @@ TH_CODE static int ml_is(uint32_t page) { // the page is this clock
 }
 #endif
 #endif
+#ifdef TH_FILM
+static void fm_forget(void);
+#endif
 // Uses img if it is a valid theme, else the built-in one. Everything is drawn again at the next th_draw.
 TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
     if (!img || !th_valid(img, area)) {
@@ -568,6 +571,9 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
         th_drawn[i].hash = 0;
         th_drawn[i].w    = 0;
     }
+#ifdef TH_FILM
+    fm_forget();
+#endif
 }
 
 // Pages of the theme in use, the built-in system page included.
