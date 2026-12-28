@@ -352,7 +352,7 @@ static void ble_pmu_setup(void) {
     if (!br_frspim(1, 0x72, 1, 1, 0, 0)) {
         ble_pmu_fail++;
     }
-} // the IO supply switch (0x08 bit 3) is on already: ble_psram_up
+} // the IO supply switch (0x08 bit 3) is on already: ble_power_first
 
 // ---------------------------------------------------------------- the PSRAM (2 MB at 0x22000000) for the album cover
 // The set-up psram_test proved on the owner's module (docs/screen-psram.md sections 2 and 6), plus the IO supply switch. Data only: never code, never
@@ -386,8 +386,8 @@ static const struct {
     {0x24, 0xFFFFFFFFUL, COVER_RAM},    // the window's address
     {0x00, 1u, 1u},                     // enable
 };
-__attribute__((noinline)) static int ble_psram_up(void) { // 1 = the commands went through; the cover's sum checks the data
-    br_pm(0x08, 0, 0x08); // IO supply switch (ble_pmu_setup, later, changes other bits of this register only)
+TH_FAR_CODE static int ble_psram_up(void) { // 1 = the commands went through; the cover's sum checks the data
+    br_pm(0x08, 0, 0x08); // IO supply switch (on since ble_power_first; ble_pmu_setup changes other bits of this register only)
     REG(SYS_BASE + 0x04) |= 0x20u;
     REG(SYS_BASE + 0x10) |= 0x04000000u;
     REG(SYS_BASE + 0x28) = (REG(SYS_BASE + 0x28) & ~0x00FFFFFFUL) | 0x00CCCCCCUL; // PC0 to PC5
@@ -404,6 +404,33 @@ __attribute__((noinline)) static int ble_psram_up(void) { // 1 = the commands we
         REG(BR_PSRAM + br_q_setup[i].off) = (REG(BR_PSRAM + br_q_setup[i].off) & ~br_q_setup[i].clr) | br_q_setup[i].set;
     }
     return 1;
+}
+
+// Not every module's PSRAM is ready 10 us after its supply is switched on, with the rest of the power set-up still to come: one stopped dead soon after its
+// first page (docs/screen-psram.md section 2). So all of the supplies first, then the display's start, then the PSRAM, and it counts as working only if it
+// gives back what was written.
+TH_FAR_CODE static void ble_power_first(void) {
+    ble_pmu_setup();
+    br_pm(0x08, 0, 0x08);
+}
+TH_FAR_CODE static int ble_psram_start(void) {
+    for (uint32_t n = 0; n < 3u; n++) {
+        br_delay_us(2000); // as psram_test
+        if (!ble_psram_up()) {
+            continue;
+        }
+        uint32_t bad = 0;
+        for (uint32_t i = 0; i < 256u; i++) {
+            REG(COVER_RAM + 4u * i) = i * 0x9E3779B1u;
+        }
+        for (uint32_t i = 0; i < 256u; i++) {
+            bad |= REG(COVER_RAM + 4u * i) ^ i * 0x9E3779B1u;
+        }
+        if (!bad) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------- the controller's memory, callbacks and hooks

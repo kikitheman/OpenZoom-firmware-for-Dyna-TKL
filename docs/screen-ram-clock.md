@@ -190,6 +190,11 @@ the firmware area is read in up to four modes, fastest first: 96 MHz / 2 with fo
 and two. In each, all 16 capture delays are tried against the checksum of the slow reads. Two neighbouring delays must work; the middle of the
 widest range is taken and must pass four more times: twice at 96 MHz, once with the CPU at 48 MHz and once at 16. If no mode passes, the slow set-up stays.
 
+**After a crash the slow set-up stays, too** (`self_test`), until the next start without a crash before it. A second module (2026-12-28, issue 1) passed the test
+with delays 2 and 3 in mode 1 at one start (`0C21`) and 1 and 2 in mode 3 at another (`0613`). With the fast reads on it crashed once on an instruction the
+image holds right (pc 0x10029450, CFSR 0x00010000): probably a wrong read (**I**). More neighbouring delays cannot be asked for: the owner's module has the same two.
+The test reads the first 0x26000 bytes only, and that instruction lies behind them.
+
 **Erase and write** (owner's request) also stay at the fast clock. The ROM's routines send them on one line. A chunk that does not read back right is
 repeated in the slow set-up and counted (`0x63 00 07`).
 

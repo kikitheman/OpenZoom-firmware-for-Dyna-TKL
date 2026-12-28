@@ -10,7 +10,9 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
-Nothing yet.
+### Screen
+- **Fixed:** on some screen modules version 1.1.0 stopped soon after its first page. The power set-up now comes before the extra memory is started, and that memory is checked before it is used. **[built]**
+- **After a crash the screen reads its flash the slow, safe way** until the next normal start: on some modules the fast way passes its test and goes wrong later. **[built]**
 
 ## v1.1.0 (Release 1.1)
 

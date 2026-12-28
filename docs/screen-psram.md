@@ -43,6 +43,11 @@ general PMU set-up (`pmu_sub_init`) writes registers 0x09 and 0x0B, not 0x08. Wh
 (the ROM has not run its later start-up stages; the stock firmware has run its whole PMU set-up) is **U**. The test image reads the
 register first, sets bit 3 only if it is clear, and reports which of the two happened (info bits 1 and 2): that answers the question.
 
+**A second module needs the power set-up first (2026-12-28, issue 1).** Release 1.1.0 switched the supply on 10 us before the first PSRAM command and did the
+rest of the PMU set-up only when the radio started. A second user's module stopped dead soon after the first page: no interrupts, no fault. With the whole
+PMU set-up first, 2 ms before the first command (as in the test images) and a check that 256 words come back, it starts and runs at 96 MHz (`ble_power_first`,
+`ble_psram_start` in `ble_radio.h`). Which of the two differences matters is **U**: they were not tried one by one.
+
 **Why the test image skips step 2:** it is about the flash controller, not the PSRAM, and changing the flash's reference clock
 while our own code runs from flash is the one thing here that could break instruction fetch. Nothing in the PSRAM path needs
 it (V: the PSRAM controller has its own clock enables and reference select in step 4). Whether the stock firmware needs step 2 for

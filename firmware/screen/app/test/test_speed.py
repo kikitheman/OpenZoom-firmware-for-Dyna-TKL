@@ -20,11 +20,11 @@ def gcc():
     pytest.skip("no gcc for the PC")
 
 
-def build(name, folder):
+def build(name, folder, *more):
     cc = gcc()
     exe = str(folder / (name + ".exe"))
     env = dict(os.environ, PATH=os.path.dirname(cc) + os.pathsep + os.environ.get("PATH", ""))
-    r = subprocess.run([cc, "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-o", exe, os.path.join(HERE, name + ".c")],
+    r = subprocess.run([cc, "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", *more, "-o", exe, os.path.join(HERE, name + ".c")],
                        capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
     return exe

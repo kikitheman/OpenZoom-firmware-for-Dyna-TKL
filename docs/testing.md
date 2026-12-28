@@ -54,6 +54,8 @@ one owner's keyboard (one unit), basic use. Test IDs (W1, B1, ...) are used in t
 | L6 | Image upload through the keyboard (USB passthrough) | Tested on hardware (negative) | module ignores uploads over the link; parked ([investigation-usb-upload.md](investigation-usb-upload.md)) |
 | L7 | Brightness / dimming | Works on the owner's keyboard (2026-12-15, Fn+F3 / Fn+F4, first steps of 10 %, then 5 % steps) | OpenZoom screen firmware, command 0x77, PWM on PA4; slider in the Theme tab, Fn+F3 / Fn+F4: [screen-brightness.md](screen-brightness.md) |
 | L8 | Long-term stability | Untested | |
+| L9 | Screen firmware's start: power set-up before the PSRAM, PSRAM read back | Tested on hardware (one module, not the owner's) | 2026-12-28, issue 1: a module that stopped dead with 1.1.0 starts and runs at 96 MHz. Not yet tried on the owner's module |
+| L10 | Slow flash reads after a crash | Implemented | on the PC only (`test_start.py`) |
 
 ## RGB
 | ID | Item | Level | Notes |
