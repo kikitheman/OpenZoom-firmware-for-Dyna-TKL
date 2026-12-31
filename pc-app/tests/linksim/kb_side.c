@@ -27,6 +27,7 @@ void sdStop(SerialDriver *d) {
 }
 bool zw_usb_power(void) { return true; }
 bool zd_perkey_hid(uint8_t *d, uint8_t n) { (void)d; (void)n; return false; }
+void zd_layerlight_own(bool now) { (void)now; }
 bool zd_audio_hid(uint8_t *d, uint8_t n) { (void)d; (void)n; return false; }
 bool zd_prov_host_frame(uint8_t *f, uint16_t n) { (void)f; (void)n; return true; }
 void zd_prov_forwarded(const uint8_t *f, uint16_t n) { (void)f; (void)n; }

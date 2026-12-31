@@ -62,6 +62,7 @@ freezing it (`zd_trace.c`).
 ## Tests
 - `tests/debounce`: C program that compares the debounce fast path with a reference over millions of random scans.
 - `tests/scan`: electrical RC-model test of the fast matrix reader (`zd_matrix.c`); a model, not a measurement.
+- `tests/socd`, `tests/layerlight`: key pairs and lighting per layer, the firmware's own code on the PC; the first lines of each file say how to build it.
 - `pc-app/tests`: `python -m pytest` (protocol helpers, VIA, layout, weather, tray, sensors).
 
 ## CI builds and release files
