@@ -336,6 +336,10 @@ static void self_test(void) {
             oza_disconnected(&b);
         }
         CHECK(oza_lock_left(&b, now + 30000) == 20);
+        oza_disconnected(&b);
+        oza_poll(&b, now + 60000); // over and forgotten: half a turn of the clock later nobody is locked out again
+        CHECK(oza_connect(&b, now + 0x80000000u + 60000u) == 1 && !b.locked);
+        oza_disconnected(&b);
     }
 
     // 7. idle: no HELLO request in 30 s, or no OPEN within 5 s of the HELLO, ends the connection (no lockout)

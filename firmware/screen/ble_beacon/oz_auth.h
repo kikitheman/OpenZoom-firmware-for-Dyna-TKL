@@ -440,6 +440,9 @@ static void oza_tx_pump(struct oza *a) {
 // The main loop calls this often. Sends what waits, then works on received chunks (one frame at most per call, and not while a reply is still
 // being sent, so there is never more than one reply in flight).
 static void oza_poll(struct oza *a, uint32_t now) {
+    if (a->lock_until && !oza_before(now, a->lock_until)) {
+        a->lock_until = 0; // over: 24 days later it would look like the future again and lock the radio for as long
+    }
     if (!a->connected) {
         return;
     }
