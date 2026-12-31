@@ -154,6 +154,7 @@ static bool        replaying;   // a key kept back runs through the keyboard now
 static bool        trigger;     // the first key kept back was looked at already
 static uint8_t     t_back, t_at, t_mods, t_down; // Backspaces left, next stroke, modifiers of the owner, key held by us
 static uint32_t    t_time, t_ok;
+static uint8_t     t_host; // the host it is typed on
 static keyrecord_t waiting[AC_WAITING];
 static uint8_t     w_at, w_n;
 
@@ -168,8 +169,13 @@ static void hold_back_first(const keyrecord_t *r) {
     w_n++;
 }
 
+static uint8_t host(void) {
+    return zw_output_is_wireless() ? zw_radio_channel() : ZW_CH_USB;
+}
+
 static void start(void) {
     typing = true;
+    t_host = host();
     t_back = word.back;
     t_at   = 0;
     t_down = 0;
@@ -215,6 +221,7 @@ static void type_step(void) {
 
 static void type_task(void) {
     if (!typing && !w_n) return;
+    if (typing && t_host != host()) stop(); // the cable was pulled or another host chosen: the rest does not belong there
     bool air = zw_output_is_wireless();
     if (timer_elapsed32(t_time) < (air ? AC_GAP_AIR_MS : AC_GAP_USB_MS)) return;
     if (air && !radio_tx_idle()) {

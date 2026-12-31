@@ -17,6 +17,7 @@ unsigned char ee[4096];
 BaseFlash     EFLD1;
 static uint32_t last_key;
 static bool     air, busy, game, caps;
+static uint8_t  channel = 1;
 static uint8_t  mods, weak, sent_mods;
 static bool     down[256];
 static char     screen[400];
@@ -33,6 +34,7 @@ void     send_keyboard_report(void) { sent_mods = mods | weak; }
 bool     is_caps_word_on(void) { return false; }
 led_t    host_keyboard_led_state(void) { return (led_t){caps}; }
 bool     zw_output_is_wireless(void) { return air; }
+uint8_t  zw_radio_channel(void) { return channel; }
 bool     radio_tx_idle(void) { return !busy; }
 bool     zd_appmap_replaces(const keyrecord_t *r) { (void)r; return false; }
 bool     zd_extras_overrides(uint8_t k, uint8_t m) { (void)k; (void)m; return false; }
@@ -269,6 +271,27 @@ int main(int argc, char **argv) {
     busy = false;
     pass(100);
     for (int i = 0; i < 256; i++) assert(!down[i]);
+    air = false;
+    tap(KC_ENT);
+    screen[at = 0] = 0;
+
+    // another host in the middle of a correction gets nothing of the rest
+    for (int kind = 0; kind < 2; kind++) {
+        air = kind;
+        tap(KC_ENT);
+        screen[at = 0] = 0;
+        type("brb");
+        key(KC_SPC, true);
+        key(KC_SPC, false);
+        while (!at || strlen(screen) >= 3) pass(1);
+        assert(typing);
+        int was = at;
+        if (kind) channel = 2;
+        else air = true;
+        pass(500);
+        assert(!typing && !w_n && at <= was + 1); // the space of the owner, nothing else
+        for (int i = 0; i < 256; i++) assert(!down[i]);
+    }
     air = false;
     tap(KC_ENT);
     screen[at = 0] = 0;
