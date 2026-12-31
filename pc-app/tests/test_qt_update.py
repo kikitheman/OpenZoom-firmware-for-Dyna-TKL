@@ -85,7 +85,7 @@ def test_keyboard_flow_asks_twice_and_flashes_only_after_the_second_yes(app, ub,
     assert ub.kbStage == "idle" and log == []
     ub.kbCheck()
     assert pump(app, lambda: ub.kbStage == "found")
-    assert "v9.9 (pre-release)" in ub.kbText and log == []          # nothing downloaded before the first yes
+    assert "v9.9 (beta, for testing)" in ub.kbText and log == []          # nothing downloaded before the first yes
     ub.kbFlash()
     assert ub.kbStage == "found"                      # cannot jump to flashing
     ub.kbDownload()
@@ -315,4 +315,42 @@ def test_updates_and_recovery_pages_follow_the_stages(app, window):
     backend.nav.go("updates")
     pump(app, seconds=0.3)
     assert "Use this backup" not in texts()
+    assert not warnings
+
+
+def test_the_app_download_and_the_beta_switch(app, window, monkeypatch, tmp_path):
+    win, backend, warnings = window
+    ub = backend.updateb
+    asked = []
+    r = {**REL, "tag_name": "v9.9-beta.1", "assets": REL["assets"] + [{"name": "OpenZoomTKLToolbox-v9.9-beta.1-windows.zip"}, {"name": "OpenZoomTKLToolbox-v9.9-beta.1-windows.zip.sha256"}]}
+    monkeypatch.setattr(U, "latest_release", lambda: r)
+    monkeypatch.setattr(U, "fetch_app", lambda rel, folder, prog: asked.append(folder) or str(tmp_path / "App.zip"))
+    monkeypatch.setattr(ub, "downloads", lambda: "DL")
+    backend.nav.go("updates")
+    ub.appDownload()                                                # nothing was found yet
+    assert asked == []
+    ub.appCheck()
+    assert pump(app, lambda: ub.appStage == "found") and "(beta, for testing)" in ub.appText and "You have" in ub.appText
+    ub.appDownload()
+    assert pump(app, lambda: ub.appStage == "done") and asked == ["DL"] and "App.zip" in ub.appText and str(tmp_path) not in ub.appText
+
+    def walk(o):
+        yield o
+        for c in o.childItems():
+            yield from walk(c)
+    page = lambda: next((o for o in walk(win.contentItem()) if o.objectName() == "beta" and o.isVisible()), None)
+    assert pump(app, page)
+    pad = next(o for o in walk(win.contentItem()) if o.property("lead") is not None and "newest app" in str(o.property("lead")))
+    pad.setProperty("at", 2)
+    pump(app, seconds=0.5)
+    assert any(o.objectName() == "appCheck" and o.isVisible() for o in walk(win.contentItem()))
+    if os.environ.get("OZ_SHOTS"):
+        win.grabWindow().save(os.path.join(os.environ["OZ_SHOTS"], "beta.png"))
+    # switching betas off forgets the beta that was found or downloaded for the keyboard
+    settings.update(beta_releases=True)
+    ub._kb_rel = r
+    ub._set("kb", stage="ready", tag="v9.9-beta.1", text="x")
+    ub._kb_files = ("d", "b", "c")
+    backend.set("beta_releases", False)
+    assert ub.kbStage == "idle" and ub._kb_files is None
     assert not warnings

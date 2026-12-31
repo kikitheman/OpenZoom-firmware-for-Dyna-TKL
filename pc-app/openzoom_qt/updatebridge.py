@@ -31,6 +31,7 @@ def register(engine, backend, kbd):
     b = UpdateBridge(kbd)
     engine.rootContext().setContextProperty("updater", b)
     backend.updateb = b
+    backend.settingChanged.connect(b.setting)
     return b
 
 
@@ -50,6 +51,10 @@ class UpdateBridge(QObject):
         self._kb = dict(stage="idle", text="", tag="", note="", digest="", file="")
         self._kb_rel = None
         self._kb_files = None              # (dfu, bin, digest)
+        # app card
+        self._app = dict(stage="idle", text="", tag="", file="")
+        self._app_rel = None
+        self._app_path = ""
         # screen card
         self._sc = dict(stage="idle", text="", tag="", note="", digest="", file="", frac=0.0, step=-1, ok=True, saved=False)
         self._sc_rel = None
@@ -77,9 +82,9 @@ class UpdateBridge(QObject):
         return t
 
     def _set(self, card, **kv):
-        now = self._kb if card == "kb" else self._sc
+        now = {"kb": self._kb, "sc": self._sc, "app": self._app}[card]
         if "stage" in kv and kv["stage"] != now.get("stage"):
-            applog.write("update", "%s: %s %s" % ("keyboard" if card == "kb" else "screen", kv["stage"], kv.get("text") or ""))
+            applog.write("update", "%s: %s %s" % ({"kb": "keyboard", "sc": "screen", "app": "app"}[card], kv["stage"], kv.get("text") or ""))
         now.update(kv)
         self.changed.emit()
 
@@ -149,9 +154,8 @@ class UpdateBridge(QObject):
                 return
             self._kb_rel = rel
             tag = rel.get("tag_name", "?")
-            kind = " (pre-release)" if rel.get("prerelease") else ""
-            self._set("kb", stage="found", tag=tag, text="Newest release: %s%s. Download it, check its checksum, and then ask before flashing? "
-                      "Nothing is changed on the keyboard yet." % (tag, kind))
+            self._set("kb", stage="found", tag=tag, text="Newest release: %s%s.%s Download it, check its checksum, and then ask before flashing? "
+                      "Nothing is changed on the keyboard yet." % (tag, U.beta_mark(rel), U.older_note(rel)))
         self._bg(U.latest_release, done)
 
     @Slot()
@@ -237,6 +241,97 @@ class UpdateBridge(QObject):
                 self._set("kb", stage="failed", text="Flashing did not finish. Keep the keyboard in flash mode and try again "
                           "(or follow How to flash).\n\n" + out[-800:])
         self._bg(job, done, "oz-qt-kbflash")
+
+    # ------------------------------------------------------------ the app itself
+    @Slot(str)
+    def setting(self, key):
+        """Beta releases were switched on or off: what was found before may not be wanted any more."""
+        if key != "beta_releases" or self._busy:
+            return
+        self._kb_rel, self._kb_files, self._app_rel = None, None, None
+        if self._kb["stage"] in ("found", "ready"):
+            self._set("kb", stage="idle", text="", tag="", digest="")
+        if self._app["stage"] == "found":
+            self._set("app", stage="idle", text="", tag="")
+        if self._sc["stage"] in ("found", "ready") and not self._sc_restore:
+            self._sc_rel, self._sc_path = None, None
+            self._set("sc", stage="idle", text="", tag="", digest="")
+
+    @Property(str, notify=changed)
+    def appStage(self):
+        return self._app["stage"]           # idle checking found downloading done failed
+
+    @Property(str, notify=changed)
+    def appText(self):
+        return self._app["text"]
+
+    @Slot()
+    def appCheck(self):
+        if self._busy:
+            return
+        self._app_rel = None
+        self._set_busy(True)
+        self._set("app", stage="checking", text="Looking for the newest release...", tag="")
+
+        def fn():
+            rel = U.latest_release()
+            return rel, U.find_app(rel)[0]["name"]
+
+        def done(r, err):
+            self._set_busy(False)
+            if err:
+                self._set("app", stage="failed", text=str(err))
+                return
+            self._app_rel, name = r
+            tag, how = r[0].get("tag_name", "?"), U.app_state(r[0])
+            says = {"newer": "You have %s.", "same": "You already have it.", "older": "It is older than the one you have (%s)."}[how]
+            self._set("app", stage="found", tag=tag, file=name, text="Newest release: %s%s. %s" % (tag, U.beta_mark(r[0]), says % U.__version__ if "%" in says else says))
+        self._bg(fn, done)
+
+    def downloads(self):
+        from PySide6.QtCore import QStandardPaths
+        return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation) or os.path.expanduser("~")
+
+    @Slot()
+    def appDownload(self):
+        """The new app as a zip in the Downloads folder, checked. The user unpacks and starts it."""
+        if self._busy or self._app["stage"] != "found" or not self._app_rel:
+            return
+        rel, tag = self._app_rel, self._app["tag"]
+        self._set_busy(True)
+        self._set("app", stage="downloading", text="Downloading %s..." % tag)
+        said = [-1]
+
+        def prog(a, b):
+            p = 100 * a // b
+            if p != said[0]:
+                said[0] = p
+                self._back.emit(lambda: self._set("app", text="Downloading %s... %d%%" % (tag, p)))
+
+        def done(path, err):
+            self._set_busy(False)
+            if err:
+                self._set("app", stage="failed", text=str(err))
+                return
+            self._app_path = path
+            self._set("app", stage="done", text="Downloaded and checked: %s, in your Downloads folder. Unzip it to a new folder, quit this app and start "
+                      "OpenZoomTKLToolbox.exe there. Your settings stay." % os.path.basename(path))
+            self.appShow()
+        self._bg(lambda: U.fetch_app(rel, self.downloads(), prog), done)
+
+    @Slot()
+    def appShow(self):
+        """The downloaded file in the file manager."""
+        path = self._app_path
+        if not path or not os.path.exists(path):
+            return
+        if sys.platform == "win32":
+            import subprocess
+            subprocess.Popen('explorer /select,"%s"' % os.path.normpath(path))
+        else:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
 
     # ------------------------------------------------------------ screen firmware card
     @Property(str, notify=changed)
@@ -402,7 +497,7 @@ class UpdateBridge(QObject):
             rel, asset = r
             self._sc_rel = rel
             tag = rel.get("tag_name", "?")
-            kind = " (pre-release)" if rel.get("prerelease") else ""
+            kind = U.beta_mark(rel)
             self._set("sc", stage="found", ok=True, tag=tag, file=asset["name"],
                       text="Newest release: %s%s. File: %s. Download it and check its checksum? "
                       "Nothing is changed on the keyboard or the screen yet." % (tag, kind, asset["name"]))

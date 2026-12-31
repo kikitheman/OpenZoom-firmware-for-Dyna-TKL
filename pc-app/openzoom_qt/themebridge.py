@@ -1185,6 +1185,13 @@ class ThemeBridge(QObject):
             return "Screen firmware: %s was installed by this app." % (tag or "a release")
         return "Screen firmware: the app has not installed or checked it yet."
 
+    @Slot()
+    def forgetFirmware(self):
+        """Another choice of releases: what GitHub said before does not count."""
+        self._fw_info, self._fw_err = None, ""
+        settings.update(screen_check_at=0)
+        self.fwChanged.emit()
+
     @Slot(bool)
     def checkFirmware(self, force):
         """Ask GitHub (in the background) for the newest screen firmware; once a day unless forced or switched off."""

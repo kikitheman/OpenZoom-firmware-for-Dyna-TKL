@@ -13,14 +13,18 @@ import urllib.request
 import zipfile
 import zlib
 
-from . import release_sig
+from . import __version__, release_sig, settings
 
 REPO = "kikitheman/OpenZoom-firmware-for-Dyna-TKL"
-API = "https://api.github.com/repos/%s/releases?per_page=10" % REPO
+API = "https://api.github.com/repos/%s/releases?per_page=50" % REPO
 DFU_ID = "2e3c:df11"
 FLASH_ADDR = "0x08000000"
 BIN_NAME = "openzoom_tkl_dyna.bin"
 BIN_MIN, BIN_MAX = 20_000, 200_000  # sanity limits for a firmware image (the real one is about 70 KB)
+# Files of a beta have names of their own: apps up to 1.1.1 take the newest release, betas included, and must find nothing to flash there
+# (tools/make_release_package.sh, release.yml). Do not give a beta the names without "beta".
+FLASHER = re.compile(r"-windows-flasher(-beta)?\.zip$")
+APP_ZIP = re.compile(r"OpenZoomTKLToolbox-[\w.\-]+-windows\.zip")
 UA = {"User-Agent": "OpenZoomTKL-Toolbox", "Accept": "application/vnd.github+json"}
 
 
@@ -34,12 +38,34 @@ def _get(url, timeout=30):
         return r.read()
 
 
-def newest_release(releases):
-    """First published release (pre-releases count; drafts never)."""
-    for r in releases:
-        if not r.get("draft"):
-            return r
-    return None
+def version_key(tag):
+    """Orders version names: v1.1.1 < v1.1.2-beta.1 < v1.1.2-beta.2 < v1.1.2. A name that is no version comes before all."""
+    m = re.fullmatch(r"v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.\-]+))?", str(tag or "").strip())
+    if not m:
+        return (), 0, ()
+    nums = tuple(int(x) for x in m.group(1).split("."))
+    pre = tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in (m.group(2) or "").split(".")) if m.group(2) else ()
+    return nums + (0,) * (4 - len(nums)), int(not pre), pre
+
+
+def is_beta(rel):
+    """Marked as a pre-release on GitHub, or named like one."""
+    return bool(rel.get("prerelease")) or "-" in str(rel.get("tag_name") or "")
+
+
+def beta_mark(rel):
+    return " (beta, for testing)" if is_beta(rel) else ""
+
+
+def allowed(releases, beta=None):
+    """The published releases this user wants, newest version first. beta: with the pre-releases; None: as set on the Updates page."""
+    if beta is None:
+        beta = settings.get("beta_releases")
+    return sorted((r for r in releases if not r.get("draft") and (beta or not is_beta(r))), key=lambda r: version_key(r.get("tag_name")), reverse=True)
+
+
+def newest_release(releases, beta=None):
+    return next(iter(allowed(releases, beta)), None)
 
 
 def latest_release():
@@ -52,11 +78,19 @@ def latest_release():
     return rel
 
 
+def older_note(rel):
+    """For a keyboard or screen update: "" or a warning that this goes back (after beta releases were switched off, for example)."""
+    if version_key(rel.get("tag_name")) >= version_key(__version__):
+        return ""
+    return (" It is older than this app (%s). Going back can put the keymap on its default; the app saves your settings to a file first, "
+            "restore them from there." % __version__)
+
+
 def find_assets(rel):
     """(zip asset, checksum asset) of the Windows flasher zip, or raise."""
     by_name = {a["name"]: a for a in rel.get("assets", [])}
     for name, a in by_name.items():
-        if name.endswith("-windows-flasher.zip") and name + ".sha256" in by_name:
+        if FLASHER.search(name) and name + ".sha256" in by_name:
             return a, by_name[name + ".sha256"]
     raise UpdateError("This release has no Windows flasher zip with a checksum file.")
 
@@ -151,6 +185,50 @@ def prepare(rel, workdir, progress=None):
     if not BIN_MIN <= size <= BIN_MAX:
         raise UpdateError("The firmware image has an odd size (%d bytes). Nothing was flashed." % size)
     return found["dfu-util.exe"], binp, got
+
+
+def find_app(rel):
+    """(zip asset, checksum asset) of the Windows app, or raise."""
+    by_name = {a["name"]: a for a in rel.get("assets", [])}
+    for name, a in by_name.items():
+        if APP_ZIP.fullmatch(name) and name + ".sha256" in by_name:
+            return a, by_name[name + ".sha256"]
+    raise UpdateError("This release has no app with a checksum file.")
+
+
+def app_state(rel):
+    """How the app of this release compares with the one that runs: newer, same or older."""
+    a, b = version_key(rel.get("tag_name")), version_key(__version__)
+    return "newer" if a > b else "same" if a == b else "older"
+
+
+def fetch_app(rel, folder, progress=None):
+    """The app zip, checked, in `folder`. -> its path. Never replaces another file, and the running app stays as it is."""
+    asset, sasset = find_app(rel)
+    want = checksum(rel, asset, sasset)
+    base = asset["name"][:-4]
+    try:
+        os.makedirs(folder, exist_ok=True)
+        for n in range(1, 100):
+            path = os.path.join(folder, base + (" (%d)" % n if n > 1 else "") + ".zip")
+            if not os.path.exists(path):
+                break
+            if sha256_file(path) == want:
+                return path                                  # already there
+        else:
+            raise UpdateError("The folder is full of older downloads of this file.")
+        part = path + ".part"
+        try:
+            download(asset["browser_download_url"], part, progress)
+            if sha256_file(part) != want:
+                raise UpdateError("The downloaded app does not match its checksum. It was deleted.")
+            os.replace(part, path)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+    except OSError as e:
+        raise UpdateError("Could not save the app (%s)." % type(e).__name__)
+    return path
 
 
 def _run(args, timeout):

@@ -594,7 +594,7 @@ class KeyboardSection(ttk.Frame):
                 messagebox.showerror("Update firmware", str(e))
                 return
             tag = rel.get("tag_name", "?")
-            kind = " (pre-release)" if rel.get("prerelease") else ""
+            kind = U.beta_mark(rel) + U.older_note(rel)
             if not messagebox.askyesno(
                     "Update firmware",
                     "Newest release: %s%s\n\nDownload it, check its checksum, and then ask before flashing?\n"

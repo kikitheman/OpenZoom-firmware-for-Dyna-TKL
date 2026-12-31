@@ -16,6 +16,8 @@ def test_the_newest_release_that_has_themes():
     old = {"assets": [_asset("OpenZoom-themes-v1.1.0.zip"), _asset("OpenZoom-themes-v1.1.0.zip.sha256")]}
     releases = [{"draft": True, "assets": old["assets"]}, {"assets": [_asset("OpenZoomTKLToolbox-v1.1.1-windows.zip")]}, old]
     assert themepack.find(releases)[0] is old
+    beta = {**old, "tag_name": "v1.2.0-beta.1", "prerelease": True}
+    assert themepack.find([beta] + releases, beta=False)[0] is old and themepack.find([beta] + releases, beta=True)[0] is beta
     with pytest.raises(updater.UpdateError):
         themepack.find(releases[:2])
 

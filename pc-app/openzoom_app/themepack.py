@@ -16,11 +16,9 @@ NAME = re.compile(r"OpenZoom-themes-.+\.zip$")
 MAX_ZIP = 200_000_000
 
 
-def find(releases):
-    """(release, zip asset, checksum asset) of the newest published release with themes."""
-    for rel in releases:
-        if rel.get("draft"):
-            continue
+def find(releases, beta=None):
+    """(release, zip asset, checksum asset) of the newest release with themes that this user wants (updater.allowed)."""
+    for rel in updater.allowed(releases, beta):
         by = {a["name"]: a for a in rel.get("assets", [])}
         for name, a in by.items():
             if NAME.match(name) and name + ".sha256" in by and a.get("size", 0) <= MAX_ZIP:

@@ -53,7 +53,7 @@ class ScreenUpdate:
             messagebox.showerror(TITLE, str(e))
             return
         tag = rel.get("tag_name", "?")
-        kind = " (pre-release)" if rel.get("prerelease") else ""
+        kind = U.beta_mark(rel)
         if not messagebox.askyesno(TITLE, "Newest release: %s%s\nFile: %s\n\nDownload it and check its checksum?\n"
                                    "Nothing is changed on the keyboard or the screen yet." % (tag, kind, asset["name"])):
             tab.set_status("Idle", "Update cancelled")

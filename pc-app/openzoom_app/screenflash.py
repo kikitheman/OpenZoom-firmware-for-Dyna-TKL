@@ -29,7 +29,7 @@ CHUNK = 0x10000                  # piece size of the full backup
 KEYS = (0xFFB000, 0xFFD000)      # the Bluetooth key store: the keyboard never reads it out (zd_screen_rom.c)
 FULL_PREFIX = "screen_full_backup_"
 TAG = b"OpenZoom screen firmware v5"     # in every image of ours (firmware/screen/app/screen.c, fw_tag)
-ASSET = re.compile(r"^openzoom_screen_[\w.\-]+\.bin$")
+ASSET = re.compile(r"^(beta_)?openzoom_screen_[\w.\-]+\.bin$")     # beta_: older apps must not find it, see updater.FLASHER
 HID_ID = 0x2C
 RESTART_CMD, RESTART_WORD = 0x7E, b"\x00TOROM5A"
 RESTART_WAIT_S = 4.0             # no greeting by then: the screen does not restart by itself
@@ -105,6 +105,8 @@ def update_state(installed_sha, installed_tag, info):
         return "unknown", "Screen firmware: not checked yet. The newest release has %s; press Update screen firmware... to check and install it." % tag
     if installed_sha == sha:
         return "current", "Screen firmware: up to date (%s)." % (installed_tag or tag)
+    if U.version_key(tag) < U.version_key(installed_tag):
+        return "current", "Screen firmware: %s, newer than the newest release you get (%s)." % (installed_tag, tag)
     return "newer", "Newer screen firmware available: %s. Press Update screen firmware... to install it." % tag
 
 
