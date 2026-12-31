@@ -17,6 +17,9 @@ OpenZoom is built on, and interoperates with, the following work. Full licence t
 | Pillow | Secret Labs AB, Fredrik Lundh, Jeffrey A. Clark and contributors | MIT-CMU (HPND) | PC app image conversion |
 | darkdetect | Alberto Sottile | BSD-3-Clause | PC app dark-mode detection |
 | tkinterdnd2 (bundles the tkdnd Tcl extension, see below) | Philippe Gagné and contributors | MIT | PC app drag and drop (optional) |
+| LibreOffice autocorrect lists | LibreOffice contributors, https://github.com/LibreOffice/core | MPL-2.0 | Word lists for auto-correct. **Not included**; the PC app downloads one when the user adds it |
+| codespell dictionary | codespell contributors, from English Wikipedia, https://github.com/codespell-project/codespell | CC BY-SA 3.0 | As above. **Not included** |
+| QMK keyboard layout tables (`quantum/keymap_extras`) | QMK contributors | GPL-2.0-or-later | `pc-app/openzoom_app/aclayouts.py` is made from them by `tools/make_aclayouts.py` |
 | psutil | Jay Loden, Dave Daeschler, Giampaolo Rodola and contributors | BSD-3-Clause | PC app system monitor (network, sensors) |
 | pytest | pytest-dev | MIT | Tests (development only) |
 | PyInstaller | PyInstaller contributors | GPL-2.0-or-later with a bootloader exception | Build tool for the Windows exe (not part of the source) |

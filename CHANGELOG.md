@@ -14,7 +14,11 @@ Nothing yet.
 
 ## v1.1.2
 
+### Keyboard
+- **Auto-correct**, off until you switch it on: typos are corrected when the word ends, on every computer. Fn+A switches it, Backspace right after a correction takes it back. It rests in game mode, while steering, with SOCD cleaning, and after shortcuts and arrows. See [docs/autocorrect.md](docs/autocorrect.md). Not on the Hall Effect board. **[built]**
+
 ### PC app
+- **Keys > Auto-correct:** word lists for many languages from LibreOffice and codespell, downloaded when you add them, or from your own file; own words, text shortcuts and words to leave alone, with import and export; 32 keyboard layouts; programs where it rests, and password fields where Windows says so. Words go to the keyboard over the cable only and never into the log. **[built]**
 - **Themes are a separate download:** *Download* on the Theme page gets them from GitHub. They stay when you update the app. **[built]**
 - **Fixed:** saving to the keyboard failed until the app was started again, after the keyboard had connected anew by itself (for example when the Xbox controller was switched on or off, or after the PC slept). The app now opens the keyboard again and sends the setting once more. **[built]**
 - **A detailed log:** openzoom.log now holds every command to the keyboard with its answer and time, every job and its errors, settings changes and pages. Left out, so that the log can be shared: typed and macro texts, keys held down, key press counts, screen data, radio addresses, programs in use, file paths and names you gave. Up to 10 MB in two files. **[built]**

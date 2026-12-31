@@ -94,6 +94,7 @@ Removed 2026-12-07: the Space+Z / Space+X sleep-time choice while plugging in th
 | Fn+N | NKRO on / off | On by default and after a factory reset. The N key flashes green (now on) or red (now off) for 0.5 s. Saved by QMK. Same as LShift+RShift+N. **[HW]** (K2); whether more than 6 keys arrive over Bluetooth or 2.4 GHz is untested |
 | Fn+Win | Windows key lock on / off | QMK `GU_TOGG`, saved. **[HW]** (K3) |
 | Fn+G | Game mode on / off | The G key flashes green (on) or red (off) for 0.5 s. Overrides what the PC app chose until another program comes to the front. See [game-mode.md](game-mode.md). **[HW]** basic |
+| Fn+A | Auto-correct on / off | A flashes green (on) or red (off). Needs words from the PC app first. An update gives this key only if you had nothing on it. See [autocorrect.md](autocorrect.md). **[built]** |
 | Fn+B | Lock the keyboard | Red lights; hold both Shift keys for 1 s to unlock. See [cat-mode.md](cat-mode.md). **[built]** |
 | Fn+M | Save what you just typed as macro 15 | Off until switched on in the app (Macros page). M flashes green (saved) or red (off, nothing to save, no room, or your own macro is there). See [macros.md](macros.md). **[HW]** basic |
 | Fn+, | Play macro 15 | **[built]** |

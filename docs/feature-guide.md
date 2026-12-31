@@ -99,6 +99,7 @@ The key flashes green while it connects and blue while it pairs. Plugging in the
 | Fn+G | Game mode on (green) or off (red) |
 | Fn+Win | Windows key on or off, also outside games |
 | Fn+J | Steering on or off, see chapter 6 (*not tested in a game*) |
+| Fn+A | Auto-correct on or off (*not tested*) |
 | Fn+B | Lock the keyboard (*this key not tested*). Hold both Shift keys for a second to unlock it |
 | Fn+M, Fn+comma | Save what you just typed; type it again. Off until you switch it on |
 | Fn+N | Any number of keys at once: on (green, default) or off (red). Off only for old devices that do not understand it |
@@ -194,6 +195,13 @@ Other keys and other lights while a certain program is in front. The app has to 
 
 - Up to 24 keys at once, on Base only. Nothing is saved on the keyboard.
 - **Also over Bluetooth and 2.4 GHz** (default on): there the app replaces the keys on the computer, also those of other keyboards. Some games ignore that. The lights change with the cable only.
+
+### Auto-correct
+
+- The keyboard corrects typos when a word ends (*not tested on a keyboard yet*). Add a word list for your language, send it over the cable, switch it on. Backspace right after a correction takes it back.
+- **Own words and shortcuts**: `brb` can become "be right back". **Words to leave alone** are never touched.
+- It rests in game mode, while steering or SOCD cleaning is on, and with the Windows app running also in chosen programs and password fields (not every program says so).
+- Sources, licences, limits and privacy: [autocorrect.md](autocorrect.md).
 
 ### Key lock
 

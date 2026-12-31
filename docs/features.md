@@ -107,6 +107,7 @@ Set in the PC app, stored in the keyboard, working over USB, Bluetooth and 2.4 G
 | [Game mode](game-mode.md) | Fn+G, or by itself when a game is in front: no Windows key, no combos or tap dance, 2.4 GHz link stays awake, SOCD per game | Fn+G and the Windows key tested on hardware (owner 2026-12-27); the rest built |
 | [Smooth steering](smooth-steering.md) | The driving keys work an Xbox controller: the wheel turns gradually, with a precision key, pedals, buttons, settings per game and less steering at high speed; cable only | Controller shows up in Windows; not tested in a game |
 | [Switch health](switch-health.md) | Presses and contact bounces per key on a coloured keyboard; a key that types double is filtered by itself | Tested on hardware (owner 2026-12-25; the newer, calmer limits are not) |
+| [Auto-correct](autocorrect.md) | Corrects typos at the end of a word; lists for 18 languages and variants from open sources, own words, text shortcuts; off until switched on (Fn+A or the app) | Built; tested on the PC only |
 | [Cat mode](cat-mode.md) | A paw on the keys locks the keyboard; both Shift keys unlock it | Tested on hardware (owner 2026-12-24, basic use) |
 | [Save what you just typed](macros.md#save-what-you-just-typed) | Fn+M turns the last keys into a macro, Fn+comma plays it; off until switched on | Tested on hardware (owner 2026-12-24, basic use) |
 | [Macros with blanks](macros.md#blanks) | A macro stops where you type something yourself, Tab goes on | Built, not tested on hardware |

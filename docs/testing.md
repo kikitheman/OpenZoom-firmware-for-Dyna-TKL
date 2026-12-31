@@ -154,6 +154,12 @@ The logic of all three runs on the PC in `tests/game`, `tests/steer` and `tests/
 | MA2 | Fn+M after a pause of 6 s, and over a macro made by hand: red, nothing changed | [built] |
 | MA3 | A macro with two blanks: Tab goes on, Esc ends it, normal Tab afterwards | [built] |
 | MT1 | Caps Lock as "CAPS / Ctrl": taps, Ctrl+C, and fast typing around it | [built] |
+| AC1 | Fn+A flashes green, red; an own word is corrected at space and at a full stop, over USB, Bluetooth and 2.4 GHz, also while typing on fast | [built] |
+| AC2 | Backspace right after a correction brings the typed word back; the next Backspace deletes normally | [built] |
+| AC3 | "brb" becomes a sentence of 100 characters over Bluetooth with no letter lost | [built] |
+| AC4 | Nothing is corrected in game mode, with SOCD or steering on, in a chosen program, and in the password field of a browser | [built] |
+| AC5 | Accents are right with the owner's own Windows layout | [built] |
+| AC6 | Sending lists while typing: no key lost or stuck; words are still there after a replug; a factory reset erases the own words | [built] |
 | UP2 | Update from the build before: own keymap, macros and settings are still there, Fn+B, Fn+M and Fn+comma work | [built] |
 
 The logic runs on the PC in `tests/smart` (with the real debounce code) and `tests/debounce`.
