@@ -86,15 +86,18 @@ static uint8_t zw_keyboard_leds(void) {
 #define ROOM_WAIT_MS 200 // a radio that takes nothing for this long is not waited for again until it has taken something
 static void make_room(void) {
     static bool stuck;
-    if (radio_tx_room() > ROOM_KEPT) {
-        stuck = false;
-        return;
-    }
-    uint32_t start = timer_read32();
-    while (!stuck && radio_link() == ZW_LINK_UP && radio_tx_room() <= ROOM_KEPT) {
-        radio_task();
+    uint32_t    start = timer_read32();
+    while (radio_tx_room() <= ROOM_KEPT && radio_link() == ZW_LINK_UP) {
+        uint8_t before = radio_tx_room();
+        radio_task(); // also when stuck, once: a macro does not come back to the main loop, so nothing else would send
+        if (radio_tx_room() > before) {
+            stuck = false;
+            start = timer_read32();
+            continue;
+        }
+        if (timer_elapsed32(start) >= ROOM_WAIT_MS) stuck = true;
+        if (stuck) return;
         wait_us(100);
-        stuck = timer_elapsed32(start) >= ROOM_WAIT_MS;
     }
 }
 
@@ -151,6 +154,7 @@ static void zw_send_extra(report_extra_t *r) {
         usb_driver->send_extra(r);
         return;
     }
+    make_room(); // a macro can hold media keys too
     if (r->report_id == REPORT_ID_SYSTEM) {
         uint8_t d = r->usage & 0xFF;
         radio_send(ZW_FRAME_SYSTEM, &d, 1);
