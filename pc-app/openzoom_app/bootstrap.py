@@ -20,11 +20,11 @@ def ensure():
     root.withdraw()
     if os.name != "nt":  # Linux distributions block pip in the system Python (PEP 668)
         messagebox.showerror("OpenZoomTKL Toolbox - missing packages",
-                             "Install the requirements in a virtual environment:"+BS+"n"+BS+"n"
-                             "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"+BS+"n"+BS+"nSee docs/linux.md.")
+                             "Install the requirements in a virtual environment:\n\n"
+                             "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt\n\nSee docs/linux.md.")
         return False
     if not messagebox.askyesno("OpenZoomTKL Toolbox - first run",
-                               "Required packages (bleak, pillow) are missing."+BS+"n"
+                               "Required packages (bleak, pillow) are missing.\n"
                                "Install them now? (needs internet, takes a minute)"):
         return False
     exe = sys.executable
