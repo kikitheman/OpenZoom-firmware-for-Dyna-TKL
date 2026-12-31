@@ -244,10 +244,14 @@ unsigned char zd_shifts_held(void) {
 }
 
 // After a reset the Shifts sometimes stay pressed in software although no Shift key is
-// down (cause not found). Release a Shift that no physical Shift key is holding.
+// down (cause not found). Release a Shift that nothing holds. Only while no key at all is down: Shift may also lie on another
+// key (Caps Lock remapped, Mod-Tap, a macro of the PC app), and there it must last as long as that key is held.
 static void stuck_shift_task(void) {
     static uint32_t last;
     if (timer_elapsed32(last) < 250) return;
+    for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
+        if (matrix_get_row(row)) return;
+    }
     last         = timer_read32();
     uint8_t drop = 0;
     if ((get_mods() & MOD_BIT(KC_LSFT)) && !left_shift_down()) drop |= MOD_BIT(KC_LSFT);
