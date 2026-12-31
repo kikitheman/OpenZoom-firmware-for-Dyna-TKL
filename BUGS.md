@@ -1,0 +1,275 @@
+# Bug hunt: OpenZoom firmware and PC app
+
+Checked: branch `screen-smooth-themes-zfpb3g` at `9650d0a` (1.1.2-beta.1). No source code was changed. No keyboard was connected, so nothing was flashed or written.
+
+**Status words.** *Reproduced*: run on a PC against the real code with a fake keyboard or fake radio module. *Confirmed by code*: traced by reading, not run. *Suspected*: plausible, part of the chain is not proven. Nothing here was seen on the real keyboard.
+
+Paths: `FW` = `firmware/qmk/keyboards/meletrix/zoom_dyna`, `APP` = `pc-app`.
+
+Run the reproductions with `sh bughunt/radio/run.sh` and `QT_QPA_PLATFORM=offscreen python bughunt/repro_app.py`.
+
+## Summary
+
+| ID | Severity | Where | Status | Title |
+|---|---|---|---|---|
+| B1 | High | Firmware | Reproduced | Wireless stops working after about 25 days without a wireless key press |
+| B2 | Medium | Both | Reproduced | Per-program key replacements stay on the keyboard after the app dies |
+| B3 | Medium | Both | Reproduced (restart), Confirmed by code (save) | A program's lighting can replace your own lighting for good |
+| B4 | Medium | App | Reproduced | An interrupted macro save leaves mixed macros that still play |
+| B5 | Medium | App | Reproduced | A damaged settings file is overwritten, losing all app settings |
+| B6 | Low | App | Reproduced | "Saved on the keyboard" while a layer light was still waiting to be sent |
+| B7 | Low | Firmware | Confirmed by code | Changing advanced keys from the app while a combo is held can leave a key stuck |
+| B8 | Low | App | Confirmed by code | With two identical keyboards, a resent write can reach the other one |
+| B9 | Low | App | Confirmed by code | A backup with a wrong value type restores only partly |
+| B10 | Low | Firmware | Confirmed by code | Power loss during Save silently resets a settings block |
+| B11 | Low | Firmware | Confirmed by code | SOCD pairs and replacements can produce the Windows key in game mode |
+| B12 | Low | App | Confirmed by code | "Lighting saved" can follow a failed lighting write |
+| B13 | Low | App | Confirmed by code | Updater leaves download folders; no board check for a keyboard already in DFU |
+| B14 | Low | App | Suspected | A key replaced on the PC can stay down after the lock screen |
+| B15 | Low | Both | Confirmed by code | Downloads are checked for damage, not for who made them (known design) |
+| B16 | Low | Firmware | Confirmed by code | The screen's key counter can freeze after 25 idle days |
+
+No Critical bug was found. No bug was traced to upstream QMK.
+
+## High
+
+### B1. Wireless stops working after about 25 days without a wireless key press
+- **Where:** `FW/wireless_radio.c:282` (`reached`), `:469` (`cmd_start_next`, `last_hid_ms`), `:698` (`tx_pump`, `next_tx_ms`), `:935` and `:1011` (`last_conn_req_ms`), `:941` (`bat_due`).
+- **Root cause:** `reached(now, t)` is `(int32_t)(now - t) >= 0`. A time more than 2^31 ms (24.8 days) old reads as *in the future*. `last_hid_ms` only changes when a key frame is sent by radio, so on the cable it goes stale. Every module command waits for it, including the ones that would reconnect.
+- **Trigger:** the keyboard stays powered and running (for example on the cable, PC on) for more than 24.8 days without sending a key by radio. Then switch to BT or 2.4 GHz.
+- **Expected:** it connects. **Actual:** no command and no key is sent to the module. It recovers by itself only around day 49.7, or after a reset.
+- **Reproduced:** `bughunt/radio/` builds the real `wireless_radio.c`. Day 24: 20 of 20 key frames sent. Day 26 to 40: 0 of 20, 0 commands.
+- **Not proven:** that the keyboard's millisecond timer really runs that long without a reset in your use (deep sleep on battery may differ).
+- **Smallest fix:** at the top of `radio_task`, keep old times from ageing past 60 s:
+  ```c
+  if ((uint32_t)(now - g.last_hid_ms) > 60000u) g.last_hid_ms = now - 60000u;
+  if ((uint32_t)(now - g.last_conn_req_ms) > 60000u) g.last_conn_req_ms = now - 60000u;
+  if ((int32_t)(now - g.next_tx_ms) > 60000 || (int32_t)(g.next_tx_ms - now) > 60000) g.next_tx_ms = now;
+  ```
+  Tried on a scratch copy: 20 of 20 key frames on every day up to 40. Do the same for `bat_due`.
+- **Regression test:** `bughunt/radio/wrap_test.c`, moved into the firmware tests.
+
+## Medium
+
+### B2. Per-program key replacements stay on the keyboard after the app dies
+- **Where:** `APP/openzoom_app/appprofiles.py:210` (`if prof is None and self.applied is None: return False`); the firmware's `FW/zd_appmap.c` has no time limit.
+- **Trigger:** focus a program with replacements, then end the app from Task Manager (or it crashes). Start it again with another program in front.
+- **Expected:** the replacements are gone. **Actual:** they stay until a profiled program is focused and left, or the keyboard is unplugged. They also follow the keyboard to another PC if you switch to wireless while the cable stays in, or use a KVM.
+- **Reproduced:** 4 replacements before the kill, still 4 after the restart.
+- **Fix:** send an empty table once on every connect (`applied = object()` as "unknown"). Better also: the firmware drops the table if the app is silent for some seconds.
+- **Test:** kill and restart the `Engine` against `FakeVia`; expect an empty table on the first tick.
+
+### B3. A program's lighting can replace your own lighting for good
+- **Where:** `APP/openzoom_app/appprofiles.py:161-182` (`sync_light` keeps your lighting only in memory); `APP/openzoom_qt/kbdbridge.py:475` (`saveLighting` saves whatever is in the keyboard now).
+- **Trigger A:** a profile's lighting is on, the app is killed, restarted and the program is focused again. **Trigger B:** press Save on the lighting page, or a lighting key on the keyboard, while a profile's lighting is on.
+- **Expected:** your lighting returns. **Actual:** the profile's colour is taken as yours (A), or written to the keyboard's memory (B).
+- **Reproduced (A):** your hue 10, after restart and leaving the program 200.
+- **Fix:** keep `light_saved` in the settings file until restored; restore the own lighting before any `rgb_save`, then put the profile's back.
+- **Test:** as above, expect hue 10; and `saveLighting` during a profile stores hue 10.
+
+### B4. An interrupted macro save leaves mixed macros that still play
+- **Where:** `APP/openzoom_app/via.py:247-255` (`macro_write`).
+- **Trigger:** unplug, sleep or a transport error between two 28-byte writes. It can also be hit by playing a macro during a save.
+- **Expected:** old or new macros, or none. **Actual:** the first block is new and the rest old, and the last byte is still 0, so the keyboard types the mixture. A mixture of commands could run something you did not write.
+- **Reproduced:** 28 characters of the new text followed by 12 of the old.
+- **Fix:** VIA's own convention: write a non-zero last byte first, then the blocks, then 0 last. The firmware already refuses to play while the last byte is not 0.
+- **Test:** fail after one block; expect `buffer[-1] != 0`.
+
+### B5. A damaged settings file is overwritten, losing all app settings
+- **Where:** `APP/openzoom_app/settings.py:33` (`except Exception: return {}`) with `update()` at `:65`.
+- **Trigger:** `settings.json` is cut short or not valid JSON (power loss, sync program, hand edit). Then any change in the app, including remembering the last page.
+- **Expected:** the damaged file is kept and you are told. **Actual:** it is replaced by a file with one key; profiles and preferences are gone.
+- **Reproduced:** `{'last_page': 'keys'}` is all that is left.
+- **Fix:** on a parse error, rename to `settings.damaged.json` before returning `{}`, and log it. `autocorrect.py:387` already protects its file this way.
+- **Test:** write half a file, call `update`, expect the copy to exist.
+
+## Low
+
+### B6. "Saved on the keyboard" while a layer light was still waiting to be sent
+- **Where:** `APP/openzoom_qt/kbdbridge.py:549-561`; queue at `_ll_next` / `_ll_flush`.
+- **Trigger:** change two layer lights quickly and press Save before the first write ends.
+- **Actual:** the save runs before the second write. The app shows both as saved; the keyboard kept one. **Reproduced.**
+- **Fix:** run Save only after the light queue is empty. **Test:** `layer_light_save_race` in `bughunt/repro_app.py`.
+
+### B7. Changing advanced keys while a combo is held can leave a key stuck
+- **Where:** `FW/zd_extras.c:75` (`combos_build` overwrites `cmb[]`, which holds each combo's running state), called from `rebuild()` at `:137`.
+- **Trigger:** hold a combo, and the app writes any advanced-key entry at that moment.
+- **Actual:** the combo loses `active`, so its release is never sent. Narrow timing; not run.
+- **Fix:** release active combos before rebuilding (`clear_keyboard()` is enough). **Test:** host test: press combo, set an entry, release, expect an empty report.
+
+### B8. Two identical keyboards: a resent write can reach the other one
+- **Where:** `APP/openzoom_app/hid_win.py:66` (`find_raw_path` takes the first match), used again at `:175` and `:204` after a reconnect.
+- **Trigger:** two Dyna keyboards plugged in; the one in use drops off the bus during a save.
+- **Fix:** remember the device path or serial and reopen only that one; warn when there are two.
+- **Test:** a fake path list with two entries in changed order.
+
+### B9. A backup with a wrong value type restores only partly
+- **Where:** `APP/openzoom_app/backup.py:176` (`loads` does not check the values in `tool`), crash at `:259` (`t["lights_s"] // st`).
+- **Trigger:** import a backup edited to `"lights_s": "x"`.
+- **Actual:** keys and lighting are written, then a `TypeError`. **Fix:** check every number in `loads`, before anything is written. **Test:** `loads` must reject it.
+
+### B10. Power loss during Save silently resets a settings block
+- **Where:** single-copy blocks with a checksum, for example `FW/zd_socd.c:46-64`; also extras, smart, layer light, per-key colours.
+- **Actual:** on next start the checksum fails and the block is back to defaults, with no message.
+- **Fix:** report "a settings block was reset" to the app; two copies only if it happens in practice.
+- **Test:** corrupt one byte, expect the flag.
+
+### B11. SOCD pairs and replacements can produce the Windows key in game mode
+- **Where:** `FW/zd_socd.c:147` (`valid_key` allows up to right GUI); `FW/zoom_dyna.c:456` runs SOCD before `zd_game_process` at `:487`.
+- **Trigger:** put GUI in an SOCD pair or as a replacement target, then turn game mode on. Contrived.
+- **Fix:** refuse GUI in `valid_key`. **Test:** `valid_key(KC_LGUI)` is false.
+
+### B12. "Lighting saved" can follow a failed lighting write
+- **Where:** `APP/openzoom_qt/kbdbridge.py:475-486`: `rgb_kept = now` uses the app's values, not what the keyboard holds.
+- **Trigger:** a colour write fails just before Save. **Fix:** read the lighting back after saving. **Test:** fail `rgb_set` once, then save.
+
+### B13. Updater: leftover folders, and no board check for a keyboard already in DFU
+- **Where:** `APP/openzoom_qt/updatebridge.py:172` and `:522` (`mkdtemp`, never removed); `kbFlash` at `:199`.
+- **Actual:** each download stays in the temp folder. A device already in DFU is a generic Artery chip, so the app cannot tell which board it is; the Hall Effect check only knows the last connected keyboard.
+- **Fix:** delete the folder after use; ask the user to confirm the board when starting from DFU.
+
+### B14. A key replaced on the PC can stay down after the lock screen (Suspected)
+- **Where:** `APP/openzoom_app/hostremap.py:100-113`.
+- **Trigger:** hold a key replaced with a modifier and lock Windows; the release happens on the secure desktop and the hook never sees it.
+- **Fix:** release everything held on session lock. Needs a Windows test.
+
+### B15. Downloads are checked for damage, not for who made them
+- **Where:** `APP/openzoom_app/release_key.py:4` (`MODULUS = ""`).
+- The checksum comes from the same release as the file. Anyone who can publish a release can ship firmware. This is a documented choice; signing would close it.
+
+### B16. The screen's key counter can freeze after 25 idle days
+- **Where:** `FW/zd_screen_keep.c:213` (`(int32_t)(now - count_at) < 0`), `count_at` set only at `:218`. The same pattern as B1.
+- **Trigger:** the screen stays on, a count was sent, then no counted key for more than 24.8 days of running time.
+- **Actual:** new counts are not sent until about day 49.7. **Fix:** compare `(uint32_t)(now - last_sent) < COUNT_EVERY_MS`. **Test:** host test with a shifted timer.
+
+## Second pass
+
+Each pattern was searched for again, mainly in the files with few or no findings.
+
+| Pattern | Looked at | Result |
+|---|---|---|
+| Old 32-bit times read as future (B1) | every `(int32_t)(now - t)` in the keyboard and screen sources | one more: B16. The other times are set again before use or guarded by a flag |
+| Temporary state not undone after the app dies (B2, B3) | game mode, auto-correct pause, lamps, theme light | pause and lamps expire by themselves; game mode is turned off at the next start |
+| Multi-step write with no commit mark (B4) | theme light, auto-correct, screen upload, backup restore, key map history | the first three have a commit or checksum; a restore cut off in the middle leaves a partial key map (same as B9, run it again to finish) |
+| "Done" shown though the write may have failed (B6, B12) | settings bridge (`smartbridge.py:108` reads back on failure) | no further case found |
+
+The Windows-only and QML files still could not be run, so this pass is by reading.
+
+## Carried over from earlier work (not re-checked in this pass)
+- A long macro typed while the radio link is not up loses its oldest key frames (`FW/wireless_radio.c:590`, the queue drops the oldest).
+- Unsaved key-light or setting drafts in the app are replaced on reconnect.
+- A key held while the cable or host changes is not sent again.
+- The sensor helper's scheduled task uses Windows defaults (stops on battery, belongs to the admin account that confirmed it).
+- Versions 1.1.0 and 1.1.1 count pre-releases when looking for updates.
+- "SOCD fails most of the time" is still **not explained**. Candidates, none proven: keys with mod-tap or other codes above 0xFF are skipped by SOCD, steering takes over WASD, Caps Word pauses it.
+
+## Phase 1: map
+
+### Commands (32-byte raw HID reports)
+| Command | Bytes | Range / check | Keyboard code | App code |
+|---|---|---|---|---|
+| VIA standard (keymap, encoder, buffer, macros, lighting) | `[id, ...]`, buffers: offset hi, lo, length up to 28 | QMK checks | QMK `via.c` | `via.py` |
+| Custom set / get / save | `[0x07/0x08/0x09, channel 0, value id, sub, payload]`; unknown answers `data[0]=0xFF` | per value id | `zd_tune.c` and the module of each id | `via.py` |
+| id 4 settings | sub 0 USB rate 1..8, 1 debounce ms 0..255, 2 debounce mode, 5 deep sleep, 6 lights, 7 screen, 8 dim, 9 DFU (magic `0xD5`) | range checked | `zd_tune.c` | `via.py` |
+| ids 5, 6, 8 to 15 | SOCD; extras `(type<<4 | index)`; layer light; theme light (begin, data, commit); game; steering; battery log; smart; lamps; auto-correct | see module | `zd_socd.c`, `zd_extras.c`, `zd_autocorrect.c`, ... | `via.py`, `autocorrect.py` |
+| id 7 replacements | sub 0 clear, 1..24 `[row, col, keycode lo, hi]` | keycode not checked; position checked | `zd_appmap.c` | `appprofiles.py` |
+| Per-key colours `0x2A` | info, write, read, save | index and count | `zd_perkey.c` | `perkey` code in the app |
+| Audio `0x2B`, screen boot-loader test `0x2C` | | | `zd_audio.c`, `zd_screen_rom.c` | app |
+| Screen pass-through `0x1C` | `[1]` type, `0x80` = more; `[2..3]` offset; `[4]` seed; `[5]` length up to 24; `[6..7]` CRC; `[8..31]` | screen checks CRC and bounds | `zd_screen_hid.c`, `firmware/screen/app/screen.c` | `oza.py`, `screenflash.py` |
+| Diagnostics `0x1D`-`0x20`, `0x21`-`0x24` (diagnostic builds) | byte offset | bounded | `zd_screen_hid.c` | tools |
+| Bluetooth VIA relay (screen command `0x7D`) | one 32-byte report behind an authenticated link | allow-list: no macros, DFU or reset | `zd_btvia_core.h` | `ble` code in the app |
+
+### Persistent storage
+EEPROM (4096 bytes, wear-levelled): QMK settings, keymap and macros up to 3439; smart 3440 (auto-correct settings at +10); steering 3504; layer light 3540; extras 3560; SOCD 3736; timers 3752; settings 3760; per-key colours 3776; weather 4080. Internal flash sectors: auto-correct 72..103, theme light 104..113, battery log 114..117, health 118..119, wear levelling from 120. Screen: upload area `0x200000`..`0xFF0000`. PC: `settings.json`, auto-correct lists, key map history, battery log, backups.
+
+### Shared state, threads and timers
+- Firmware: one main loop runs keys, radio, screen link and HID; USB and UART interrupts feed queues. No watchdog in release builds. State machines: radio (phases, link, command queue, frame queue), screen link, upload and update, game, steering, auto-correct, cat lock, lamps.
+- App: Qt window thread, one worker thread for keyboard jobs, per-program engine, keyboard hook thread, screen and monitor feeds, Bluetooth link.
+
+### Assumptions that do not hold (mismatches)
+1. The app assumes it will be alive to undo temporary changes; the keyboard keeps them (B2, B3).
+2. The app assumes a save includes everything shown; queued writes may not have arrived (B6, B12).
+3. The app assumes macro writes complete; the keyboard plays whatever is there (B4).
+4. The radio code assumes its time stamps are recent (B1).
+5. Replies: only partly identified by content. Checked: a late or foreign reply is rejected by command and position (`via.py:82-95`), so this holds.
+
+## Phase 2: combined scenarios
+
+Outcome: **bug** = one of the above; **holds (run)** = tested; **holds (read)** = traced in code; **not checked**.
+
+| # | Scenario | Outcome |
+|---|---|---|
+| 1 | 30 days on the cable, then pull it and type on 2.4 GHz | bug B1 (run) |
+| 2 | Same, then switch BT1/2/3 to get it back | bug B1: commands are blocked too (run) |
+| 3 | App killed while a profile is active, then KVM to another PC | bug B2 |
+| 4 | Profile light on, PC crashes, reboot, program auto-starts | bug B3 |
+| 5 | Profile light on, user presses a lighting key on the keyboard | bug B3 |
+| 6 | PC sleeps during a macro save | bug B4 |
+| 7 | Macro key pressed while the app is saving macros | bug B4 |
+| 8 | Power cut during app start-up writes, damaged settings file | bug B5 |
+| 9 | Drag two layer light sliders, press Save, unplug | bug B6 |
+| 10 | Hold a combo, app restores a backup | bug B7 |
+| 11 | Two keyboards, hub reset during a save | bug B8 |
+| 12 | Edited backup imported over Bluetooth | bug B9 (USB and Bluetooth alike) |
+| 13 | Unplug during Save of SOCD pairs | bug B10 |
+| 14 | Game mode on with a GUI pair, rapid left/right | bug B11 |
+| 15 | Lock Windows while holding a replaced key on wireless | B14 (suspected) |
+| 16 | Late VIA reply while the system monitor streams to the screen | holds (read) |
+| 17 | Random upload and update packets with a cancel in between | holds (run, 300,000 packets) |
+| 18 | Damaged animation file, shown on the screen | holds (run, 100,000 inputs) |
+| 19 | Damaged auto-correct block with a good CRC, then typing | holds (run, weak coverage: only 6 corrections) |
+| 20 | Theme zip with `../` paths, update zip with `../` paths | holds (read) |
+| 21 | Auto-correct list with XML entity expansion | holds (read) |
+| 22 | Tap dance changed by the app while held | holds (read) |
+| 23 | App crashes while auto-correct is paused for a program | holds (read): pause ends after 60 s |
+| 24 | App crashes in game mode, restarts | holds (read): restart sends "off"; stays on while the app is dead |
+| 25 | Profile changes while a PC-replaced key is held | holds (read): release uses what was pressed |
+| 26 | Macros typed, then logs sent to someone | holds (read): macro, auto-correct and screen data are redacted |
+| 27 | Sleep and wake with a key held, then host change | carried over (key not sent again) |
+| 28 | Long macro while the radio is still reconnecting | carried over (oldest frames dropped) |
+| 29 | Screen upload, cable pulled half way, plug in again | not checked on the screen side beyond packet fuzzing |
+| 30 | DST change while the screen shows a clock and the PC sleeps | not checked |
+| 31 | 300% DPI on a second monitor with non-ASCII user folder | not checked |
+
+## Phase 3: what was run and what was only read
+
+**Run**
+- `bughunt/radio/`: real radio driver with a fake module (address and undefined-behaviour sanitizers).
+- `bughunt/repro_app.py`: B2, B3 (restart), B4, B5, B6.
+- `bughunt/fuzz_upload.c`, `fuzz_oza.c`, `fuzz_autocorrect.c` with sanitizers: no errors.
+- Release build with `-Wextra -Wshadow`: one warning in this project (`FW/zoom_dyna.c:158`, a comparison that is always false; harmless).
+- `cppcheck` on the keyboard sources: one report at `zd_screen_keep.c:170` (the length test should come before the read; no overrun with the fixed texts used).
+- `pyflakes` on the app: no real error.
+- App tests before this hunt: 940 passed, 105 skipped.
+
+**Only read:** B7 to B15, the protocol map, and the "holds (read)" rows.
+
+## Manual test checklist (real keyboard)
+1. B1: leave it on the cable for 25 days or more, then switch to 2.4 GHz. (Or a test build with a shifted timer: ask first, it must be flashed.)
+2. B2: end the app in Task Manager with a replacement active; type.
+3. B3: with a profile light on, press Save, unplug, replug.
+4. B4: unplug during a macro save; play macro 0.
+5. B7: hold a combo and save advanced keys.
+6. B14: hold a replaced modifier, Win+L, unlock, type.
+7. Sleep, hibernate and USB wake with a key held.
+8. BIOS and boot menu typing; KVM switch with a modifier held.
+9. Battery: low level, charging, sleep and reconnect on all four hosts.
+10. 20 quick plug/unplug cycles while the app is open.
+11. Fast typing during a theme upload over USB.
+12. SOCD on your own setup: note which keys, mode and connection fail.
+
+## Not checked, and why
+- Real hardware: none connected. Timing, USB suspend, radio module behaviour and power loss cannot be faked well.
+- The radio module's own firmware and the 2.4 GHz receiver: closed.
+- Screen firmware beyond the upload and decoder: menus, Bluetooth stack, pairing and key storage were not reviewed line by line.
+- Windows-only code (keyboard hook, tray, Bluetooth, DPI, sensor helper) could not run here.
+- QML layout, high DPI, several monitors, non-English paths, comma decimals.
+- Keyboard packet handlers for the settings channels were read, not fuzzed: they need the whole QMK environment.
+- Lightly read only: `zd_sleep`, `zd_provision`, `zd_xpad`, `zd_batlog`, `zd_steer`, `zd_trace`, `themebridge`, `screenflash`, `weather`, `sysinfo`, `smartbridge`.
+
+## The five fixes to do first
+1. **B1** radio time stamps. Small change, and the keyboard is unusable on wireless without it.
+2. **B4** macro save order. A few lines; stops mixed macros.
+3. **B2** clear replacements on connect.
+4. **B3** keep and restore your own lighting.
+5. **B5** keep a copy of a damaged settings file.
