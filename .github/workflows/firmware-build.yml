@@ -27,8 +27,15 @@ jobs:
         run: |
           APT="sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=120"
           $APT update
-          $APT install -y gcc-arm-none-eabi binutils-arm-none-eabi make git python3-pip dfu-util
-          arm-none-eabi-gcc --version | head -1
+          $APT install -y make git python3-pip dfu-util zstd
+          # the compiler of the releases (qmk_toolchains, gcc 15.2.0). Ubuntu's own is 607 MB from a mirror that once needed 40 minutes for it
+          TC=https://github.com/qmk/qmk_toolchains/releases/download/v15.2.0-1/qmk_toolchains-gcc15.2.0-host_linuxX64.tar.zst
+          mkdir -p "$RUNNER_TEMP/tc" && curl -fsSL --connect-timeout 30 --speed-limit 10000 --speed-time 60 --retry 5 --retry-all-errors "$TC" -o "$RUNNER_TEMP/tc.tar.zst"
+          echo "6b136919e3526f3f373e91f7d011a006e968a3169262d33cf6efa3e6c605c3ca  $RUNNER_TEMP/tc.tar.zst" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/tc.tar.zst" -C "$RUNNER_TEMP/tc"
+          GCC=$(find "$RUNNER_TEMP/tc" -name arm-none-eabi-gcc -type f | head -1)
+          dirname "$GCC" >> "$GITHUB_PATH"
+          "$GCC" --version | head -1
       - name: QMK tree (AT32F405 support, pinned commit)
         run: |
           git clone "$QMK_REPO" qmk
