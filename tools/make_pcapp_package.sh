@@ -25,6 +25,7 @@ if [ -z "$SIGNED_EXE" ]; then
     "$(cygpath -w "$ROOT/tools/OpenZoomToolbox.spec")"
 fi
 [ -f "$DIST/OpenZoomTKLToolbox.exe" ] && [ -d "$DIST/_internal" ] || { echo "no app folder in $DIST"; exit 1; }
+"$PYTHON" "$(cygpath -w "$ROOT/tools/check_pcapp_folder.py")" "$(cygpath -w "$DIST")"
 if [ -n "$BUILD_ONLY" ]; then
   mkdir -p "$OUT/unsigned" && cp "$DIST/OpenZoomTKLToolbox.exe" "$OUT/unsigned/"
   echo "unsigned exe: $OUT/unsigned/OpenZoomTKLToolbox.exe"; exit 0

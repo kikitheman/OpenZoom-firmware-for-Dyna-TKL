@@ -56,6 +56,8 @@ def test_games_and_battery_tabs(app, window):                      # noqa: F811
 
     # a game comes to the front: the keyboard is told once, and the page says so
     g.engine.foreground = lambda: "d:\\steam\\steamapps\\common\\racer\\racer.exe"
+    assert g.state()["auto"] is False                                # never by itself until the user switches it on
+    g.setSwitches(True, True)
     sv._profile_tick()
     wait(app, lambda: ("game", True, 0, False) in via.log and "racer.exe" in g.status)
     assert g.state()["recent"] == ["racer.exe"] and "Game mode on" in g.status

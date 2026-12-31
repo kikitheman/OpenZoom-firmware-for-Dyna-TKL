@@ -5,7 +5,7 @@ hidapi was tried first, but no wheel exists for this Python, so ctypes is used (
 import ctypes as C
 import ctypes.wintypes as W
 import time
-from .via import TransportError, REPORT, foreign
+from .via import TransportError, LostError, Reconnects, REPORT, foreign
 
 VID, PID = 0x5542, 0xC987  # stock ID, still used by the firmware today
 IDS = ((0x5542, 0xC987), (0x1209, 0xCA75), (0xFEED, 0x4846))  # also accepts the pid.codes ID (1209:CA75) the project has requested, and our Hall Effect board (zoom_dyna_he)
@@ -147,7 +147,7 @@ class _Write:
         return good and self.n.value == REPORT + 1
 
 
-class Transport:
+class Transport(Reconnects):
     _mh, _mw = None, ()                                   # write_many: its own handle and its writes, made when first needed
     stuck = False                                         # a write failed on the cable: Windows sends nothing more to the keyboard until it starts anew
 
@@ -164,10 +164,21 @@ class Transport:
         self.wh = _open(path, 0x40000000)
         self.ev = k32.CreateEventW(None, True, False, None)
         if self.rh is None or self.wh is None or not self.ev:
-            self.close()
+            self._release()
             raise TransportError("Cannot open the keyboard (another program may be using it).")
 
     def close(self):
+        self._shut = True
+        self._release()
+
+    def _find(self):
+        return find_raw_path()
+
+    def _open_at(self, path):
+        self._open_handles(path)
+        self._path, self.stuck = path, False
+
+    def _release(self):
         for h in (getattr(self, "rh", None), getattr(self, "wh", None), getattr(self, "ev", None), self._mh, *(w.ev for w in self._mw)):
             if h:
                 k32.CloseHandle(W.HANDLE(h))
@@ -184,7 +195,7 @@ class Transport:
             k32.CloseHandle(W.HANDLE(h))
         if not done:
             return False
-        self.close()
+        self._release()
         end = time.monotonic() + 6                        # it goes away about 2 s after the order and is back 1.3 s later: opened before that, the
         while find_raw_path() and time.monotonic() < end:  # connection would be dead a moment later
             time.sleep(0.05)
@@ -261,13 +272,9 @@ class Transport:
             return d
         return d[1:] if len(d) == REPORT + 1 else d
 
-    def exchange(self, data: bytes) -> bytes:
-        with self._xlock:
-            return self._exchange(data)
-
     def _exchange(self, data: bytes) -> bytes:
         if self.rh is None:
-            raise TransportError("The keyboard is not open.")
+            raise LostError("The keyboard is not open.")
         self._drain()
         rd = _Read(self)  # queued before the write, so the answer cannot be missed
         out = b"\x00" + data
@@ -276,14 +283,14 @@ class Transport:
             rd.result(0)
             if self.stuck and self.revive():
                 raise TransportError("The connection to the keyboard got stuck and was started again. Please try once more.")
-            raise TransportError("Write to the keyboard failed (was it unplugged?).")
+            raise LostError("Write to the keyboard failed (was it unplugged?).")
         end = time.monotonic() + self.timeout
         while True:
             d = rd.result(max(0, end - time.monotonic()))
             if d is None:
                 raise TransportError("The keyboard did not answer.")
             if not d:
-                raise TransportError("Read from the keyboard failed (was it unplugged?).")
+                raise LostError("Read from the keyboard failed (was it unplugged?).")
             d = d[1:] if len(d) == REPORT + 1 else d
             if not foreign(data, d):
                 return d

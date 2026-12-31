@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 
 import pytest
 
@@ -28,14 +29,13 @@ def test_find_none(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX pipes")
 def test_exchange_roundtrip():
     t = H.Transport.__new__(H.Transport)
-    t.timeout, t.fd = 0.5, None
+    t.timeout, t.fd, t._xlock = 0.5, None, threading.RLock()
     import socket
     s1, s2 = socket.socketpair()
     t.fd = s1.fileno()
     os.set_blocking(t.fd, False)
     s2.send(b"\x2a\x07" + bytes(30))          # stale report: must be drained
     s2.setblocking(True)
-    import threading
     def device():
         req = s2.recv(64)
         assert len(req) == 32
@@ -54,7 +54,7 @@ def test_timeout_raises():
         pytest.skip("needs POSIX")
     s1, s2 = socket.socketpair()
     t = H.Transport.__new__(H.Transport)
-    t.timeout, t.fd = 0.1, s1.fileno()
+    t.timeout, t.fd, t._xlock = 0.1, s1.fileno(), threading.RLock()
     with pytest.raises(TransportError):
         t.exchange(b"\x2a\x00")
 

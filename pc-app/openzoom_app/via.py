@@ -6,6 +6,8 @@ A transport is any object with exchange(bytes32) -> bytes32 (raises TransportErr
 
 Never sends bootloader-jump (0x0B), EEPROM reset (0x0A) or macro commands.
 """
+import time
+
 from . import keycodes as K
 
 REPORT = 32
@@ -74,6 +76,47 @@ def foreign(asked: bytes, got: bytes) -> bool:
     so the answers to the live screen data (0x1C) also reach the one who reads the keymap. An answer to a command starts with the command, or
     with 0xFF for one the keyboard does not know. The screen's own channel (0x1C) sorts its reports itself."""
     return asked[0] != 0x1C and got[0] not in (asked[0], 0xFF)
+
+
+class LostError(TransportError):
+    """The connection is dead: the keyboard left the USB bus, or started anew on it."""
+
+
+RECONNECT_S = 4.0       # it is back about a second after it left
+
+
+class Reconnects:
+    """The keyboard connects anew by itself: when the Xbox controller is switched on or off (at the next save), and after the PC slept. The open
+    connection is dead then, although the keyboard is there, and every save failed until the app was started again. A settings command that meets
+    a dead connection opens the keyboard again and is sent once more. A transport has _exchange, _open_at(path), _release and _find."""
+    _shut = False       # close() was called: stay closed
+
+    def exchange(self, data: bytes) -> bytes:
+        with self._xlock:
+            try:
+                return self._exchange(data)
+            except LostError:
+                # the VIA commands only (all may be repeated): the screen's channels have sessions of their own and their own way back
+                if data[0] > SET_ENCODER or not self._reopen():
+                    raise
+                return self._exchange(data)
+
+    def _reopen(self) -> bool:
+        if self._shut:
+            return False
+        self._release()
+        end = time.monotonic() + RECONNECT_S
+        while True:
+            path = self._find()
+            if path:
+                try:
+                    self._open_at(path)
+                    return True
+                except TransportError:
+                    pass
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.2)
 
 
 class ViaError(Exception):

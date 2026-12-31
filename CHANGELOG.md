@@ -10,6 +10,11 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+### PC app
+- **Fixed:** saving to the keyboard failed until the app was started again, after the keyboard had connected anew by itself (for example when the Xbox controller was switched on or off, or after the PC slept). The app now opens the keyboard again and sends the setting once more. **[built]**
+- What could not be done or saved on the keyboard is written to openzoom.log.
+- **Smaller:** the app folder is about 110 MB instead of 200, the download about 52 MB instead of 84: parts of Qt and Python libraries that the app never uses are left out.
+
 ### Screen
 - **Fixed:** on some screen modules version 1.1.0 stopped soon after its first page. The power set-up now comes before the extra memory is started, and that memory is checked before it is used. **[built]**
 - **After a crash the screen reads its flash the slow, safe way** until the next normal start: on some modules the fast way passes its test and goes wrong later. **[built]**

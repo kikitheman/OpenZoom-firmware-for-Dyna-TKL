@@ -11,7 +11,7 @@ import os
 import select
 import time
 
-from .via import TransportError, REPORT, foreign
+from .via import TransportError, LostError, Reconnects, REPORT, foreign
 
 VID, PID = 0x5542, 0xC987  # stock ID, still used by the firmware today
 IDS = ((0x5542, 0xC987), (0x1209, 0xCA75), (0xFEED, 0x4846))  # also accepts the pid.codes ID (1209:CA75) the project has requested, and our Hall Effect board (zoom_dyna_he)
@@ -46,11 +46,17 @@ def find_raw_path(sys_root=SYS):
     return None
 
 
-class Transport:
+class Transport(Reconnects):
     def __init__(self, path, timeout=1.0):
         self.timeout = timeout
         self._xlock = __import__("threading").RLock()     # one request and its answer at a time, whichever thread asks
         self.fd = None
+        self._open_at(path)
+
+    def _find(self):
+        return find_raw_path()
+
+    def _open_at(self, path):
         try:
             self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         except OSError as e:
@@ -58,6 +64,10 @@ class Transport:
             raise TransportError("Cannot open the keyboard (%s).%s" % (e.strerror, hint))
 
     def close(self):
+        self._shut = True
+        self._release()
+
+    def _release(self):
         if self.fd is not None:
             try:
                 os.close(self.fd)
@@ -109,18 +119,14 @@ class Transport:
                 return b""
             return d[1:] if len(d) == REPORT + 1 else d
 
-    def exchange(self, data: bytes) -> bytes:
-        with self._xlock:
-            return self._exchange(data)
-
     def _exchange(self, data: bytes) -> bytes:
         if self.fd is None:
-            raise TransportError("The keyboard is not open.")
+            raise LostError("The keyboard is not open.")
         self._drain()
         try:
             os.write(self.fd, bytes(data[:REPORT]).ljust(REPORT, b"\0"))
         except OSError:
-            raise TransportError("Write to the keyboard failed (was it unplugged?).")
+            raise LostError("Write to the keyboard failed (was it unplugged?).")
         end = time.monotonic() + self.timeout
         while True:
             left = end - time.monotonic()
@@ -133,9 +139,9 @@ class Transport:
             except BlockingIOError:
                 continue
             except OSError:
-                raise TransportError("Read from the keyboard failed (was it unplugged?).")
+                raise LostError("Read from the keyboard failed (was it unplugged?).")
             if not d:
-                raise TransportError("Read from the keyboard failed (was it unplugged?).")
+                raise LostError("Read from the keyboard failed (was it unplugged?).")
             d = d[1:] if len(d) == REPORT + 1 else d
             if not foreign(data, d):
                 return d

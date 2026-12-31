@@ -59,6 +59,7 @@ class KeyboardBridge(QObject):
         super().__init__(parent)
         self._ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oz-qt-kbd")
         self._back.connect(lambda fn: fn())
+        self.message.connect(self._log_failure)
         self.via = None
         self.transport = None
         self.layers = 0
@@ -83,6 +84,10 @@ class KeyboardBridge(QObject):
         self.backup_dir = lambda: screenflash.backup_dir()
 
     # ---- plumbing
+    def _log_failure(self, text, ok):
+        if not ok:                              # what could not be done or saved, for openzoom.log
+            applog.write("keyboard", text)
+
     def _run(self, work, done=None, what="Keyboard", quiet=False, failed=None):
         """work() on the worker thread; done(result) or failed() on the UI thread. Errors become a message (not for quiet background jobs)."""
         saves = not quiet and what.startswith(SAVES)
