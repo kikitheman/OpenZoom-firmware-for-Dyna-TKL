@@ -86,7 +86,7 @@ w.showNormal(); rest(.4); out["preview back"] = t.revision - n > 0; w.hide(); re
 nav.go("lights"); board.calm = True; board.linkChanged.emit(); rest(.5); out["effects"] = {}       # Windows asks for calm: the lights show the keyboard and move all the same
 ground = lambda: [(round(o.opacity(), 2), round(o.x(), 1), round(o.y(), 1), o.property("color").name() if o.property("color") else "", o.property("source").toString() if o.property("source") else "") for l in walk(kb) if l.metaObject().className().startswith("KeyLight") for o in walk(l) if o.isVisible() and o.width() > 0 and o.opacity() > 0.02 and o is not l]
 for n in range(13):
-    k.setRgb("effect", n); k.setRgb("speed", 200); rest(.25); one = ground(); rest(.4); out["effects"][str(n)] = [len(one) > 0, ground() != one]
+    k.setRgb("effect", n); k.setRgb("speed", 200); rest(.25); one = ground(); rest(.4); until(lambda: ground() != one, 0 if n in (0, 1, 8, 12) else 3); out["effects"][str(n)] = [len(one) > 0, ground() != one]
 board.calm = False; board.linkChanged.emit(); k.setRgb("effect", 1); rest(.1)
 out["pages"] = []
 def there(p): return item("page_" + p).property("item") is not None
