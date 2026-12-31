@@ -39,6 +39,29 @@ def test_weather_source_slots_and_strings():
     assert w.error == ""
 
 
+def test_weather_for_another_city_at_once_and_again_soon_after_a_failure():
+    asked, now, city = [], [1000.0], ["Paris"]
+
+    def fetch(url):
+        asked.append(url)
+        raise X.WeatherError("no network")
+    w = X.WeatherSource(lambda: city[0], fetch=fetch, clock=lambda: now[0])
+    w.poll(sync=True)
+    now[0] += 30
+    w.poll(sync=True)
+    assert len(asked) == 1
+    now[0] += 31
+    w.poll(sync=True)
+    assert len(asked) == 2
+    w.error, city[0] = "", "Ro"
+    w.poll(sync=True)                                    # still being typed
+    city[0] = "Rome"
+    w.poll(sync=True)
+    assert len(asked) == 2
+    w.poll(sync=True)
+    assert len(asked) == 3 and "Rome" in asked[-1]
+
+
 def test_media_parse_and_source():
     assert X.parse_media('{"artist":"A","title":"B","pos":5,"len":100,"playing":true}')["len"] == 100
     assert X.parse_media("{}") is None and X.parse_media("garbage") is None

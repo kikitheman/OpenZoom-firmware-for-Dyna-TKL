@@ -59,7 +59,7 @@ def weather_slots(w: dict) -> dict:
 
 
 class WeatherSource:
-    """Fetches the weather for a city at most every 15 minutes on a background thread."""
+    """Fetches the weather for a city at most every 15 minutes on a background thread; for another city at once, after a failure in a minute."""
 
     def __init__(self, city_fn, fetch=None, clock=time.monotonic, every=WEATHER_EVERY_S):
         self.city_fn, self.fetch, self.clock, self.every = city_fn, fetch, clock, every
@@ -67,6 +67,7 @@ class WeatherSource:
         self.error = ""
         self._at = -1e9
         self._busy = False
+        self._city = self._seen = None                 # the one last asked for, and the one at the last look
 
     def _work(self, city):
         try:
@@ -78,9 +79,11 @@ class WeatherSource:
 
     def poll(self, sync=False):
         city = (self.city_fn() or "").strip()
-        if not city or self._busy or self.clock() - self._at < self.every:
+        still, self._seen = self._seen in (None, city), city           # not while the name is being typed
+        due = self.clock() - self._at >= (min(60, self.every) if self.error else self.every)
+        if not city or self._busy or not still or not (due or city != self._city):
             return
-        self._at, self._busy = self.clock(), True
+        self._at, self._busy, self._city = self.clock(), True, city
         if sync:
             self._work(city)
         else:

@@ -44,7 +44,7 @@ Settings are saved in your user profile.
 NO WARRANTY. Provided "as is", at your own risk. Not made or supported by Meletrix. See DISCLAIMER.txt.
 
 The app talks to the keyboard over USB (Raw HID) and to its screen over USB or Bluetooth. On the internet it uses two services:
-Open-Meteo.com for the weather (CC BY 4.0) and GitHub to look for firmware updates and, when you ask, to download themes. Full CPU temperature and fan speeds need the
+Open-Meteo.com for the weather (CC BY 4.0) and GitHub to look for firmware updates and, when you ask, to download themes and word lists. Full CPU temperature and fan speeds need the
 optional sensor helper (Settings, one Windows administrator prompt).
 
 Licences: OpenZoom is GPL-3.0-or-later (LICENSE-OpenZoom-GPL-3.0.txt). The interface uses Qt 6 and PySide6 under the LGPL-3.0: they are
