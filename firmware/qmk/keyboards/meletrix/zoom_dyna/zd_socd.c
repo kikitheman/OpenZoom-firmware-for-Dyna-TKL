@@ -80,10 +80,12 @@ static void release_all(void) {
 
 bool zd_socd_process(uint16_t keycode, bool pressed) {
     // Caps Word must see the key itself (it adds Shift to letters), so cleaning pauses while it is on.
-    if (!zd_socd_active() || keycode > 0xFF || is_caps_word_on()) return true;
+    // Only presses: what was pressed as a cleaned key is also released as one, else its pair would count it as held from then on.
+    if (keycode > 0xFF || (pressed && (!zd_socd_active() || is_caps_word_on()))) return true;
     for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
         pair_t *p = &pairs[i];
         if (p->a == 0 || p->b == 0 || p->a == p->b) continue;
+        if (!pressed && !(keycode == p->a ? p->pa : keycode == p->b && p->pb)) continue; // pressed before cleaning came on: QMK has to release it
         if (keycode == p->a) {
             p->pa = pressed;
             if (pressed) p->last = 1;
