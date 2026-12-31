@@ -27,14 +27,32 @@ bool zd_socd_active(void) {
     return forced ? forced == 1 : enabled && mode != ZD_SOCD_OFF;
 }
 
+// Never set up: the SOCD key and "On in this game" would be on without any key to work on. Then it is A/D and W/S, last key wins.
+// Version 1.1.0 saved the empty state along with other settings, and its SOCD key switched that on without any effect: off now.
+static void set_up(void) {
+    if (mode == ZD_SOCD_OFF) {
+        for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
+            if (pairs[i].a || pairs[i].b) return;
+        }
+        mode       = ZD_SOCD_LAST;
+        enabled    = false;
+        pairs[0].a = KC_A;
+        pairs[0].b = KC_D;
+        pairs[1].a = KC_W;
+        pairs[1].b = KC_S;
+    }
+}
+
 void zd_socd_load(void) {
     uint8_t b[ZD_SOCD_BLOCK], keys[2 * ZD_SOCD_PAIRS];
     eeprom_read_block(b, (void *)(uintptr_t)ZD_SOCD_EEPROM_ADDR, ZD_SOCD_BLOCK);
-    if (!zd_socd_unpack(b, &mode, &enabled, keys)) return;
-    for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
-        pairs[i].a = keys[2 * i];
-        pairs[i].b = keys[2 * i + 1];
+    if (zd_socd_unpack(b, &mode, &enabled, keys)) {
+        for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
+            pairs[i].a = keys[2 * i];
+            pairs[i].b = keys[2 * i + 1];
+        }
     }
+    set_up();
 }
 
 void zd_socd_save(void) {
@@ -116,6 +134,11 @@ void zd_socd_toggle(void) {
     if (forced) { // a game's own choice is in force: flip that, not the saved setting
         forced = forced == 1 ? 2 : 1;
         return;
+    }
+    set_up(); // settings restored from an old backup may be empty
+    if (mode == ZD_SOCD_OFF) { // on, but without an effect
+        mode    = ZD_SOCD_LAST;
+        enabled = false;
     }
     enabled = !enabled;
     zd_socd_save();

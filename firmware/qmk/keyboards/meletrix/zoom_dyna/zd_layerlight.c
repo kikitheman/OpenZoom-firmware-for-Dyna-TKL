@@ -72,6 +72,20 @@ static void show(uint8_t layer) {
     shown = layer;
 }
 
+static uint32_t lent_at; // 0 = not
+
+void zd_layerlight_own(bool for_app) {
+    if (shown == 0 && !lent_at) return;
+    show(0);
+    lent_at = for_app ? timer_read32() | 1 : 0;
+}
+
+void zd_layerlight_task(void) {
+    if (!lent_at || timer_elapsed32(lent_at) < 1000) return;
+    lent_at = 0;
+    layer_state_set_kb(layer_state);
+}
+
 layer_state_t layer_state_set_kb(layer_state_t state) {
     state = layer_state_set_user(state);
     bool on[ZD_LAYERLIGHT_LAYERS];

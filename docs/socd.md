@@ -13,7 +13,7 @@ PC app, **Settings** page, SOCD cleaning panel (below the Keyboard section):
 3. Choose up to 4 pairs of keys, or click **Use A/D and W/S**.
 4. Click **Apply and save**, or tick the auto-save setting and it saves a moment after each change.
 
-A key in the Keymap list (category OpenZoom, **SOCD on/off**) switches it on and off from the keyboard. This is saved.
+A key in the Keymap list (category OpenZoom, **SOCD on/off**) switches it on and off from the keyboard. This is saved. If you never set up any pairs, it works on A/D and W/S, last key wins.
 
 ## A different choice per game
 

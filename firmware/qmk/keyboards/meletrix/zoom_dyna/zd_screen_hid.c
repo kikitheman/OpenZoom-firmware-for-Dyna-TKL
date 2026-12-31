@@ -19,6 +19,7 @@
 #include "zd_screen_rom.h"
 #include "zd_scramble.h"
 #include "zd_provision.h"
+#include "zd_layerlight.h"
 
 #define HID_ID 0x1C
 #define HID_LEN 32
@@ -121,6 +122,7 @@ static bool host_fragment(const uint8_t *data) {
 // VIA owns raw_hid_receive; this hook claims only the 0x1C report ID,
 // which VIA does not use.
 bool via_command_kb(uint8_t *data, uint8_t length) {
+    if (data[0] == ZD_PERKEY_HID_ID || (data[0] >= id_custom_set_value && data[0] <= id_custom_save && data[1] == id_qmk_rgb_matrix_channel)) zd_layerlight_own(true); // before anything reads or saves the lighting
     if (data[0] == ZD_PERKEY_HID_ID && zd_perkey_hid(data, length)) return true; // per-LED colours (zd_perkey.c)
     if (data[0] == ZD_AUDIO_HID_ID && zd_audio_hid(data, length)) return true;   // audio level for the RGB effects (zd_audio.c)
     if (data[0] == ZD_SCREEN_ROM_HID_ID && zd_screen_rom_hid(data, length)) return true; // screen boot-loader read test (zd_screen_rom.c)

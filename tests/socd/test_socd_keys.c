@@ -16,7 +16,50 @@ static void key(uint8_t k, bool pressed) { // what zd_socd_process() leaves to Q
     if (zd_socd_process(k, pressed)) pressed ? register_code(k) : unregister_code(k);
 }
 
+static void restart(void) {
+    release_all();
+    memset(pairs, 0, sizeof pairs);
+    mode = forced = 0, enabled = false;
+    zd_socd_load();
+}
+
+// The SOCD key and "On in this game" work on a keyboard that was never set up in the app.
+static void never_set_up(void) {
+    const uint8_t off[] = {ZD_SOCD_OFF, 0}, none[] = {0, 0}, own[] = {KC_W, KC_D};
+    for (int kind = 0; kind < 3; kind++) {
+        memset(fake_eeprom, 0, sizeof fake_eeprom); // new
+        if (kind) {                                 // what 1.1.0 saved along with other settings; 2: after its SOCD key was pressed
+            memset(pairs, 0, sizeof pairs);
+            mode = ZD_SOCD_OFF, enabled = kind == 2;
+            zd_socd_save();
+        }
+        restart();
+        assert(!zd_socd_active());
+        key(KC_A, true), key(KC_D, true);
+        assert(down[KC_A] && down[KC_D]);
+        key(KC_A, false), key(KC_D, false);
+        if (kind == 1) zd_socd_force(1);
+        else zd_socd_toggle();
+        assert(zd_socd_active());
+        key(KC_A, true), key(KC_D, true), key(KC_W, true), key(KC_S, true);
+        assert(!down[KC_A] && down[KC_D] && !down[KC_W] && down[KC_S]);
+        key(KC_D, false), key(KC_S, false);
+        assert(down[KC_A] && down[KC_W]);
+        key(KC_A, false), key(KC_W, false);
+        zd_socd_force(0);
+        if (kind != 1) restart(), assert(zd_socd_active()); // the key's choice is kept
+    }
+    assert(zd_socd_set(0, off) && zd_socd_set(1, own) && zd_socd_set(2, none)); // pairs of one's own stay, whatever the mode was
+    zd_socd_toggle();
+    assert(zd_socd_active() && pairs[0].a == KC_W && pairs[1].a == 0);
+    restart();
+    assert(zd_socd_active() && pairs[0].a == KC_W && pairs[1].a == 0);
+    zd_socd_toggle();
+    memset(pairs, 0, sizeof pairs);
+}
+
 int main(void) {
+    never_set_up();
     const uint8_t pair[] = {KC_A, KC_D}, on[] = {ZD_SOCD_NEUTRAL, 1};
     assert(zd_socd_set(1, pair));
 

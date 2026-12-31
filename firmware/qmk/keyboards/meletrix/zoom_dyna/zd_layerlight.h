@@ -13,6 +13,11 @@
 void zd_layerlight_load(void);
 void zd_layerlight_save(void);
 
+// Somebody is about to read, change or save the user's own lighting: it takes the place of the layer's, so that the layer's values are neither
+// changed nor saved as the user's. for_app: the layer gets its lighting back a second after the last call, else at the next change of layers.
+void zd_layerlight_own(bool for_app);
+void zd_layerlight_task(void);
+
 // PC app access (VIA custom value id 8). sub 1..3 = layer: [on, effect, hue, sat, brightness]; sub 0 get -> [number of layers on],
 // set -> switch all off. Set values live in RAM until the save command.
 bool zd_layerlight_get(uint8_t sub, uint8_t *out);

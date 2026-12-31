@@ -357,6 +357,7 @@ void housekeeping_task_kb(void) {
     dfu_fallback_task();
 #endif
     zd_tune_task(); // Enter DFU from the PC app
+    zd_layerlight_task();
     zd_themelight_task();
     zd_autocorrect_task();
     zd_game_task();
@@ -425,6 +426,11 @@ void post_process_record_kb(uint16_t keycode, keyrecord_t *record) {
     post_process_record_user(keycode, record);
 }
 
+static void key_wakes(void) {
+    zw_request_sleep(false); // any key but the sleep key cancels a pending sleep
+    zd_screen_key_wake();    // and brings a blank screen back at once
+}
+
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!zd_autocorrect_process(keycode, record)) return false; // a correction is being typed: this key comes again after it
     zd_taphold_decided(keycode, record);
@@ -446,8 +452,11 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         if (record->event.pressed) keycode == ZD_CAT ? zd_cat_lock(true) : zd_retro_key();
         return false;
     }
-    if (!zd_steer_process(keycode, record->event.pressed)) return false;
-    if (!zd_socd_process(keycode, record->event.pressed)) return false;
+    if (record->event.pressed && (IS_RGB_MATRIX_KEYCODE(keycode) || IS_UNDERGLOW_KEYCODE(keycode))) zd_layerlight_own(false); // these keys change and save the user's own lighting
+    if (!zd_steer_process(keycode, record->event.pressed) || !zd_socd_process(keycode, record->event.pressed)) {
+        if (record->event.pressed) key_wakes();
+        return false;
+    }
     // The screen from the knob, with Fn (keymap.c): turn = up / down, press = select, hold = back, hold on = home (zd_nav.h).
     if (IS_ENCODEREVENT(record->event)) zd_nav_turned(&nav);
     if (keycode == SCR_BACK || (keycode == SCR_ENT && IS_KEYEVENT(record->event) && record->event.key.row == ZD_KNOB_ROW && record->event.key.col == ZD_KNOB_COL)) {
@@ -467,8 +476,7 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
     if (record->event.pressed) {
-        zw_request_sleep(false); // any other key cancels a pending sleep
-        zd_screen_key_wake();    // and brings a blank screen back at once
+        key_wakes();
     }
     zd_screen_extra_key(keycode, record->event.pressed);
     if (keycode == ZD_TMR || keycode == ZD_POMO || keycode == ZD_TMRX) return false;

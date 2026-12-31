@@ -21,6 +21,9 @@ A beta: new things, tried little. Apps up to 1.1.1 do not install it by themselv
 ### Keyboard
 - **Fixed (keyboard):** long text macros could lose letters over Bluetooth or 2.4 GHz. **[built]**
 - **Fixed:** Shift on any key but the two Shift keys (Caps Lock remapped to Shift, a Mod-Tap key) let go by itself after a moment while it was held. **[built]**
+- **Fixed:** the SOCD key, and *On in this game*, did nothing on a keyboard where the key pairs were never set up in the app: it was on, with no keys to work on. They now start with A/D and W/S, last key wins, and stay off until you switch them on. **[built]**
+- **Fixed:** keys of a key pair and steering keys did not wake a dark screen and did not cancel *Sleep now*. **[built]**
+- **Fixed:** changing or saving the key lights while a layer with its own lighting was active (the light keys on Fn, for example) could store that layer's lighting as yours. **[built]**
 - **Fixed:** a key held down while SOCD cleaning came on (by its key, the app or a game) could stay pressed on the PC. **[built]**
 - **Auto-correct**, off until you switch it on: typos are corrected when the word ends, on every computer. Fn+A switches it, Backspace right after a correction takes it back. It rests in game mode, while steering, with SOCD cleaning, and after shortcuts and arrows. See [docs/autocorrect.md](docs/autocorrect.md). Not on the Hall Effect board. **[built]**
 
