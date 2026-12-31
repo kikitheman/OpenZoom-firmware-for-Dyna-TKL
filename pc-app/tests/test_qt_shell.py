@@ -18,6 +18,7 @@ from PySide6.QtQuickControls2 import QQuickStyle                   # noqa: E402
 from PySide6.QtTest import QTest                                   # noqa: E402
 
 from openzoom_app import settings                                  # noqa: E402
+from conftest import end_window                                    # noqa: E402
 
 QML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "openzoom_qt", "qml")
 
@@ -107,8 +108,7 @@ def env(app, tmp_path, monkeypatch):
     themeb.shutdown()
     kbdb.shutdown()
     del win
-    engine.deleteLater()
-    app.processEvents()
+    end_window(engine)
 
 
 
@@ -148,8 +148,7 @@ def test_closing_while_writing_asks_and_keep_writing_is_the_default(app, env):
     safe = answer(win, "askNo")
     assert safe.property("activeFocus") is True               # the safe answer has the focus
     QTest.keyClick(win, Qt.Key_Return)                        # Enter = keep writing
-    pump(app, 0.1)
-    assert dlg.property("visible") is False
+    assert pump(app, 2, lambda: dlg.property("visible") is False)       # it fades out in 130 ms (Ui.quickOut)
     assert fake.quits == 0
 
 
@@ -161,8 +160,7 @@ def test_escape_keeps_writing(app, env):
     dlg = find_dialog(win)
     assert dlg.property("visible") is True
     QTest.keyClick(win, Qt.Key_Escape)
-    pump(app, 0.1)
-    assert dlg.property("visible") is False
+    assert pump(app, 2, lambda: dlg.property("visible") is False)       # it fades out in 130 ms (Ui.quickOut)
     assert fake.quits == 0
 
 

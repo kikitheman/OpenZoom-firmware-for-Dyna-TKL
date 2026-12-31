@@ -40,9 +40,10 @@ def test_units():
 
 def test_font_scaling():
     T._fs, T._scale = 13, 100
-    assert T.font(13) == ("Segoe UI", -13) and T.font(17, True) == ("Segoe UI Semibold", -17)
+    plain, bold = ("Segoe UI", "Segoe UI Semibold") if os.name == "nt" else ("DejaVu Sans", "DejaVu Sans Bold")
+    assert T.font(13) == (plain, -13) and T.font(17, True) == (bold, -17)
     T._fs, T._scale = 13, 150
-    assert T.font(13) == ("Segoe UI", -20)
+    assert T.font(13) == (plain, -20)
     T._fs, T._scale = 16, 100
     assert T.font(13)[1] == -16
     T._fs, T._scale = 13, 100

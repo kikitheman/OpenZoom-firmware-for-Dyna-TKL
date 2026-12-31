@@ -104,7 +104,7 @@ state = None
 
 
 def isolate():
-    os.environ["APPDATA"] = tempfile.mkdtemp(prefix="oz-pretend-")
+    os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="oz-pretend-")       # Windows, Linux (settings.path)
     from openzoom_app import ble_feed, hid, settings
     global state
     state = State()

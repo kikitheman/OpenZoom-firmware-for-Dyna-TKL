@@ -8,6 +8,7 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from conftest import end_window                                    # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -420,9 +421,8 @@ def _close_main_window(qapp, engine, win, tb, sv, kb):
     for t in list(sv._timers) + [sv._mon_timer, sv._weather_timer]:
         t.stop()
     kb.shutdown()
-    win.close()
-    engine.deleteLater()
-    qapp.processEvents()
+    del win
+    end_window(engine)
 
 
 def test_screen_brightness_slider_sends_the_dragged_level(qapp, monkeypatch):

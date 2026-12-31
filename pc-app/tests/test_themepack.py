@@ -40,10 +40,10 @@ def test_the_button_on_the_theme_page(tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     import time
 
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtGui import QGuiApplication          # one with graphics: a later test in the same run opens the window
 
     from openzoom_qt import themebridge
-    app = QCoreApplication.instance() or QCoreApplication([])
+    app = QGuiApplication.instance() or QGuiApplication([])
     monkeypatch.setattr(private_themes, "folder", lambda: tmp_path)
 
     def fetch(progress):

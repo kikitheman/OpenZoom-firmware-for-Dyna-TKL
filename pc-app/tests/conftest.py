@@ -22,6 +22,18 @@ from openzoom_app import ble_feed  # noqa: E402
 ble_feed.fallback = lambda: False       # nor the screen radio (each test also sets this below)
 
 
+def end_window(engine):
+    """Takes a test's window apart now. deleteLater() alone waits for an event loop, which the tests never run: every window of the run stayed,
+    drew and moved on, and the late tests ran out of time."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    for w in engine.rootObjects():
+        w.close()
+    engine.warnings.disconnect()                                # what the pages say while they are taken apart is no news
+    engine.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QCoreApplication.processEvents()
+
+
 @pytest.fixture(autouse=True)
 def _no_background_checks(monkeypatch, tmp_path):
     from openzoom_app import ble_feed, screenflash, settings, theme_tab

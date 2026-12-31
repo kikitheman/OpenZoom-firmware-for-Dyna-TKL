@@ -15,6 +15,7 @@ from PySide6.QtCore import QUrl                                    # noqa: E402
 from PySide6.QtGui import QGuiApplication                          # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine                    # noqa: E402
 from PySide6.QtQuickControls2 import QQuickStyle                   # noqa: E402
+from conftest import end_window                                    # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 QML = os.path.join(HERE, "..", "openzoom_qt", "qml")
@@ -82,9 +83,9 @@ def window(app, tmp_path, monkeypatch):
     for t in list(sv._timers) + [sv._mon_timer, sv._weather_timer]:
         t.stop()
     backend.kbdb.shutdown()
+    backend.themeb.shutdown()
     del win
-    engine.deleteLater()
-    app.processEvents()
+    end_window(engine)
 
 
 def pump(app, seconds):
