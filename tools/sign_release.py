@@ -53,7 +53,7 @@ def main():
     ap.add_argument("files", nargs="*")
     ap.add_argument("--key", default=KEY, help="the private key file (default: %(default)s)")
     ap.add_argument("--public", default=PUBLIC, help=argparse.SUPPRESS)
-    a = ap.parse_args()
+    a = ap.parse_intermixed_args()             # options may stand between "sign" and the files
     if a.command == "keygen":
         keygen(a.key, a.public)
     else:
