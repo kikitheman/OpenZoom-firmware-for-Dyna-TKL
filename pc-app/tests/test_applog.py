@@ -27,7 +27,8 @@ def test_commands_are_written_and_private_data_is_not(tmp_path, monkeypatch):
 
 def test_settings_changes_without_their_texts():
     out = settings._changes({"a": 1, "screen_theme": {"x_city": "", "seconds": True}}, {"a": 1, "screen_theme": {"x_city": "Berlin", "seconds": False}})
-    assert out == ["screen_theme.x_city=<str>", "screen_theme.seconds=False"]
+    assert out == ["screen_theme.x_city", "screen_theme.seconds=False"]
+    assert settings._changes({"games": {"a.exe": 1}}, {"games": {"b.exe": 2}}) == ["games"]
 
 
 def test_a_full_log_starts_a_new_file(tmp_path, monkeypatch):
@@ -37,3 +38,14 @@ def test_a_full_log_starts_a_new_file(tmp_path, monkeypatch):
     for i in range(5):
         applog.write("x", "line %d %s" % (i, "-" * 80))
     assert (tmp_path / "openzoom.1.log").exists() and "line 4" in (tmp_path / "openzoom.log").read_text()
+
+
+def test_nothing_personal_stays_in_a_line():
+    for line, secret in (("Settings saved to D:\\Anna Smith\\kb.json.", "Anna"), ("Cannot read that file: '/home/anna/my diary.ozt'", "anna"),
+                         ("Saved ~/OpenZoom themes/Anna.ozt. Others can import it on this page.", "Anna"), ("Imported Anna's cat. Send it.", "cat"),
+                         ("GET https://x.example/s?name=Springfield failed", "Springfield"), ("\\\\?\\hid#dev_aabbccddeeff&x", "aabbccddeeff"),
+                         ("open AA:BB:CC:DD:EE:FF", "EE:FF")):
+        assert secret not in applog._clean(line), (line, applog._clean(line))
+    assert "kbdbridge.py" in applog._clean('File "/home/anna/app/openzoom_qt/kbdbridge.py", line 3')
+    health = V.pad(bytes([V.CUSTOM_GET, 0, 13, 1, 5]))
+    assert hidlog.answer(health, health) == "08 <data left out>"

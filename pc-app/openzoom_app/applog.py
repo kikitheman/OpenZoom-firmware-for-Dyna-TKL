@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The app's log file, openzoom.log beside the settings, in full detail: start, every command to the keyboard with its answer and time,
 every job and its errors, connections, settings changed, pages opened, uploads, updates, game mode and crashes.
-Never what is typed, macro texts, notification texts, keys or addresses of radios (hidlog.py). Two files of at most MAX bytes:
+Never what is typed, macro texts, notification texts, radio keys or addresses, which programs run, the user's file paths or what
+they named things (hidlog.py, _clean). Two files of at most MAX bytes:
 openzoom.log and the older openzoom.1.log."""
 import faulthandler
 import os
@@ -24,12 +25,22 @@ def path():
     return os.path.join(os.path.dirname(settings.path()), "openzoom.log")
 
 
+# a path of the user's: from a drive, the home folder or a data folder to the end of the sentence or the line (names may hold spaces)
+_PATH = re.compile(r"""(?:(?<![A-Za-z])[A-Za-z]:\\|(?<![A-Za-z])[A-Za-z]:/(?!/)|\\\\|~[\\/]|(?<![\w.~])/(?:home|Users|root|media|mnt|run/media|tmp)/)[^\n"']*?(?=["'\n]|\.\s|\.$|, |: |$)""", re.M)
+_CODE = re.compile(r"\.(?:py|pyc|pyd|qml|dll|so)\b")          # the program's own files stay: they say where a fault is
+
+
 def _clean(text):
-    """The home folder as ~ (it holds the user's name), radio addresses left out."""
+    """What must not be in a log that gets shared: the user's name (in the home folder), their files' paths and theme names,
+    radio addresses and what a web address asks for."""
     home = os.path.expanduser("~")
     if len(home) > 3:
         text = re.sub(re.escape(home), "~", text, flags=re.I)
-    return re.sub(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "<address>", text)
+    text = re.sub(r"(https?://[^\s\"'?]+)\?[^\s\"']*", r"\1?<left out>", text)
+    text = _PATH.sub(lambda m: m.group(0) if _CODE.search(m.group(0)) else "<path>", text)
+    text = re.sub(r"(Imported|My:) [^\n\"]*?(?=\.\s|\.$|\"|$)", r"\1 <name>", text, flags=re.M)
+    text = re.sub(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "<address>", text)
+    return re.sub(r"(?i)(dev_|&|#|_)[0-9a-f]{12}(?![0-9a-f])", r"\1<address>", text)          # as it stands in a device's path
 
 
 def _now():

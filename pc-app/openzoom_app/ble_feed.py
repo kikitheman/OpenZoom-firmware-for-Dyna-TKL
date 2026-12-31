@@ -62,7 +62,7 @@ def _note(text: str, name: str = "bluetooth.log"):
         p = os.path.join(os.path.dirname(settings.path()), name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "a" if not os.path.exists(p) or os.path.getsize(p) < 100000 else "w", encoding="utf-8") as f:
-            f.write("%s %s\n" % (time.strftime("%H:%M:%S"), text[:300]))
+            f.write("%s %s\n" % (time.strftime("%H:%M:%S"), applog._clean(text)[:300]))
     except OSError:
         pass
 

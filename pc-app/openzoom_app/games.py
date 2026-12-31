@@ -189,7 +189,7 @@ class Engine:
                 via.steer_set(setup, game=True)
             if want != self.applied:
                 via.game_set(*want)
-                applog.write("games", "game mode %s, steering %s (%s in front%s)" % ("on" if want[0] else "off", "on" if want[2] else "off", self.current or "nothing", ", found by itself" if self.found else ""))
+                applog.write("games", "game mode %s, steering %s%s" % ("on" if want[0] else "off", "on" if want[2] else "off", ", a game was found by itself" if self.found else ""))
         except Exception as e:
             applog.write("games", "the keyboard did not take the game mode: %r" % (e,))
             self.applied = None

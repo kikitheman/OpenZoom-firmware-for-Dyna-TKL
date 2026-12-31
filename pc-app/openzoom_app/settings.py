@@ -50,17 +50,18 @@ def update(**kv):
     return d
 
 
-def _changes(old, new, where=""):
-    """["name=value"] of what differs, for the log. Texts stay out (a city, a file path): only that they changed."""
+def _changes(old, new):
+    """What differs, for the log: the names of the settings, with on / off for switches. No values and no names from inside lists
+    (programs, themes, places, files): only the screen theme's own option names are given."""
     out = []
     for k, v in new.items():
         was = old.get(k)
         if was == v:
             continue
-        if isinstance(v, dict) and isinstance(was, dict):
-            out += _changes(was, v, "%s%s." % (where, k))
+        if k == "screen_theme" and isinstance(v, dict) and isinstance(was, dict):
+            out += ["screen_theme." + n for n in _changes(was, {n: x for n, x in v.items() if n in was})]
         else:
-            out.append("%s%s=%s" % (where, k, v if v is None or isinstance(v, (bool, int, float)) else "<%s>" % type(v).__name__))
+            out.append("%s=%s" % (k, v) if isinstance(v, bool) else k)
     return out
 
 
