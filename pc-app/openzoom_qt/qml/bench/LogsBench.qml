@@ -8,7 +8,7 @@ Pad {
     aside: Component { Item { Btn { text: "Open on GitHub"; onClicked: Qt.openUrlExternally("https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL") } } }
     Two {
         a: Group { title: "About"
-            Line { text: "Your data"; sub: "Nothing leaves this PC except the weather lookup and the look for updates." }
+            Line { text: "Your data"; sub: "Nothing leaves this PC except the city for the weather, and requests to GitHub for updates, themes and word lists." }
             Line { text: "Weather"; sub: "Data by Open-Meteo.com (CC BY 4.0)" }
             Line { text: "Typeface"; sub: "Barlow by Jeremy Tribby (SIL Open Font License)" } }
         b: Group { title: "Log file"; note: "Start, connections, uploads, updates, games and errors. Never what you type, and no notification texts. Attach it when you report a problem."

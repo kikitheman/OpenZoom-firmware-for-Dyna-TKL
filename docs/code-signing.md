@@ -22,7 +22,7 @@ libraries (listed in `THIRD_PARTY.md`, texts in `licenses/`). Nothing built else
 
 ## Privacy
 The PC app uses two internet services: Open-Meteo.com for the weather (city name or coordinates the user entered) and GitHub, to look
-for newer firmware and download it. Optional full CPU sensors use a helper that listens on `127.0.0.1` only and needs a
+for newer versions and, when asked, to download them, themes and word lists for auto-correct. Optional full CPU sensors use a helper that listens on `127.0.0.1` only and needs a
 one-time Windows administrator prompt that the user must confirm. The app does not collect, store or transmit personal data.
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
