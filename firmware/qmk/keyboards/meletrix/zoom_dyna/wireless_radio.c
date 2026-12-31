@@ -603,6 +603,10 @@ static void tq_make_room(void) {
     tq_remove(0); // unreachable; safety net only
 }
 
+uint8_t radio_tx_room(void) {
+    return FRAME_QUEUE_SIZE - g.tq_n;
+}
+
 static void tq_push_back(const frame_t *f) {
     tq_make_room();
     g.tq[g.tq_n++] = *f;

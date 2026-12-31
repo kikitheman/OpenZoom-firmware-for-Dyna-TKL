@@ -8,6 +8,7 @@
 #include "wireless_radio.h"
 #include "host.h"
 #include "host_driver.h"
+#include "wait.h"
 #include "usb_main.h"
 #include "zd_screen.h"
 #include "zd_keys.h"
@@ -79,6 +80,24 @@ static uint8_t zw_keyboard_leds(void) {
     return usb_driver->keyboard_leds();
 }
 
+// A macro makes its reports in one go, without coming back to the main loop, and the radio's queue drops the oldest when full:
+// letters went missing over Bluetooth and 2.4 GHz. So the radio is given time to send while the queue is nearly full.
+#define ROOM_KEPT 4     // places left for what cannot wait (all keys up, the other report types)
+#define ROOM_WAIT_MS 200 // a radio that takes nothing for this long is not waited for again until it has taken something
+static void make_room(void) {
+    static bool stuck;
+    if (radio_tx_room() > ROOM_KEPT) {
+        stuck = false;
+        return;
+    }
+    uint32_t start = timer_read32();
+    while (!stuck && radio_link() == ZW_LINK_UP && radio_tx_room() <= ROOM_KEPT) {
+        radio_task();
+        wait_us(100);
+        stuck = timer_elapsed32(start) >= ROOM_WAIT_MS;
+    }
+}
+
 static void zw_send_keyboard(report_keyboard_t *r) {
     if (!out_wireless) {
         usb_driver->send_keyboard(r);
@@ -87,6 +106,7 @@ static void zw_send_keyboard(report_keyboard_t *r) {
     uint8_t d[7];
     d[0] = r->mods;
     memcpy(&d[1], r->keys, 6);
+    make_room();
     radio_send(ZW_FRAME_KEYBOARD, d, sizeof(d));
 }
 
@@ -100,6 +120,7 @@ static void zw_send_nkro(report_nkro_t *r) {
     uint8_t d[1 + ZW_NKRO_BYTES];
     d[0] = r->mods;
     memcpy(&d[1], r->bits, ZW_NKRO_BYTES);
+    make_room();
     radio_send(ZW_FRAME_NKRO, d, sizeof(d));
 
     uint8_t hi[6] = {0};

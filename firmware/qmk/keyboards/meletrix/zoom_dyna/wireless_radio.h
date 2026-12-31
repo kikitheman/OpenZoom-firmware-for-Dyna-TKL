@@ -42,6 +42,8 @@ void radio_sleep(void);
 // Wake the module (reset pulse and full start-up). Cancels a pending sleep request.
 void radio_wake(void);
 
+// Free places in the frame queue. A full queue drops the oldest frame, so whoever types in one go (a macro) looks here first.
+uint8_t radio_tx_room(void);
 // true when no frame is queued, no command is in flight, and no start-up is running.
 bool radio_tx_idle(void);
 
