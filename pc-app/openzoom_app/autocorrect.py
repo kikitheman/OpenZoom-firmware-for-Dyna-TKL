@@ -359,11 +359,19 @@ def _read(name):
                 time.sleep(settings.WAIT_S)
 
 
+_unread = False                                                 # words.json is there but could not be read: save() keeps it under another name
+
+
 def load():
+    global _unread
+    _unread = False
     try:
         return _good(_read("words.json"))
+    except FileNotFoundError:
+        pass
     except (OSError, ValueError):
-        return _good({"layout": guess_layout()})
+        _unread = True
+    return _good({"layout": guess_layout()})
 
 
 def _write(name, text):
@@ -376,6 +384,13 @@ def _write(name, text):
 
 
 def save(d):
+    global _unread
+    if _unread:                                                 # own words typed over months are not thrown away for a new, empty list
+        try:
+            os.replace(os.path.join(folder(), "words.json"), os.path.join(folder(), "words-old.json"))
+        except FileNotFoundError:
+            pass
+        _unread = False
     _write("words.json", json.dumps(_good(d), ensure_ascii=False, indent=1))
 
 

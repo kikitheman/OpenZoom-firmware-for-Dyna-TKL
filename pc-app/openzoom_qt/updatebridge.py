@@ -46,6 +46,7 @@ class UpdateBridge(QObject):
         self.platform = sys.platform       # tests change it
         self.backup_dir = F.backup_dir
         self._busy = False
+        self._forget_found = False
         self._pair = ""
         # keyboard card
         self._kb = dict(stage="idle", text="", tag="", note="", digest="", file="")
@@ -91,6 +92,8 @@ class UpdateBridge(QObject):
     def _set_busy(self, v):
         self._busy = v
         self.changed.emit()
+        if not v and self._forget_found:              # after the job has put down what it found
+            QTimer.singleShot(0, self._drop_found)
 
     @Property(bool, notify=changed)
     def busy(self):
@@ -246,8 +249,14 @@ class UpdateBridge(QObject):
     @Slot(str)
     def setting(self, key):
         """Beta releases were switched on or off: what was found before may not be wanted any more."""
-        if key != "beta_releases" or self._busy:
-            return
+        if key == "beta_releases":
+            self._forget_found = True
+            self._drop_found()
+
+    def _drop_found(self):
+        if self._busy or not self._forget_found:
+            return                                    # a check or a download is under way: when it ends (_set_busy)
+        self._forget_found = False
         self._kb_rel, self._kb_files, self._app_rel = None, None, None
         if self._kb["stage"] in ("found", "ready"):
             self._set("kb", stage="idle", text="", tag="", digest="")

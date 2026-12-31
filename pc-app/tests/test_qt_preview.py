@@ -401,8 +401,14 @@ def test_services_profiles_monitor_and_clock(app, window, monkeypatch, tmp_path)
     monkeypatch.setattr(W, "lookup", lambda city, fetch=None: dict(name=city, country="XX", temp=1.0, tmax=2.0, tmin=0.0, wmo=0, is_day=1, icon=1, text="Clear"))
     sent.clear()
     sv.setWeatherAuto(True)
-    assert _wait(app, lambda: sent)
+    assert _wait(app, lambda: sent) and settings.get("weather_auto") is True
+    again = type(sv)(backend, sv.kbd)                                  # the app is started again
+    assert again.weatherAuto and again._weather_timer.isActive()
+    for t in (*again._timers, again._mon_timer, again._weather_timer):
+        t.stop()
+    again.setWeatherAuto(False)
     sv.setWeatherAuto(False)
+    assert settings.get("weather_auto") is False
     for page in (0, 1, 2):
         backend.nav.go("pages")
         pump(app, .2)

@@ -231,6 +231,18 @@ def test_kept_on_this_pc_and_exported():
     assert A.load() == dict(A._BLANK)
 
 
+def test_own_words_that_cannot_be_read_are_kept_aside():
+    A.save(dict(A._BLANK, own=[["a", "b"]]))
+    p = Path(A.folder()) / "words.json"
+    broken = p.read_text()[:-9]
+    p.write_text(broken)
+    d = A.load()
+    assert d["own"] == []
+    A.save(dict(d, own=[["c", "d"]]))
+    A.save(dict(d, own=[["e", "f"]]))                                                    # not a second time
+    assert (p.parent / "words-old.json").read_text() == broken and A.load()["own"] == [["e", "f"]]
+
+
 def test_every_layout_is_whole():
     for key in A.LAYOUTS:
         n, head = A.Layout(key).head()

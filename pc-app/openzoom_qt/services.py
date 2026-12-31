@@ -52,6 +52,10 @@ class Services(QObject):
         self._mon_timer.timeout.connect(self._mon_tick)
         if start:
             self._mon_timer.start(1500)
+        if start and settings.get("weather_auto"):          # as it was when the app was closed; the first one when the keyboard had time to connect
+            self._weather_auto = True
+            self._weather_timer.start(settings.get("weather_interval_min") * 60 * 1000)
+            QTimer.singleShot(20000, lambda: self._weather_tick() if self._weather_auto else None)
         kbd.connectionChanged.connect(self._connection)
         backend.timeResult.connect(self._time_done)
         backend.connectFinished.connect(self._connect_done)
@@ -183,6 +187,7 @@ class Services(QObject):
     @Slot(bool)
     def setWeatherAuto(self, on):
         self._weather_auto = bool(on)
+        settings.update(weather_auto=self._weather_auto)
         self._weather_timer.stop()
         if on:
             self._weather_tick()

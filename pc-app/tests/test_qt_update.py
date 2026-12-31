@@ -353,4 +353,10 @@ def test_the_app_download_and_the_beta_switch(app, window, monkeypatch, tmp_path
     ub._kb_files = ("d", "b", "c")
     backend.set("beta_releases", False)
     assert ub.kbStage == "idle" and ub._kb_files is None
+    # also when it is switched off while the look-up is still under way
+    settings.update(beta_releases=True)
+    ub._set("app", stage="idle", text="", tag="")
+    ub.appCheck()
+    backend.set("beta_releases", False)
+    assert pump(app, lambda: not ub.busy and ub.appStage == "idle") and ub._app_rel is None
     assert not warnings

@@ -35,6 +35,13 @@ A beta: new things, tried little. Apps up to 1.1.1 do not install it by themselv
 - **Fixed:** saving to the keyboard failed until the app was started again, after the keyboard had connected anew by itself (for example when the Xbox controller was switched on or off, or after the PC slept). The app now opens the keyboard again and sends the setting once more. **[built]**
 - **Fixed:** settings of the app were lost or not kept when another program had the settings file open at that moment (Windows). **[built]**
 - **Fixed:** one lost answer left the pages Game mode, Steering, Smart keys and Auto-correct without their settings until the next connection, and a change that the keyboard did not take stayed on the page as if it had. **[built]**
+- **Fixed:** the key pairs page could show the pairs as on after the SOCD key had switched them off on the keyboard. It now asks the keyboard when it opens, and it says when a key is in two pairs (only the first one works). **[built]**
+- **Fixed:** changes that were not saved yet to key pairs, macros and advanced keys were lost when the keyboard connected again. **[built]**
+- **Fixed:** an answer of the keyboard that came late could be taken for the answer to the next question. **[built]**
+- **Fixed:** one lost answer could make the pages say that this firmware has no macros or key pairs. **[built]**
+- **Fixed:** *Refresh and send by itself* for the weather is remembered when the app is closed. **[built]**
+- **Fixed:** switching beta releases off during a look-up still offered the beta that was found. **[built]**
+- **Fixed:** a damaged file with your auto-correct words was replaced by an empty one. It is now kept next to it as words-old.json. **[built]**
 - **Fixed:** the weather on the screen kept the old city for up to 15 minutes after another was chosen, and waited as long after a failed look-up. **[built]**
 - **Fixed:** the lighting of a program did not come back after the keyboard had connected anew, and lights per layer could stop being sent. **[built]**
 - **Fixed:** a settings file with impossible lighting values stopped in the middle of restoring. It is refused before anything is written. **[built]**
@@ -44,6 +51,7 @@ A beta: new things, tried little. Apps up to 1.1.1 do not install it by themselv
 ### Screen
 - **Fixed:** on some screen modules version 1.1.0 stopped soon after its first page. The power set-up now comes before the extra memory is started, and that memory is checked before it is used. **[built]**
 - **After a crash the screen reads its flash the slow, safe way** until the next normal start: on some modules the fast way passes its test and goes wrong later. **[built]**
+- **Fixed:** a banner could vanish at once, or stay for weeks, when it came up just as the screen had run for 49.7 days. **[built]**
 - **Fixed:** the pause after several wrong pairing or sign-in attempts over Bluetooth could begin again by itself weeks after it had ended. **[built]**
 
 ## v1.1.0 (Release 1.1)

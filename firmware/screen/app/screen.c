@@ -2568,7 +2568,7 @@ TH_CODE static void pages_task(void) {
         return;
     }
     if (toast_on) {
-        if (ms_now >= toast_until) {
+        if ((int32_t)(ms_now - toast_until) >= 0) { // also when the clock goes round (every 49.7 days)
             toast_on    = 0;
             page_change = 1; // draw the page again over the banner
         }

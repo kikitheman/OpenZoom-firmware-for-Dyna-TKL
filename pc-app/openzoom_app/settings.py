@@ -107,6 +107,7 @@ DEFAULTS = {
     "geometry": "",             # "WxH+X+Y"
     "default_gif_speed": 0,     # 0 = not set (use the last used speed)
     "weather_interval_min": 30,
+    "weather_auto": False,      # Weather page, Refresh and send by itself
     "weather_units": "C",       # C | F (display only; the keyboard frame is always Celsius)
     "auto_connect": True,
     "auto_save": False,         # save Advanced keys, Macros and SOCD to the keyboard as soon as they are edited
