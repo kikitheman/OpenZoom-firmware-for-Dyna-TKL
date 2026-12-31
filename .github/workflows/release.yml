@@ -22,20 +22,26 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   QMK_REPO: https://github.com/qmk-arterytek/qmk_firmware.git
   QMK_COMMIT: 12c465554b23b20440a55d2932abe67720e6f4fc
+  # a download that stands still ends after a minute (git; curl and apt have limits of their own), and no job runs for GitHub's 6 hours
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
   firmware:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Toolchain
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y make git python3-pip dfu-util zstd
+          APT="sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=120"
+          $APT update
+          $APT install -y make git python3-pip dfu-util zstd
           # the compiler the files are tested with (qmk_toolchains, gcc 15.2.0), for the keyboard and the screen. Ubuntu's own gcc makes
           # another keyboard file than the tested one, and the screen's clock code must fit 336 bytes of RAM to the byte (docs/screen-update.md)
           TC=https://github.com/qmk/qmk_toolchains/releases/download/v15.2.0-1/qmk_toolchains-gcc15.2.0-host_linuxX64.tar.zst
-          mkdir -p "$RUNNER_TEMP/tc" && curl -fsSL "$TC" -o "$RUNNER_TEMP/tc.tar.zst"
+          mkdir -p "$RUNNER_TEMP/tc" && curl -fsSL --connect-timeout 30 --speed-limit 10000 --speed-time 60 --retry 5 --retry-all-errors "$TC" -o "$RUNNER_TEMP/tc.tar.zst"
           echo "6b136919e3526f3f373e91f7d011a006e968a3169262d33cf6efa3e6c605c3ca  $RUNNER_TEMP/tc.tar.zst" | sha256sum -c -
           tar --zstd -xf "$RUNNER_TEMP/tc.tar.zst" -C "$RUNNER_TEMP/tc"
           GCC=$(find "$RUNNER_TEMP/tc" -name arm-none-eabi-gcc -type f | head -1)
@@ -72,6 +78,7 @@ jobs:
   app:
     needs: firmware
     runs-on: windows-latest
+    timeout-minutes: 90
     outputs:
       signed: ${{ steps.pack.outputs.signed }}
     # SignPath reads the job details and the uploaded artifact
@@ -137,6 +144,7 @@ jobs:
           path: firmware-out
       - name: Pack the flasher zip
         shell: bash
+        timeout-minutes: 20
         run: |
           mkdir -p build/release
           cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 firmware-out/*openzoom_screen_*.bin firmware-out/*openzoom_screen_*.bin.sha256 build/release/
@@ -173,6 +181,7 @@ jobs:
     needs: app
     if: ${{ github.event_name == 'push' || github.event.inputs.publish == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
