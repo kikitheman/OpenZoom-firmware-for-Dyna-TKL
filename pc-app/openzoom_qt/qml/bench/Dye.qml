@@ -32,7 +32,7 @@ C.AbstractButton {
         exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Ui.d(90) } }
         background: Slab {}
         contentItem: Column { spacing: 12
-            Colour { id: cf; width: parent.width; focus: true; hue: Math.round(d.hh * 255); sat: Math.round(d.ss * 255); onMoved: (h, s) => { d.hh = h / 256; d.ss = s / 255; if (d.vv < 0.02) d.vv = 1; hx.text = d.own; d.say(false) } onFinished: d.say(true) }
+            Colour { id: cf; width: parent.width; focus: true; hue: Math.min(255, Math.round(d.hh * 256)); sat: Math.round(d.ss * 255); onMoved: (h, s) => { d.hh = h / 256; d.ss = s / 255; if (d.vv < 0.02) d.vv = 1; hx.text = d.own; d.say(false) } onFinished: d.say(true) }
             Slide { width: parent.width; from: 0; to: 1; value: d.vv; bead: d.own; Accessible.name: "Brightness"; onMoved: { d.vv = value; hx.text = d.own; d.say(false) } onFinished: d.say(true)
                 strip: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#000000" } GradientStop { position: 1; color: Qt.hsva(d.hh, d.ss, 1, 1) } } }
             Row { spacing: 10

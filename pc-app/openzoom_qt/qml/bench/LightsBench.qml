@@ -27,7 +27,7 @@ Pad {
         if (add && ids.length === 1 && m[ids[0]]) delete m[ids[0]]; else for (var i = 0; i < ids.length; i++) m[ids[i]] = true
         many = m; if (ids.length) sel = ids[0] < 1000 ? ids[0] : -1; take() }
     onPicked: (i) => { sel = i; if (i >= 0) { var m = {}; m[i] = true; many = m; take() } else many = ({}) }
-    function take() { if (!chosenCount) return; var c = Qt.color(kbd.perkeyColour(leds[0])); if (c.hsvValue > 0) { if (c.hsvHue >= 0) hue = Math.round(c.hsvHue * 255); sat = Math.round(c.hsvSaturation * 255) } val = Math.round(c.hsvValue * 255) }
+    function take() { if (!chosenCount) return; var c = Qt.color(kbd.perkeyColour(leds[0])); if (c.hsvValue > 0) { if (c.hsvHue >= 0) hue = Math.min(255, Math.round(c.hsvHue * 256)); sat = Math.round(c.hsvSaturation * 255) } val = Math.round(c.hsvValue * 255) }
     function all() { var m = {}; board.everyLight().forEach(function (i) { m[i] = true }); return m }
     function paint() { if (chosenCount) { if (val < 6) val = 255; kbd.perkeyAssignHsv(leds, hue, sat, val) } }
 

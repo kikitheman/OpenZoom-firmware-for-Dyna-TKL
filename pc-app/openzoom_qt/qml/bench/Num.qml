@@ -17,7 +17,7 @@ Item {
     TextInput { id: t; x: 30; width: 44; height: parent.height; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter; text: String(f.value); clip: true; selectByMouse: true; activeFocusOnTab: true
         color: Ui.ink; font.family: Ui.family; font.pixelSize: Ui.body; font.features: ({"tnum": 1}); selectionColor: Ui.accent; selectedTextColor: Ui.accentInk
         validator: IntValidator { bottom: Math.min(0, f.from); top: f.to }
-        onEditingFinished: f.put(text === "" ? f.value : parseInt(text)); onActiveFocusChanged: if (activeFocus) selectAll()
+        onEditingFinished: f.put(text === "" ? f.value : parseInt(text)); onActiveFocusChanged: if (activeFocus) selectAll(); else if (!acceptableInput) text = String(f.value)      // left empty: the old number
         Keys.onUpPressed: f.put(f.value + f.step); Keys.onDownPressed: f.put(f.value - f.step)
         Accessible.role: Accessible.SpinBox; Accessible.name: f.label + (f.unit ? ", " + f.unit : "") }
     Repeater { model: 2

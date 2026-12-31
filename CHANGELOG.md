@@ -38,6 +38,8 @@ A beta: new things, tried little. Apps up to 1.1.1 do not install it by themselv
 - **Fixed:** one lost answer left the pages Game mode, Steering, Smart keys and Auto-correct without their settings until the next connection, and a change that the keyboard did not take stayed on the page as if it had. **[built]**
 - **Fixed:** the key pairs page could show the pairs as on after the SOCD key had switched them off on the keyboard. It now asks the keyboard when it opens, and it says when a key is in two pairs (only the first one works). **[built]**
 - **Fixed:** changes that were not saved yet to key pairs, macros and advanced keys were lost when the keyboard connected again. **[built]**
+- **Fixed:** *Try again* after a refused key could send another key again. It now sends the one that was refused, and the page turns to its layer. **[built]**
+- **Fixed:** a colour that was taken up again moved by one step each time; a number field left empty shows its number again; rows of words show where the keyboard focus is. **[built]**
 - **Fixed:** an answer of the keyboard that came late could be taken for the answer to the next question. **[built]**
 - **Fixed:** one lost answer could make the pages say that this firmware has no macros or key pairs. **[built]**
 - **Fixed:** *Refresh and send by itself* for the weather is remembered when the app is closed. **[built]**

@@ -62,6 +62,7 @@ class Board(QAbstractListModel):
         self.calm = calm
         self._jobs = None
         self.kbd, self._layer, self._rows, self._keys = kbd, 0, [], []
+        self._undone = None                              # (layer, i, code) the keyboard refused last, for Try again
         self._ahead, self._queue = {}, []                # {(layer, i): code} shown before the keyboard has it; the writes under way in order
         self._seen_map, self._light, self._lit_key = None, {}, None
         self._singles_rev = 0
@@ -307,6 +308,7 @@ class Board(QAbstractListModel):
     @Slot(int, int, int)
     def write(self, layer, i, code):
         if not self.kbd.connected:
+            self._undone = (layer, i, code)
             self.refused.emit(i, "The keyboard is not connected.")
             return
         self._ahead[(layer, i)] = code
@@ -317,19 +319,32 @@ class Board(QAbstractListModel):
     def _next(self, i):
         at = next((n for n, q in enumerate(self._queue) if q[1] == i), None)
         if at is None:
-            return
+            return None
         layer, i, code = self._queue.pop(at)
         if not any(q[:2] == (layer, i) for q in self._queue):
             self._ahead.pop((layer, i), None)
         self._look()
+        return layer, i, code
 
     def _done(self, i):
         self._next(i)
         self.written.emit(i)
 
     def _failed(self, i, why):
-        self._next(i)
+        self._undone = self._next(i)
         self.refused.emit(i, "The keyboard did not take the change." if self.kbd.connected else "The keyboard was unplugged before the change arrived.")
+
+    @Slot(result=int)
+    def refusedLayer(self):
+        """The layer of the change the keyboard refused last, -1 = none."""
+        return self._undone[0] if self._undone else -1
+
+    @Slot()
+    def writeAgain(self):
+        """Send the refused change once more: that one, not whichever was written last."""
+        again, self._undone = self._undone, None
+        if again:
+            self.write(*again)
 
     @Slot(int, int, result="QVariant")
     def about(self, layer, i):

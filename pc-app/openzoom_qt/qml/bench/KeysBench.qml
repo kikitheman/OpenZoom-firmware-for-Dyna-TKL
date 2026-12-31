@@ -9,7 +9,6 @@ Item {
     property int rev: 0
     property string status: ""                  // "done" for a moment after a change arrived
     property string problem: ""
-    property var tried: null
     property int risky: -1
     readonly property int lyr: board.layer
     readonly property bool on: board.link === "on"
@@ -31,14 +30,14 @@ Item {
         if (kbd.isRisky(code)) { risky = code; return }
         send(code)
     }
-    function send(code) { risky = -1; tried = {layer: lyr, i: sel, code: code}; board.write(lyr, sel, code) }
+    function send(code) { risky = -1; board.write(lyr, sel, code) }
     onSelChanged: { risky = -1; problem = ""; status = "" }
     Connections { target: board
         function onSearchWanted(words) { p.pane = "jobs"; find.text = words }
         function onKeysChanged() { p.rev++; later.restart() }
         function onLayerChanged() { p.rev++; p.problem = ""; p.status = "" }
         function onWritten(i) { if (i === p.sel) { p.status = "done"; said.restart() } }
-        function onRefused(i, why) { p.problem = why; if (i !== p.sel) p.wantKey(i); p.problem = why } }
+        function onRefused(i, why) { if (board.refusedLayer() >= 0) board.layer = board.refusedLayer(); if (i !== p.sel) p.wantKey(i); p.problem = why } }
     Timer { id: later; interval: 60; onTriggered: { p.changed = board.changes(); p.hints = kbd.hints() } }        // the slower sums, after the picture
     Timer { id: said; interval: 2600; onTriggered: p.status = "" }
 
@@ -81,7 +80,7 @@ Item {
             Column { visible: p.problem !== ""; width: parent.width; spacing: 4
                 Row { spacing: 8; Ic { name: "warn"; c: Ui.bad; anchors.verticalCenter: parent.verticalCenter } Tx { text: "Not changed"; color: Ui.bad; font.weight: Font.DemiBold } }
                 Tx { objectName: "problem"; width: parent.width; wrapMode: Text.WordWrap; color: Ui.dim; font.pixelSize: Ui.small; text: p.problem + " The key does what it did before." }
-                Btn { objectName: "again"; kind: "text"; text: "Try again"; onClicked: { var t = p.tried; p.problem = ""; if (t) board.write(t.layer, t.i, t.code) } } }
+                Btn { objectName: "again"; kind: "text"; text: "Try again"; onClicked: { p.problem = ""; board.writeAgain() } } }
             Column { visible: p.risky >= 0; width: parent.width; spacing: 8; objectName: "risky"
                 Tx { width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: Ui.small; color: Ui.bad; text: "That is a system code. Pressing the key could restart the keyboard or erase its settings." }
                 Row { spacing: 8; Hold { text: "Hold to use it"; onConfirmed: p.send(p.risky) } Btn { text: "No"; onClicked: p.risky = -1 } } } }

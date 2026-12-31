@@ -13,7 +13,7 @@ import json, os, sys, time
 sys.path[:0] = [%(app)r, %(here)r]
 import pretend; pretend.isolate(); S = pretend.state
 from PySide6.QtCore import Qt, QMetaObject, QObject, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -62,6 +62,10 @@ key = lambda n: next(r[0] for r in board._rows if r[12].startswith(n)); kb = ite
 S.set("delay", 300); board.write(0, caps, 0xE0); out["shown at once"] = [board.code(0, caps), S.via.km[0][3][0]]
 out["written"] = until(lambda: S.via.km[0][3][0] == 0xE0); until(lambda: not board._ahead); S.set("delay", 0)
 was = board.code(0, q); S.set("refuse", True); board.write(0, q, 5); out["refused goes back"] = until(lambda: board.code(0, q) == was); S.set("refuse", False)
+# a refused change on another layer, an accepted one elsewhere after it: the page shows the refused one and Try again sends that one
+up = board.code(1, q); S.set("refuse", True); board.write(1, q, 6); until(lambda: board.refusedLayer() == 1); S.set("refuse", False); out["layer of the refused"] = board.layer; keep = board.code(0, caps); board.write(0, caps, 7); until(lambda: not board._ahead)
+QMetaObject.invokeMethod(item("again"), "click"); out["try again"] = until(lambda: not board._ahead and board.code(1, q) == 6) and board.code(0, caps) == 7
+board.write(1, q, up); board.write(0, caps, keep); until(lambda: not board._ahead); board.layer = 0; rest(.1)
 out["found"] = sum(h.count("1") for h in board.found("volume")); out["nothing found"] = "1" in "".join(board.found("xyzzy"))
 rest(); QTest.keyClick(w, Qt.Key_Right); QTest.keyClick(w, Qt.Key_Down); rest(.1); out["arrows chose"] = kb.property("sel") >= 0
 QTest.keyClick(w, Qt.Key_Tab); rest(.1); out["tab moves on"] = w.activeFocusItem() is not None and w.activeFocusItem().objectName() != "board"
@@ -101,6 +105,12 @@ nav.go("keymap"); rest(.2)
 S.set("plugged", False); out["lost"] = until(lambda: board.link == "lost"); out["kept"] = board.code(0, caps)
 S.set("plugged", True); out["back"] = until(lambda: board.link == "on")
 gal = QQmlComponent(e); gal.setData(b'import QtQuick\nimport "file:///%(bench)s"\nGallery { width: 900; height: 900 }', QUrl()); one = gal.create(); out["gallery"] = [x.toString() for x in gal.errors()]
+bits = QQmlComponent(e); bits.setData(b'import QtQuick\nimport "file:///%(bench)s"\nItem { width: 400; height: 300; z: 99; Num { objectName: "bitNum"; value: 7 } Tabs { objectName: "bitTabs"; y: 60; model: ["One", "Two"] } Dye { objectName: "bitDye"; y: 120; label: "bit" } }', QUrl()); few = bits.create(); few.setParentItem(w.contentItem())
+num = next(o for o in walk(item("bitNum")) if o.property("acceptableInput") is not None); num.forceActiveFocus(); num.setProperty("text", ""); item("bitTabs").forceActiveFocus(); rest(.4)
+out["emptied number"] = num.property("text"); out["focus ring"] = [o.property("on") for o in walk(item("bitTabs")) if o.property("gap") == 3 and o.property("on") is not None]
+dye = item("bitDye"); dye.setProperty("colour", "#ff0000"); QMetaObject.invokeMethod(dye, "click"); rest(.4); pick = next(o for o in walk(w.contentItem()) if o.property("hue") is not None and o.property("sat") is not None and o.width() == 268); drift = []
+for h in range(256): dye.setProperty("hh", QColor.fromHsvF(h / 256, 1, 1).hsvHueF()); drift += [h] if pick.property("hue") != h else []
+out["hue drifts"] = drift; few.setParentItem(None)
 # Milled, the clock in the screen firmware: in the list like a theme, but nothing is uploaded
 from types import SimpleNamespace
 from openzoom_app import oza
@@ -139,6 +149,16 @@ def test_a_change_shows_at_once_and_a_refused_one_goes_back(out):
     now, on_keyboard = out["shown at once"]
     assert now == 0xE0 and on_keyboard != 0xE0
     assert out["written"] and out["refused goes back"] and out["kept"] == 0xE0
+
+
+def test_try_again_sends_the_refused_change(out):
+    assert out["layer of the refused"] == 1 and out["try again"]
+
+
+def test_small_parts(out):
+    assert out["emptied number"] == "7"                           # left empty: the old number again
+    assert out["focus ring"] == [True]                            # on a row of words, for people without a mouse
+    assert out["hue drifts"] == []                                # a colour that is taken up again stays the same
 
 
 def test_light_follows_the_slider_and_goes_back_when_refused(out):

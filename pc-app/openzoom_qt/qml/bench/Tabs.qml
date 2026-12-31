@@ -38,7 +38,5 @@ Item {
         y: !t.now ? 0 : t.column ? t.now.y + t.now.height / 2 - height / 2 : t.px * 1.35 + 3
         Behavior on x { enabled: Ui.moves; SmoothedAnimation { duration: Ui.quick; velocity: -1 } }
         Behavior on y { enabled: Ui.moves; SmoothedAnimation { duration: Ui.quick; velocity: -1 } } }
-    Ring { on: t.activeFocus && t.keyed; anchors.leftMargin: -8; anchors.rightMargin: -8 }
-    property bool keyed: false
-    onActiveFocusChanged: keyed = activeFocus && typeof win !== "undefined" && win.byKey === true
+    Ring { on: t.activeFocus; anchors.leftMargin: -8; anchors.rightMargin: -8 }
 }
