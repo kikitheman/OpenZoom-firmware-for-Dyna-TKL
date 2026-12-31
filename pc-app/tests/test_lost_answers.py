@@ -172,3 +172,68 @@ def test_a_file_with_impossible_lighting_is_refused_before_anything_is_written()
         backup.loads(json.dumps(b), V.ROWS, V.COLS)
     b["rgb"]["brightness"] = 200
     backup.loads(json.dumps(b), V.ROWS, V.COLS)
+
+
+def test_a_late_answer_is_not_taken_for_the_next_one():
+    """Pair 2 of the key pairs must not become pair 1 because pair 1's answer came after the app had given up waiting for it."""
+    def q(*b):
+        return V.pad(bytes(b))
+    pair1, pair2 = q(V.CUSTOM_GET, 0, 5, 1), q(V.CUSTOM_GET, 0, 5, 2)
+    assert V.foreign(pair2, q(V.CUSTOM_GET, 0, 5, 1, 4, 7)) and not V.foreign(pair2, q(V.CUSTOM_GET, 0, 5, 2, 26, 22))
+    assert not V.foreign(pair1, q(V.UNHANDLED, 0, 5, 1))                                # this keyboard has none
+    assert V.foreign(q(V.CUSTOM_SAVE, 0), q(V.CUSTOM_SAVE, 3))
+    assert V.foreign(q(V.CUSTOM_GET, 3, 1), q(V.CUSTOM_GET, 3, 2, 9)) and not V.foreign(q(V.CUSTOM_GET, 3, 4), q(V.CUSTOM_GET, 3, 4, 99, 200))
+    assert V.foreign(q(V.GET_KEYCODE, 0, 1, 2), q(V.GET_KEYCODE, 0, 1, 1, 0, 4)) and not V.foreign(q(V.GET_KEYCODE, 0, 1, 2), q(V.GET_KEYCODE, 0, 1, 2, 0, 4))
+    assert not V.foreign(q(V.GET_LAYER_COUNT), q(V.GET_LAYER_COUNT, 4)) and not V.foreign(q(V.GET_PROTOCOL), q(V.GET_PROTOCOL, 0, 13))
+    assert not V.foreign(b"\x1c" + bytes(31), q(V.CUSTOM_GET))
+
+
+class Keyboard(Shaky):
+    """One with key pairs, macros and advanced keys."""
+    def __init__(self):
+        super().__init__()
+        self.pairs, self.on, self.image = [(4, 7)] + [(0, 0)] * 3, False, V.MACRO_COUNT * b"\0" + bytes(200)
+
+    def socd_get(self):
+        self._x()
+        return {"mode": 1, "enabled": self.on, "pairs": list(self.pairs)}
+
+    def macro_read(self):
+        self._x()
+        return self.image
+
+    def extras_get(self, t, i):
+        from openzoom_app import extras as X
+        self._x()
+        return bytes(X.SIZES[t])
+
+
+def test_edits_that_wait_survive_a_new_connection(bridge):
+    k, wait = bridge
+    k.perkeyAttach = lambda: None
+    k.via = v = Keyboard()
+    v.lose = 1
+    k.afterConnect()
+    wait(lambda: k.socdAvailable and k.macro_image and getattr(k, "extras_kept", None))    # one lost answer: asked again
+    assert k.macroAvailable and k.extrasAvailable
+    k.socdEdit(True, k.socdModes[0], [["A", "D"], ["W", "S"], ["(none)", "(none)"], ["(none)", "(none)"]])
+    k.setMacroText(2, "abc")
+    k.setExtra(1, 0, 0, "A")
+    assert {n for n, _ in k.unsaved()} >= {"socd", "macros", "extras"}
+    seen, before = [], k.extras_kept
+    k.socdChanged.connect(lambda: seen.append(1))
+    v.on = True                                                                            # its key was pressed meanwhile
+    k.afterConnect()
+    wait(lambda: seen and k.extras_kept is not before)
+    assert k.socd["enabled"] and k.socdState()["pairs"][1] == ["W", "S"]
+    assert k.macroText(2) == "abc" and k.extraRow(1, 0)[0] == "A"
+    assert {n for n, _ in k.unsaved()} >= {"socd", "macros", "extras"}
+    k.macroLoad(), k.extrasLoad()                                                          # "Read from the keyboard": as it has them
+    wait(lambda: k.macroText(2) == "" and k.extraRow(1, 0)[0] == "")
+
+
+def test_a_key_in_two_pairs_is_named(bridge):
+    k, _ = bridge
+    k.keymap, k.layers = [[[4] * V.COLS for _ in range(V.ROWS)]], 1
+    k.socdEdit(True, k.socdModes[0], [["A", "D"], ["W", "A"], ["(none)", "(none)"], ["(none)", "(none)"]])
+    assert [h for h in k.hints() if "two key pairs" in h] == ["A is in two key pairs for games: only the first of them works."]

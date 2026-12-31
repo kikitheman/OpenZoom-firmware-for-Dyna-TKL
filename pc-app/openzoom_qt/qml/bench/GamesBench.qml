@@ -21,6 +21,8 @@ Pad {
         function onKeyboardChanged() { p.opt = p.g.options(); p.st = p.g.steering() }
         function onLivePresent(on) { p.present = on } }
     Connections { target: kbd; function onSocdChanged() { p.sd = kbd.socdState() } }
+    readonly property bool pairsOpen: nav.page === "games" && nav.part === "pairs"
+    onPairsOpenChanged: if (pairsOpen) kbd.socdLoad()       // its key may have switched it on or off meanwhile
     Connections { target: nav; function onChanged() { if (nav.page === "games") p.was = nav.part; if (nav.page !== "games" || nav.part !== "steer") p.g.setTesting(false) } }
     Component.onDestruction: if (services) services.games.setTesting(false)
     function steer(key, v) { err = g.setSteer(key, v); if (err !== "") st = g.steering() }

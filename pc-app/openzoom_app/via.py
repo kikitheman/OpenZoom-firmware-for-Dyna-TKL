@@ -74,11 +74,25 @@ class TransportError(Exception):
     pass
 
 
+# How many bytes at the start of an answer are those of the question (QMK quantum/via.c fills the values in behind them).
+_ABOUT = {GET_KB_VALUE: 2, SET_KB_VALUE: 2, CUSTOM_SAVE: 2, CUSTOM_GET: 3, CUSTOM_SET: 3,
+          **dict.fromkeys((GET_KEYCODE, SET_KEYCODE, MACRO_GET, MACRO_SET, GET_BUFFER, SET_BUFFER, GET_ENCODER, SET_ENCODER), 4)}
+
+
 def foreign(asked: bytes, got: bytes) -> bool:
     """Whether a report is the answer to somebody else's question. Windows and Linux give every report of the keyboard to everyone who has it open,
     so the answers to the live screen data (0x1C) also reach the one who reads the keymap. An answer to a command starts with the command, or
     with 0xFF for one the keyboard does not know. The screen's own channel (0x1C) sorts its reports itself."""
-    return asked[0] != 0x1C and got[0] not in (asked[0], 0xFF)
+    if asked[0] == 0x1C:
+        return False
+    if got[0] != asked[0]:
+        return got[0] != 0xFF
+    # The keyboard answers with the question filled in. A late answer to the question before may start with the same command, so
+    # what it was about has to agree too: the place in the keymap or the macros, or which setting and which part of it.
+    n = _ABOUT.get(asked[0], 1)
+    if asked[0] in (CUSTOM_GET, CUSTOM_SET) and asked[1] == CH_TOOL:
+        n = 4
+    return got[:n] != asked[:n]
 
 
 class LostError(TransportError):

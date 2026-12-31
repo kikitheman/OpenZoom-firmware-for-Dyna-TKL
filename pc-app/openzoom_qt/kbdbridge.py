@@ -274,7 +274,7 @@ class KeyboardBridge(QObject):
             self.keymap, self.enc, self.rgb = r["keymap"], r["enc"], r["rgb"]
             self.opts.update(unpack_options(r["lopts"]))
             settings.update(layout_opts=dict(self.opts))
-            self.lopts, self.tool, self.tool_draft, self.socd_draft = r["lopts"], r["tool"], {}, None
+            self.lopts, self.tool, self.tool_draft = r["lopts"], r["tool"], {}
             self.he_board = r["tool"].get("charge_weak") is not None
             self.toolChanged.emit()
             self.ll_ok = r["ll"] is not None
@@ -306,8 +306,8 @@ class KeyboardBridge(QObject):
 
     def afterConnect(self):
         """The other keyboard pages load their data when the keyboard connects."""
-        self.macroLoad()
-        self.extrasLoad()
+        self._macros_read(fresh=False)
+        self._extras_read(fresh=False)
         self.socdLoad()
         self.perkeyAttach()
 
@@ -686,6 +686,8 @@ class KeyboardBridge(QObject):
         names = {V.keycode_name(c).split(" / ")[0] for c in now[0]}
         if on:
             out += ["%s is in a key pair for games but not on the Base layer." % n for n in dict.fromkeys(x for p in pairs for x in p) if n != "(none)" and n not in names]
+            twice = [x for p in pairs for x in p if x != "(none)"]
+            out += ["%s is in two key pairs for games: only the first of them works." % n for n in dict.fromkeys(twice) if twice.count(n) > 1]
         return out
 
     keyWritten = Signal(int)               # key index whose code the keyboard confirmed
@@ -866,6 +868,10 @@ class KeyboardBridge(QObject):
 
     @Slot()
     def macroLoad(self):
+        self._macros_read(fresh=True)
+
+    def _macros_read(self, fresh):
+        """fresh: as the keyboard has them. Else (the keyboard connected again) what is edited here and not saved yet stays."""
         self._macro_init()
         via = self.via
         if not via:
@@ -874,18 +880,22 @@ class KeyboardBridge(QObject):
         def work():
             try:
                 return via.macro_read()
-            except (V.TransportError, V.ViaError):
+            except V.ViaError:                       # a lost answer is something else: it says nothing about the firmware
                 return None
 
         def done(img):
             if img is None:
                 self.macro_ok, self.macro_note = False, "This firmware has no macro storage."
             else:
+                was = M.unpack(self.macro_image, V.MACRO_COUNT) if self.macro_image and not fresh else self.scripts
                 self.macro_ok, self.macro_image = True, img
-                self.scripts = M.unpack(img, V.MACRO_COUNT)
+                self.scripts = [t if self.scripts[i] == was[i] else self.scripts[i] for i, t in enumerate(M.unpack(img, V.MACRO_COUNT))]
                 self._macro_count()
             self.macrosChanged.emit()
-        self._run(work, done, "Reading the macros")
+        if fresh:
+            self._run(work, done, "Reading the macros")
+        else:
+            self.read_again(work, done, "Reading the macros")
 
     @Slot()
     def macroRefresh(self):
@@ -976,6 +986,9 @@ class KeyboardBridge(QObject):
 
     @Slot()
     def extrasLoad(self):
+        self._extras_read(fresh=True)
+
+    def _extras_read(self, fresh):
         self._extras_init()
         via = self.via
         if not via:
@@ -989,11 +1002,17 @@ class KeyboardBridge(QObject):
                 self.extras_ok, self.extras_note = False, "This firmware has no advanced keys."
             else:
                 self.extras_ok, self.extras_note = True, ""
+                kept, was = {t: [[]] * X.COUNT for t in self.extra_rows}, None if fresh else self.extras_kept
                 for (t, i), d in data.items():
-                    self.extra_rows[t][i] = list(X.decode(t, d))
-                self.extras_kept = {t: [list(r) for r in rows] for t, rows in self.extra_rows.items()}
+                    kept[t][i] = list(X.decode(t, d))
+                    if was is None or self.extra_rows[t][i] == was[t][i]:       # not over an edit that waits
+                        self.extra_rows[t][i] = list(kept[t][i])
+                self.extras_kept = kept
             self.extrasChanged.emit()
-        self._run(work, done, "Reading the advanced keys")
+        if fresh:
+            self._run(work, done, "Reading the advanced keys")
+        else:
+            self.read_again(work, done, "Reading the advanced keys")
 
     @Slot(int, int, result="QStringList")
     def extraRow(self, table, i):
@@ -1081,17 +1100,14 @@ class KeyboardBridge(QObject):
             return
 
         def work():
-            try:
-                return via.socd_get()
-            except (V.TransportError, V.ViaError):
-                return None
+            return via.socd_get()                    # None: this firmware has none
 
         def done(cfg):
             self.socd_ok = cfg is not None
             if cfg:
                 self.socd = {"mode": cfg["mode"], "enabled": cfg["enabled"], "pairs": [tuple(p) if all(p) else (0, 0) for p in cfg["pairs"]]}
             self.socdChanged.emit()
-        self._run(work, done, "Reading SOCD")
+        self.read_again(work, done, "Reading the key pairs")
 
     @Slot(bool, str, "QVariantList")
     def socdEdit(self, enabled, mode, pairs):
