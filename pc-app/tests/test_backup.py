@@ -51,6 +51,7 @@ def owner():
     v.game_options(5)
     v.smart_set({"health": 1, "retro_s": 5, "retro_slot": 14, "cat": 2, "tap": 0})
     v.steer_set({**v.steer_get(), "pad": 0, "turn": 33})
+    v.autocorrect_set(True, True)
     return v
 
 
@@ -73,7 +74,7 @@ def test_every_part_comes_back():
     assert n.log[-1][0] == "steer" and n.saved[-1] == "tool"        # the keyboard may reconnect after steering: nothing but the save comes later
     n.log.clear()
     assert backup.apply_backup(n, b, n.read_keymap(4), 4) == [] and n.t.pk_saved == 1
-    assert not {x[0] for x in n.log} & {"macro", "socd", "extras", "ll", "gameopt", "smart", "steer"}
+    assert not {x[0] for x in n.log} & {"macro", "socd", "extras", "ll", "gameopt", "smart", "steer", "ac"}
 
 
 def test_parts_the_keyboard_does_not_give_are_named(monkeypatch):
@@ -83,10 +84,10 @@ def test_parts_the_keyboard_does_not_give_are_named(monkeypatch):
     def refuse(*_):
         raise V.ViaError("refused")                                  # macros over Bluetooth
     n.macro_read, n.new = refuse, False                              # and a firmware without the newer settings
-    assert backup.missing(backup.read(n)) == ["macros", "game mode", "smart keys", "steering"]
+    assert backup.missing(backup.read(n)) == ["macros", "game mode", "smart keys", "auto-correct switches", "steering"]
     no = []
     backup.apply_backup(n, full, n.read_keymap(4), 4, skipped=no)
-    assert no == ["macros", "game mode", "smart keys", "steering"]
+    assert no == ["macros", "game mode", "smart keys", "auto-correct switches", "steering"]
 
     def lost(*_):
         raise V.TransportError("unplugged")

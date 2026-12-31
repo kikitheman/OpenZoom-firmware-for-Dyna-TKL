@@ -7,6 +7,7 @@ A transport is any object with exchange(bytes32) -> bytes32 (raises TransportErr
 Never sends bootloader-jump (0x0B), EEPROM reset (0x0A) or macro commands.
 """
 import time
+import zlib
 
 from . import applog, hidlog, keycodes as K
 
@@ -48,6 +49,8 @@ STEER_BUTTONS = (("A", 0x1000), ("B", 0x2000), ("X", 0x4000), ("Y", 0x8000), ("L
                  ("Left stick press", 0x40), ("Right stick press", 0x80), ("D-pad up", 1), ("D-pad down", 2), ("D-pad left", 4), ("D-pad right", 8))  # zd_pad_bit
 BATLOG_VALUE_ID = 12  # zd_tune.c BATLOG_VALUE_ID: battery log, read only (zd_batlog.h)
 SMART_VALUE_ID = 13  # zd_tune.c SMART_VALUE_ID: switch health, macros after the fact, cat mode, Mod-Tap (zd_smart.h)
+AUTOCORRECT_VALUE_ID = 15  # zd_tune.c AUTOCORRECT_VALUE_ID (zd_autocorrect.h)
+AUTOCORRECT_WAIT_S = 60    # for one 2 KB sector: the keyboard waits until nobody types
 SMART_FIELDS = ("health", "retro_s", "retro_slot", "cat", "tap")  # zd_smart_t
 LAMPS_VALUE_ID = 14  # zd_tune.c LAMPS_VALUE_ID: the three lamps above the arrow keys show what the app does (zd_lamps.h)
 LAMPS = {"connecting": 1, "done": 2, "saving": 3, "stopped": 4}
@@ -515,6 +518,60 @@ class Via:
                 raise TransportError("The keyboard did not answer.")
         return [got[bytes(r[:6])] for r in reports]
 
+    # Auto-correct (zd_autocorrect.h). area: 0 word lists, 1 own words. The keyboard never gives words back.
+    def autocorrect_get(self):
+        """What the keyboard says about it, or None when the firmware lacks it. rests: bits, see zd_autocorrect.h."""
+        try:
+            r = self.custom_get(CH_TOOL, AUTOCORRECT_VALUE_ID, 0)
+        except ViaError:
+            return None
+        n = lambda at, size: int.from_bytes(r[4 + at:4 + at + size], "little")
+        return {"on": bool(r[5] & 1), "enter": bool(r[5] & 2), "rests": r[6], "store": r[7], "entries": (n(4, 2), n(10, 2)), "crc": (n(6, 4), n(12, 4)),
+                "room": (r[20] * 2048, r[21] * 2048), "count": n(18, 4)} if r[4] == 1 else None
+
+    def autocorrect_set(self, on, enter):
+        """Used at once, kept with tool_save."""
+        self.custom_set(CH_TOOL, AUTOCORRECT_VALUE_ID, 0, int(on) | int(enter) << 1)
+
+    def autocorrect_pause(self, why):
+        """1 = a program where it is off is in front, 2 = a password field, 0 = go on. Ends by itself after a minute."""
+        self.custom_set(CH_TOOL, AUTOCORRECT_VALUE_ID, 6, why)
+
+    def autocorrect_count_reset(self):
+        self.custom_set(CH_TOOL, AUTOCORRECT_VALUE_ID, 7)
+
+    def _autocorrect_stored(self):
+        """Wait until the keyboard has written to its flash; it does that only while nobody types."""
+        end = time.monotonic() + AUTOCORRECT_WAIT_S
+        while True:
+            s = self.autocorrect_get()
+            if s is None or s["store"] == 2:
+                raise ViaError("the keyboard could not store the words")
+            if s["store"] == 0:
+                return
+            if time.monotonic() > end:
+                raise ViaError("the keyboard was busy for too long. Do not type while the words are sent")
+            time.sleep(0.03)
+
+    def autocorrect_clear(self, area):
+        self._autocorrect_stored()
+        self.custom_set(CH_TOOL, AUTOCORRECT_VALUE_ID, 5, area)
+        self._autocorrect_stored()
+
+    def autocorrect_load(self, area, blob, progress=None):
+        """Words into the keyboard (cable only). Auto-correct works without this area until all of it has arrived."""
+        self._autocorrect_stored()
+        self.custom_set(CH_TOOL, AUTOCORRECT_VALUE_ID, 1, area)
+        sectors = (len(blob) + 2047) // 2048
+        for s in range(sectors):
+            data = blob[s * 2048:(s + 1) * 2048].ljust(2048, b"\xff")
+            self._many([pad(bytes((CUSTOM_SET, CH_TOOL, AUTOCORRECT_VALUE_ID, 2, s, i)) + data[26 * i:26 * i + 26]) for i in range(79)])
+            self.custom_set(CH_TOOL, AUTOCORRECT_VALUE_ID, 3, area, s, *zlib.crc32(data).to_bytes(4, "little"))
+            self._autocorrect_stored()
+            if progress:
+                progress((s + 1) / sectors)
+        self.custom_set(CH_TOOL, AUTOCORRECT_VALUE_ID, 4, area)
+
     no_lamps = False
 
     def lamps(self, what):
@@ -541,7 +598,7 @@ class Via:
 
 # ---- keycode names
 CUSTOM = {  # zoom_dyna.h / wireless.h (QK_KB_n = 0x7E00 + n)
-    0x7E00: "Lock keyboard (cat mode)", 0x7E01: "Save typed keys as macro",
+    0x7E00: "Lock keyboard (cat mode)", 0x7E01: "Save typed keys as macro", 0x7E02: "Auto-correct on/off",
     0x7E08: "USB mode", 0x7E09: "Bluetooth 1", 0x7E0A: "Bluetooth 2", 0x7E0B: "Bluetooth 3",
     0x7E0D: "2.4 GHz mode", 0x7E0E: "Game mode on/off", 0x7E0F: "Steering on/off",
     0x7E10: "Screen up", 0x7E11: "Screen down", 0x7E12: "Screen enter", 0x7E13: "Screen back",

@@ -115,6 +115,21 @@ class FakeVia:
     def taphold_read(self): return [dict(t) for t in self.taps]
     def taphold_forget(self): self.log.append(("tapforget",))
 
+    # auto-correct
+    def autocorrect_get(self): return dict(self.__dict__.setdefault("_ac", {"on": False, "enter": False, "rests": 0, "store": 0, "entries": (0, 0), "crc": (0, 0), "room": (57344, 8192), "count": 3})) if self.new else None
+    def autocorrect_set(self, on, enter): self._ac = {**self.autocorrect_get(), "on": on, "enter": enter}; self.log.append(("ac", on, enter))
+    def autocorrect_pause(self, why): self.log.append(("acpause", why))
+    def autocorrect_count_reset(self): self._ac = {**self.autocorrect_get(), "count": 0}
+    def _ac_put(self, area, n, crc):
+        a = self.autocorrect_get()
+        pair = lambda t, v: tuple(v if i == area else x for i, x in enumerate(t))
+        self._ac = {**a, "entries": pair(a["entries"], n), "crc": pair(a["crc"], crc)}
+    def autocorrect_clear(self, area): self._ac_put(area, 0, 0); self.log.append(("acclear", area))
+    def autocorrect_load(self, area, blob, progress=None):
+        progress(1.0)
+        self._ac_put(area, blob[16] | blob[17] << 8, int.from_bytes(blob[12:16], "little"))
+        self.log.append(("acload", area, len(blob)))
+
 
 class FakeHeVia(FakeVia):
     """The Hall Effect board: of the Tool settings it has only the charging one."""

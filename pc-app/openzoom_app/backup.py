@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Settings backup and restore: everything the keyboard stores for its owner, as one JSON file: keymap, knob, layout options, lighting,
-Tool settings and the PARTS below. Not included: the screen, what switch health and Mod-Tap measured, the battery log.
+Tool settings and the PARTS below. Not included: the screen, the words of auto-correct, what switch health and Mod-Tap measured, the battery log.
 Restoring writes to the keyboard; nothing is flashed. Version 1 files (without the PARTS) can still be restored."""
 import json
 import os
@@ -11,7 +11,7 @@ VERSION = 2
 
 # Parts that older firmware lacks, or that the keyboard keeps to itself over Bluetooth (macros). File key -> name for the user.
 PARTS = {"macros": "macros", "socd": "SOCD", "advanced": "advanced keys", "layer_lights": "lights per layer", "perkey": "per-key colours",
-         "game": "game mode", "smart": "smart keys", "steering": "steering"}
+         "game": "game mode", "smart": "smart keys", "autocorrect": "auto-correct switches", "steering": "steering"}
 
 
 def _tables():
@@ -51,6 +51,9 @@ def _read_part(via, key):
         if key == "game":
             d = via.game_get()
             return d and {"options": d["options"]}
+        if key == "autocorrect":                # the words are not given back by the keyboard; the app exports them
+            d = via.autocorrect_get()
+            return d and {"on": d["on"], "enter": d["enter"]}
         return via.smart_get() if key == "smart" else via.steer_get()
     except V.ViaError:
         return None
@@ -81,6 +84,8 @@ def _write_part(via, key, new, old):
         c.save()
     elif key == "game":
         via.game_options(new["options"])
+    elif key == "autocorrect":
+        via.autocorrect_set(new["on"], new["enter"])
     elif key == "smart":
         via.smart_set(new)
     else:
@@ -106,6 +111,8 @@ def _good_part(key, d):
             return len(d) == P.LED_COUNT and all(len(bytes.fromhex(x)) == 3 for x in d)
         if key == "game":
             return _byte(d["options"])
+        if key == "autocorrect":
+            return type(d["on"]) is bool and type(d["enter"]) is bool
         if key == "smart":
             return all(_byte(d[k]) for k in V.SMART_FIELDS)
         return all(_byte(d[k]) for k in V.STEER_FIELDS) and len(d["buttons"]) == len(V.STEER_BUTTONS) and all(map(_byte, d["buttons"]))

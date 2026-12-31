@@ -49,3 +49,26 @@ def test_nothing_personal_stays_in_a_line():
     assert "kbdbridge.py" in applog._clean('File "/home/anna/app/openzoom_qt/kbdbridge.py", line 3')
     health = V.pad(bytes([V.CUSTOM_GET, 0, 13, 1, 5]))
     assert hidlog.answer(health, health) == "08 <data left out>"
+
+
+def test_auto_correct_words_never_reach_the_log(tmp_path, monkeypatch):
+    """Value 15 (zd_autocorrect.h) carries the user's words as key strokes, and says when a password field is in front."""
+    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "settings.json"))
+
+    class T(V.Reconnects):
+        def __init__(self): self._xlock = __import__("threading").Lock()
+        def _exchange(self, d):
+            if d[3] == 3:
+                raise V.TransportError("lost")
+            return bytes(d)
+    secret = bytes(range(0x41, 0x41 + 26))
+    v = V.Via(T())
+    v.custom_set(0, 15, 2, 0, 0, *secret)
+    v.custom_get(0, 15, 0, *secret)
+    v._many([V.pad(bytes((7, 0, 15, 2, 0, 0)) + secret)])
+    with __import__("pytest").raises(V.TransportError):
+        v.custom_set(0, 15, 3, *secret)
+    v.autocorrect_pause(2)
+    text = open(applog.path(), encoding="utf-8").read()
+    assert text.count("auto-correct") >= 5 and secret[:3].hex(" ") not in text and "07 00 0f 06" not in text
+    assert hidlog.line(V.pad(bytes((7, 0, 15, 6, 2)))) == "%-18s sent 07 00 0f <data left out>" % "set auto-correct"
