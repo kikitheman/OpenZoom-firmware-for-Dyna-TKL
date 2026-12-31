@@ -187,7 +187,7 @@ class Engine:
 
     def reset(self):
         """Forget what the keyboard has (it was unplugged or reset)."""
-        self.applied = None
+        self.applied = self.light_applied = None
 
     def tick(self):
         """One poll. Returns True when something was sent to the keyboard."""

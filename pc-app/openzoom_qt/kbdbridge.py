@@ -42,6 +42,7 @@ def hexrgb(c):
 
 
 # the names of the jobs that keep something on the keyboard (what= of _run)
+RETRY_MS = 3000
 SAVES = ("Saving", "Writing the key", "Writing the layout", "Putting", "Resetting", "Restoring", "Clearing", "Selecting")
 
 
@@ -137,6 +138,16 @@ class KeyboardBridge(QObject):
             if done:
                 self._back.emit(lambda: done(r))
         self._ex.submit(go)
+
+    def read_again(self, read, done, what, tries=4):
+        """A quiet read at the start of a connection. One lost answer must not leave a page without its settings until the next connection:
+        it is asked for again while the same connection lasts."""
+        via = self.via
+
+        def failed():
+            if tries > 1 and self.via is via:
+                QTimer.singleShot(RETRY_MS, lambda: self.read_again(read, done, what, tries - 1) if self.via is via else None)
+        self._run(read, lambda r: done(r) if self.via is via else None, what, quiet=True, failed=failed)
 
     @staticmethod
     def _lamps(via, what):

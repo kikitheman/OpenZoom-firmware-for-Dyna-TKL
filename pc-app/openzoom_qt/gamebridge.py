@@ -46,7 +46,12 @@ class Games(QObject):
         self.keyboardChanged.emit()
         via = self.kbd.via
         if self.kbd.connected and via is not None:
-            self.kbd._run(lambda: (via.game_get(), via.steer_get()), self._loaded, "Reading game mode", quiet=True)
+            self._read()
+
+    def _read(self):
+        via = self.kbd.via
+        if via is not None:
+            self.kbd.read_again(lambda: (via.game_get(), via.steer_get()), self._loaded, "Reading game mode")
 
     def _loaded(self, r):
         self.game, self.steer = r
@@ -190,7 +195,7 @@ class Games(QObject):
         def work():
             via.game_options(mask)
             via.tool_save()
-        self.kbd._run(work, None, "Saving game mode")
+        self.kbd._run(work, None, "Saving game mode", failed=self._read)       # not taken: show what the keyboard has
 
     # ---- steering
     ALL = "All games"
@@ -291,7 +296,7 @@ class Games(QObject):
         def work():
             via.steer_set(s)
             via.tool_save()
-        self.kbd._run(work, None, "Saving the steering settings")
+        self.kbd._run(work, None, "Saving the steering settings", failed=lambda: self._read() if self.steer is s else None)      # not while a newer change waits
 
     @Property(bool, notify=liveChanged)
     def testing(self):

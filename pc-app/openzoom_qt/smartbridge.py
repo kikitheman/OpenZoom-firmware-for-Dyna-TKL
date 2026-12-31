@@ -51,13 +51,16 @@ class Smart(QObject):
         if self.kbd.connected and via is not None:
             self._history_timer.start(3000)
 
-            def done(c):
-                if self.kbd.via is via:
-                    self.cfg, self.supported = c, c is not None
-                    self.changed.emit()
-                    if self.supported:
-                        self._timer.start(4000)
-            self.kbd._run(via.smart_get, done, "Reading the smart keys", quiet=True)
+            self._read()
+
+    def _read(self):
+        def done(c):
+            self.cfg, self.supported = c, c is not None
+            self.changed.emit()
+            if self.supported:
+                self._timer.start(4000)
+        if self.kbd.via is not None:
+            self.kbd.read_again(self.kbd.via.smart_get, done, "Reading the smart keys")
 
     # ---- settings
     _pause = 5
@@ -102,7 +105,7 @@ class Smart(QObject):
         def work():
             via.smart_set(c)
             via.tool_save()
-        self.kbd._run(work, None, "Saving the setting")
+        self.kbd._run(work, None, "Saving the setting", failed=lambda: self._read() if self.cfg is c else None)      # not taken: show what the keyboard has
 
     # ---- switch health
     @Slot()

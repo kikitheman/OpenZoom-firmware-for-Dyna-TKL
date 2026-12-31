@@ -1,7 +1,8 @@
 """Small per-user settings file (outside the repo)."""
 import json
-import threading
 import os
+import threading
+import time
 
 
 def path():
@@ -12,35 +13,62 @@ def path():
     return os.path.join(base, "OpenZoom", "settings.json")
 
 
-def load() -> dict:
-    try:
-        with open(path(), encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
-
-
 _LOCK = threading.RLock()
+TRIES, WAIT_S = 5, 0.05
+
+
+def _read(tries):
+    """The settings, {} when there are none (or the file is damaged), None when the file is there but cannot be read now: on Windows a virus
+    scanner or a backup program may hold it for a moment."""
+    with _LOCK:                                 # not while save() moves the new file into place: Windows refuses that for an open file
+        for _ in range(tries):
+            try:
+                with open(path(), encoding="utf-8") as f:
+                    d = json.load(f)
+                return d if isinstance(d, dict) else {}
+            except FileNotFoundError:
+                return {}
+            except OSError:
+                time.sleep(WAIT_S)
+            except Exception:
+                return {}
+    return None
+
+
+def load() -> dict:
+    return _read(2) or {}
 
 
 def save(d: dict):
     """Written to a temporary file and moved into place, so a reader never sees a half-written file."""
-    try:
-        os.makedirs(os.path.dirname(path()), exist_ok=True)
-        tmp = path() + ".tmp"
-        with _LOCK:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(d, f)
-            os.replace(tmp, path())
-    except OSError:
-        pass
+    why = None
+    with _LOCK:
+        for _ in range(TRIES):
+            try:
+                os.makedirs(os.path.dirname(path()), exist_ok=True)
+                tmp = path() + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+                os.replace(tmp, path())
+                return
+            except OSError as e:
+                why = e
+                time.sleep(WAIT_S)
+    _trouble("not saved", why)
+
+
+def _trouble(text, e=None):
+    from . import applog                        # it imports this module
+    applog.write("settings", "%s%s" % (text, " (%s)" % type(e).__name__ if e else ""))
 
 
 def update(**kv):
     """Read-modify-write so independent writers do not clobber each other's keys."""
     with _LOCK:
-        d = load()
+        d = _read(TRIES)
+        if d is None:                           # never write over settings that could not be read
+            _trouble("not changed: the file cannot be read now")
+            return dict(kv)
         changed = _changes(d, kv)
         d.update(kv)
         save(d)
@@ -154,10 +182,13 @@ def fit_geometry(geo, screen_w, screen_h, min_w=860, min_h=560):
 
 
 def reset_prefs():
-    d = load()
-    for k in DEFAULTS:
-        d.pop(k, None)
-    save(d)
+    with _LOCK:
+        d = _read(TRIES)
+        if d is None:
+            return _trouble("not reset: the file cannot be read now")
+        for k in DEFAULTS:
+            d.pop(k, None)
+        save(d)
 
 
 def c_to_f(c):

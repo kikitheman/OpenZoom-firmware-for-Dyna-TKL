@@ -30,6 +30,10 @@ A beta: new things, tried little. Apps up to 1.1.1 do not install it by themselv
 - **Keys > Auto-correct:** word lists for many languages from LibreOffice and codespell, downloaded when you add them, or from your own file; own words, text shortcuts and words to leave alone, with import and export; 32 keyboard layouts; programs where it rests, and password fields where Windows says so. Words go to the keyboard over the cable only and never into the log. **[built]**
 - **Themes are a separate download:** *Download* on the Theme page gets them from GitHub. They stay when you update the app. **[built]**
 - **Fixed:** saving to the keyboard failed until the app was started again, after the keyboard had connected anew by itself (for example when the Xbox controller was switched on or off, or after the PC slept). The app now opens the keyboard again and sends the setting once more. **[built]**
+- **Fixed:** settings of the app were lost or not kept when another program had the settings file open at that moment (Windows). **[built]**
+- **Fixed:** one lost answer left the pages Game mode, Steering, Smart keys and Auto-correct without their settings until the next connection, and a change that the keyboard did not take stayed on the page as if it had. **[built]**
+- **Fixed:** the lighting of a program did not come back after the keyboard had connected anew, and lights per layer could stop being sent. **[built]**
+- **Fixed:** a settings file with impossible lighting values stopped in the middle of restoring. It is refused before anything is written. **[built]**
 - **A detailed log:** openzoom.log now holds every command to the keyboard with its answer and time, every job and its errors, settings changes and pages. Left out, so that the log can be shared: typed and macro texts, keys held down, key press counts, screen data, radio addresses, programs in use, file paths and names you gave. Up to 10 MB in two files. **[built]**
 - **Smaller:** the app folder is about 110 MB instead of 200, the download about 52 MB instead of 84: parts of Qt and Python libraries that the app never uses are left out.
 

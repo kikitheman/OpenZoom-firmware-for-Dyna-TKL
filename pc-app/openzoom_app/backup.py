@@ -191,6 +191,8 @@ def loads(text, rows, cols):
     for k in ("rgb", "tool", "encoder"):
         if not isinstance(b.get(k), dict):
             raise ValueError("Missing section: %s" % k)
+    if any(isinstance(b["rgb"].get(k), int) and not _byte(b["rgb"][k]) for k in RGB_LABELS):
+        raise ValueError("The lighting in the file is damaged")
     if not isinstance(b.get("layout_options"), int):
         raise ValueError("Missing section: layout_options")
     if b["version"] == 1:

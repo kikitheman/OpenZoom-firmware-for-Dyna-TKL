@@ -56,11 +56,11 @@ class AutoCorrect(QObject):
             return
 
         def done(i):
-            if self.kbd.via is via and not self._save_timer.isActive():      # a switch just moved: its save reads again
+            if not self._save_timer.isActive():                  # a switch just moved: its save reads again
                 self.info, self.supported = i, i is not None
                 self._watching()
                 self.changed.emit()
-        self.kbd._run(via.autocorrect_get, done, "Reading auto-correct", quiet=True)
+        self.kbd.read_again(via.autocorrect_get, done, "Reading auto-correct")
 
     def _watching(self):
         self._watch.run(bool(self.info and self.info["on"] and self.d["passwords"]))
@@ -183,7 +183,7 @@ class AutoCorrect(QObject):
         def work():
             via.autocorrect_set(i["on"], i["enter"])
             via.tool_save()
-        self.kbd._run(work, lambda _: self.read(), "Saving auto-correct")
+        self.kbd._run(work, lambda _: self.read(), "Saving auto-correct", failed=self.read)
 
     @Slot()
     def resetCount(self):
@@ -219,6 +219,8 @@ class AutoCorrect(QObject):
 
             def done():
                 self._loading = ""
+                if self.info is None:
+                    self.read()                              # put off while the list came
                 if found:
                     self._add(src["id"], src["name"], found, src["by"], src["licence"])
                 else:

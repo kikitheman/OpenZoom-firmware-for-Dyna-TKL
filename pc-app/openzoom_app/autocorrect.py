@@ -10,6 +10,7 @@ import os
 import re
 import struct
 import threading
+import time
 import unicodedata
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -343,10 +344,24 @@ def _good(d):
     return out
 
 
+def _read(name):
+    """What is in a file of ours. Raises OSError or ValueError. Windows may refuse for a moment, while something else has the file."""
+    with _LOCK:
+        for n in range(settings.TRIES, 0, -1):
+            try:
+                with open(os.path.join(folder(), name), encoding="utf-8") as f:
+                    return json.load(f)
+            except FileNotFoundError:
+                raise
+            except OSError:
+                if n == 1:
+                    raise
+                time.sleep(settings.WAIT_S)
+
+
 def load():
     try:
-        with open(os.path.join(folder(), "words.json"), encoding="utf-8") as f:
-            return _good(json.load(f))
+        return _good(_read("words.json"))
     except (OSError, ValueError):
         return _good({"layout": guess_layout()})
 
@@ -367,8 +382,7 @@ def save(d):
 def list_read(key):
     """The pairs, or the words, of a list kept on this PC."""
     try:
-        with open(os.path.join(folder(), key + ".json"), encoding="utf-8") as f:
-            v = json.load(f)
+        v = _read(key + ".json")
         return [tuple(x) if isinstance(x, list) else x for x in v] if isinstance(v, list) else []
     except (OSError, ValueError):
         return []
