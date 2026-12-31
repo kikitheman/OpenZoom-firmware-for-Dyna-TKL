@@ -14,7 +14,7 @@ module through the new keyboard firmware.
 2. Close the vendor's app and its web configurator, and the phone app if it is connected to the screen.
 3. Write down key changes you made: the keymap, macros and lighting start fresh.
 4. From the [newest release](https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/releases/latest) download
-   - `OpenZoom-TKL-Dyna-<version>-windows-flasher.zip`
+   - `OpenZoom-TKL-Dyna-<version>-windows-flasher.zip` (`...-flasher-beta.zip` for a beta)
    - `OpenZoomTKLToolbox-<version>-windows.zip`
 5. Unzip **both completely**, each into a folder of its own. Do not start anything from inside the zip.
 

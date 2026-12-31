@@ -381,6 +381,9 @@ What saves most: darker or no key lights, lights off sooner, and a darker screen
 
 ### Updates
 
+- **Get beta releases** (default off, *not tested*): also offers versions made for testing. They can have faults. Off, only finished releases are offered; going back from a beta that way puts the keymap on its default, so restore your settings afterwards.
+- **App** (*not tested*): downloads the newest app into your Downloads folder and checks it. Unzip it to a new folder and start it there.
+
 *Cable only.* Update the app first (download the new zip), then **Keyboard**, then **Screen**.
 
 1. **Check for a new version**, then **Download and check**.

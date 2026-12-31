@@ -160,6 +160,8 @@ The logic of all three runs on the PC in `tests/game`, `tests/steer` and `tests/
 | AC4 | Nothing is corrected in game mode, with SOCD or steering on, in a chosen program, and in the password field of a browser | [built] |
 | AC5 | Accents are right with the owner's own Windows layout | [built] |
 | AC6 | Sending lists while typing: no key lost or stuck; words are still there after a replug; a factory reset erases the own words | [built] |
+| UP3 | *Get beta releases*: off, 1.1.1 is offered; on, the beta, called so; the app zip lands in Downloads and starts; app 1.1.1 finds nothing to flash in a beta | [built] |
+| UP4 | From the beta back to 1.1.1 with the app: the keymap is on its default, the saved settings bring it back | [built] |
 | UP2 | Update from the build before: own keymap, macros and settings are still there, Fn+B, Fn+M and Fn+comma work | [built] |
 
 The logic runs on the PC in `tests/smart` (with the real debounce code) and `tests/debounce`.

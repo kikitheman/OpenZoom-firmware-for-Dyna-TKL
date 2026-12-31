@@ -17,7 +17,7 @@ flashed again and verified. VIA and Tool page settings reset to defaults after t
   application can be replaced as long as you can enter DFU.
 
 ## Easy way on Windows: the flasher
-Download `OpenZoom-TKL-Dyna-<version>-windows-flasher.zip` from the project's GitHub Releases, unzip it and double-click
+Download `OpenZoom-TKL-Dyna-<version>-windows-flasher.zip` (`...-flasher-beta.zip` for a beta) from the project's GitHub Releases, unzip it and double-click
 `Flash_OpenZoom.bat`. It checks the firmware checksum, waits for the keyboard in DFU mode, saves a backup of the current
 firmware into a `backups` folder and then flashes OpenZoom with `dfu-util`. Keep the backup file. The manual steps below do
 the same by hand.

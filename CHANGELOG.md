@@ -12,12 +12,18 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 Nothing yet.
 
-## v1.1.2
+## v1.1.2-beta.1 (beta, for testing)
+
+A beta: new things, tried little. Apps up to 1.1.1 do not install it by themselves (*This release has no Windows flasher zip with a checksum file*); that is on purpose. Get this app from the release page, then switch on *Get beta releases* under Preferences > Updates.
+**Going back to 1.1.1 or older puts the keymap on its default.** Update with the app: it saves your settings first, and *Backup and history* restores them.
+
 
 ### Keyboard
 - **Auto-correct**, off until you switch it on: typos are corrected when the word ends, on every computer. Fn+A switches it, Backspace right after a correction takes it back. It rests in game mode, while steering, with SOCD cleaning, and after shortcuts and arrows. See [docs/autocorrect.md](docs/autocorrect.md). Not on the Hall Effect board. **[built]**
 
 ### PC app
+- **Get beta releases** (Preferences > Updates, off by default): off, the app takes only finished releases for the keyboard, the screen, the app and the themes; on, also those marked as pre-release on GitHub. Until now everybody got those. **[built]**
+- **The app downloads its own new version** from GitHub into your Downloads folder and checks it (Updates > App). You unzip and start it. **[built]**
 - **Keys > Auto-correct:** word lists for many languages from LibreOffice and codespell, downloaded when you add them, or from your own file; own words, text shortcuts and words to leave alone, with import and export; 32 keyboard layouts; programs where it rests, and password fields where Windows says so. Words go to the keyboard over the cable only and never into the log. **[built]**
 - **Themes are a separate download:** *Download* on the Theme page gets them from GitHub. They stay when you update the app. **[built]**
 - **Fixed:** saving to the keyboard failed until the app was started again, after the keyboard had connected anew by itself (for example when the Xbox controller was switched on or off, or after the PC slept). The app now opens the keyboard again and sends the setting once more. **[built]**

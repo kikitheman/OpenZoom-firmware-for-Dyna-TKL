@@ -18,11 +18,11 @@ them, no update the app accepts can be published again (a new app build with a n
 
 ## Every release
 
-The release workflow makes a draft. Before publishing it, sign the checksum files of the flasher zip and the screen
-firmware and add the signatures to the draft:
+The release workflow makes a draft. Before publishing it, sign the checksum files of the flasher zip, the app zip, the
+themes zip and the screen firmware and add the signatures to the draft:
 
 ```powershell
-gh release download vX.Y.Z --pattern "*-windows-flasher.zip.sha256" --pattern "openzoom_screen_*.sha256" --dir sign
+gh release download vX.Y.Z --pattern "*.zip.sha256" --pattern "*openzoom_screen_*.sha256" --dir sign
 python tools/sign_release.py sign (Get-ChildItem sign\*.sha256).FullName
 gh release upload vX.Y.Z (Get-ChildItem sign\*.sig).FullName
 ```

@@ -16,7 +16,7 @@ back) was run on the owner's module many times with `tools/winhid.py screen romr
 ## What the button does
 Page **Updates**, part **Screen firmware**, **Check for a new version**:
 
-1. Looks up the newest release on GitHub (pre-releases count, drafts never) and finds `openzoom_screen_<tag>.bin` with its
+1. Looks up the newest release on GitHub (pre-releases only with *Get beta releases* on, drafts never) and finds `openzoom_screen_<tag>.bin` (`beta_openzoom_screen_<tag>.bin` in a pre-release) with its
    `.sha256`. Nothing else is downloaded.
 2. Downloads both and checks: SHA-256, size (whole 4 KB blocks from 0x30000 on; 0x9F000 = 651,264 bytes since v1.1.0, 0x30000 in v1.0.0, 0x26000 before) and that the file holds our tag
    `OpenZoom screen firmware v5` exactly once. Anything else is never written.

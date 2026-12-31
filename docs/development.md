@@ -68,3 +68,10 @@ freezing it (`zd_trace.c`).
 
 - `firmware-build` (Linux) and `PC app (Windows)` run on every change or tag. They prove the source builds and packages; their outputs are workflow artifacts, not release files.
 - Hashes differ from the release files: the Linux compiler gives different firmware bytes than the maintainer's Windows toolchain, and PyInstaller zips are not byte-reproducible. The release notes give the hash of the file actually published and tested.
+
+### Beta releases
+A tag with a `-` (`v1.1.2-beta.1`) makes a draft marked as pre-release. The app offers it only to those who switched *Get beta releases* on
+(`updater.allowed`). **Apps up to 1.1.1 take the newest release, pre-releases included**, so the files they look for have other names in a
+pre-release: `...-windows-flasher-beta.zip` and `beta_openzoom_screen_<tag>.bin`. Never add the usual names to a beta by hand. While a beta is
+the newest release, those old apps say that the release has no flasher zip and no screen firmware; their users get a finished release from
+the release page, or in the app again when the next finished one is out. The version in `pc-app/openzoom_app/__init__.py` must be the tag without the `v`.

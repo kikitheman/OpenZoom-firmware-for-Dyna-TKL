@@ -114,7 +114,7 @@ Nothing is dropped. "Touches" names the calls and settings that move along uncha
 | Keyboard > SOCD | Games > Key pairs | Games already depends on it | `kbd.socdState`, `kbd.socdEdit`, `kbd.socdApply` |
 | Keyboard > Battery | Battery | - | `battery.summary`, `battery.points`, `battery.refresh` |
 | Keyboard > Switch health | Switch health | - | `smart.keys`, `smart.overview`, `smart.newSwitch`, `smart.warningSeen`, `smart.refresh`, `smart.state` |
-| Keyboard > Firmware update | Updates | - | `updater.kbCheck`, `updater.kbDownload`, `updater.kbFlash`, `updater.kbCancel`, `updater.scCheck`, `updater.scDownload`, `updater.scWrite`, `updater.scCancelAsk`, `updater.scCancelWrite` |
+| Keyboard > Firmware update | Updates | - | `updater.kbCheck`, `updater.kbDownload`, `updater.kbFlash`, `updater.kbCancel`, `updater.scCheck`, `updater.scDownload`, `updater.scWrite`, `updater.scCancelAsk`, `updater.scCancelWrite`; since 1.1.2 `updater.appCheck`, `updater.appDownload`, `updater.appShow`, `beta_releases`, `themeModel.forgetFirmware` |
 | - restore original screen firmware, backup folder | Recovery | A way back, not an update | `updater.scRestorePickFile`, `updater.scRestoreSetPath`, `updater.scRestoreAsk`, `updater.openBackupFolder` |
 | Keyboard settings > flash mode, How to flash | Recovery | Risky and rare | `kbd.enterDfu` |
 | Keyboard settings > backup | Backup and history | - | `kbd.backupExport`, `kbd.backupRestore` |
