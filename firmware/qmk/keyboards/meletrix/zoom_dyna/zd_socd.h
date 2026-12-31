@@ -8,6 +8,7 @@
 
 void zd_socd_load(void);                              // call once at start-up (after the EEPROM is up)
 bool zd_socd_process(uint16_t keycode, bool pressed); // false = handled here, QMK must not register the key itself
+bool zd_socd_active(void);                            // on now, by its setting or for the game in front
 void zd_socd_toggle(void);                            // the ZD_SOCD key
 
 void    zd_socd_force(uint8_t choice); // for the game in front, RAM only: 0 = the keyboard's own setting, 1 = on, 2 = off

@@ -9,6 +9,7 @@
 //   Fn+Left Shift + the RGB keys (Up/Down brightness, Left/Right speed, backslash on/off, ] mode, P/; hue, [/' saturation) = bottom light only
 //   Fn+Win = Windows key lock on/off (saved). Fn+Q 5 s = Windows layout, Fn+W 5 s = Mac layout (Alt and GUI swapped, saved).
 //   Fn+G = game mode, Fn+J = smooth steering (G / J flashes green = on, red = off).
+//   Fn+A = auto-correct on/off (A flashes green / red).
 //   Fn+B = lock the keyboard (cat mode; hold both Shift keys for a second to unlock). Fn+M = what was just typed becomes macro 15, Fn+comma = plays it.
 //   Fn+N = NKRO on/off (default on; N key flashes green/red). Fn+Left Shift+R held 5 s = factory reset (R key flashes red). Fn+Insert = battery level.
 // LAYOUT_matrix is a row/column grid, not the physical key shape.
@@ -29,7 +30,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         SCR_BACK, KC_BRID, KC_BRIU, ZD_SCRB_DN, ZD_SCRB_UP, ZD_TMR, ZD_POMO, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______, _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, SCR_BACK, ZD_BATT, ZD_TMRX,
         _______, ZD_WIN, ZD_MAC, _______, ZD_FRESET, _______, _______, _______, _______, _______, RM_HUEU, RM_SATU, RM_NEXT, RM_TOGG, SCR_TOG, _______,
-        ZD_SLEEP, _______, _______, _______, _______, ZD_GAME, _______, ZD_STEER, _______, _______, RM_HUED, RM_SATD, SCR_BACK, SCR_ENT, _______, SCR_DOWN,
+        ZD_SLEEP, ZD_AC, _______, _______, _______, ZD_GAME, _______, ZD_STEER, _______, _______, RM_HUED, RM_SATD, SCR_BACK, SCR_ENT, _______, SCR_DOWN,
         _______, _______, ZW_BT1, ZW_BT2, ZW_BT3, ZW_24G, ZD_CAT, NK_TOGG, ZD_RETRO, QK_MACRO_15, _______, _______, MO(2), MO(2), RM_VALU, SCR_UP,
         _______, GU_TOGG, _______, ZW_USB, ZW_USB, ZW_USB, _______, SCR_ENT, _______, _______, RM_SPDD, RM_VALD, RM_SPDU
     ),

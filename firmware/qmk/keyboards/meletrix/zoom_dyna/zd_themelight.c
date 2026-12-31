@@ -5,7 +5,7 @@
 #include "zd_themelight.h"
 #include "zd_trace.h"
 
-// 20 KB at 0x08034000: above the space the linker gives the code (208 KB, ld/zoom_dyna_AT32F405xC.ld), below the settings (sector 120).
+// 20 KB at 0x08034000: above the auto-correct lists (zd_autocorrect.c), below the settings (sector 120).
 #define TL_SECTOR 104
 #define TL_SECTORS 10
 #define TL_SECTOR_BYTES 2048u

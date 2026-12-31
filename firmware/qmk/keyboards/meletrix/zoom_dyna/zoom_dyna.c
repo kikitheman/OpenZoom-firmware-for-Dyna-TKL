@@ -5,6 +5,7 @@
 #include "bootloader.h"
 #include "wireless.h"
 #include "wireless_radio.h"
+#include "zd_autocorrect.h"
 #include "zd_screen.h"
 #include "zd_screen_keep.h"
 #include "zd_trace.h"
@@ -203,6 +204,7 @@ void keyboard_pre_init_kb(void) {
     zd_extras_load();
     zd_layerlight_load();
     zd_themelight_load();
+    zd_autocorrect_load();
     gpio_set_pin_output(LED_POWER_PIN);
     gpio_write_pin_low(LED_POWER_PIN);
     keyboard_pre_init_user();
@@ -352,6 +354,7 @@ void housekeeping_task_kb(void) {
 #endif
     zd_tune_task(); // Enter DFU from the PC app
     zd_themelight_task();
+    zd_autocorrect_task();
     zd_game_task();
     zd_steer_task();
     zd_batlog_task();
@@ -419,6 +422,7 @@ void post_process_record_kb(uint16_t keycode, keyrecord_t *record) {
 }
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    if (!zd_autocorrect_process(keycode, record)) return false; // a correction is being typed: this key comes again after it
     zd_taphold_decided(keycode, record);
     if (zd_appmap_process(record)) return false; // key replaced for the program in front (PC app)
     if (!process_record_user(keycode, record)) return false;
@@ -428,6 +432,10 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     }
     if (keycode == ZD_GAME || keycode == ZD_STEER) {
         if (record->event.pressed) keycode == ZD_GAME ? zd_game_key() : zd_steer_key();
+        return false;
+    }
+    if (keycode == ZD_AC) {
+        if (record->event.pressed) zd_autocorrect_key();
         return false;
     }
     if (keycode == ZD_CAT || keycode == ZD_RETRO) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// What the keyboard accepts over the screen's Bluetooth: keymap, lighting and tool settings. Refused: macros (they type
+// What the keyboard accepts over the screen's Bluetooth: keymap, lighting and tool settings. Refused: macros and auto-correct words (they type
 // text), EEPROM reset, bootloader entry (VIA's and OpenZoom's own), and everything not listed. Plain C for the PC test.
 #pragma once
 #include <stdbool.h>
@@ -16,6 +16,7 @@ static inline bool zd_btvia_allowed(const uint8_t *d) {
         case 0x07: case 0x08: case 0x09:                        // custom values: tool (0) and lighting (3) channels
             if (d[1] == 3) return true;
             if (d[1] == 0 && d[2] == 13 && d[0] != 0x09) return d[3] == 0;   // zd_smart: settings only, no key counts and no locking
+            if (d[1] == 0 && d[2] == 15 && d[0] == 0x07) return d[3] == 0 || d[3] == 6; // auto-correct: on/off and pause only, its words are typed
             return d[1] == 0 && !(d[0] == 0x07 && d[2] == 4 && d[3] == 9); // tool sub 9 starts the bootloader
         case 0x2A:                                              // per-key colours
             return true;

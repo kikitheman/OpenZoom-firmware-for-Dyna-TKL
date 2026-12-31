@@ -19,8 +19,9 @@ def test_keyboard_refuses_what_types_wipes_or_reboots(tmp_path):
                                   % CORE.as_posix())
     env = {**__import__("os").environ, "PATH": str(Path(gcc).parent) + ";" + __import__("os").environ["PATH"]}
     subprocess.run([gcc, "-Wall", "-Werror", "-o", str(tmp_path / "t.exe"), str(tmp_path / "t.c")], check=True, env=env)
-    allowed = [(1, 0, 0, 0), (5, 0, 0, 0), (0x13, 0, 0, 0), (7, 3, 1, 0), (8, 0, 4, 9), (7, 0, 4, 1), (9, 0, 0, 0), (0x2A, 1, 0, 0), (3, 2, 0, 0)]
+    allowed = [(1, 0, 0, 0), (5, 0, 0, 0), (0x13, 0, 0, 0), (7, 3, 1, 0), (8, 0, 4, 9), (7, 0, 4, 1), (9, 0, 0, 0), (0x2A, 1, 0, 0), (3, 2, 0, 0), (8, 0, 15, 0), (7, 0, 15, 0), (7, 0, 15, 6)]
     refused = [(0x0A, 0, 0, 0), (0x0B, 0, 0, 0), (0x0F, 0, 0, 0), (0x10, 0, 0, 0), (7, 0, 4, 9), (7, 5, 0, 0), (3, 5, 0, 0), (0x1F, 0, 0, 0), (0x7D, 0, 0, 0)]
+    refused += [(7, 0, 15, sub) for sub in range(256) if sub not in (0, 6)]     # auto-correct words are typed too
     out = subprocess.run([str(tmp_path / "t.exe")], input="".join("%d %d %d %d\n" % c for c in allowed + refused), capture_output=True, text=True, check=True, env=env)
     assert out.stdout.split() == ["1"] * len(allowed) + ["0"] * len(refused)
 

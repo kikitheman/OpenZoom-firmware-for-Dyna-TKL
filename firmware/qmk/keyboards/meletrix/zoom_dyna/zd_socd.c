@@ -23,7 +23,7 @@ static uint8_t mode;
 static bool    enabled;
 static uint8_t forced; // 1 on, 2 off, 0 = as set
 
-static bool active(void) {
+bool zd_socd_active(void) {
     return forced ? forced == 1 : enabled && mode != ZD_SOCD_OFF;
 }
 
@@ -80,7 +80,7 @@ static void release_all(void) {
 
 bool zd_socd_process(uint16_t keycode, bool pressed) {
     // Caps Word must see the key itself (it adds Shift to letters), so cleaning pauses while it is on.
-    if (!active() || keycode > 0xFF || is_caps_word_on()) return true;
+    if (!zd_socd_active() || keycode > 0xFF || is_caps_word_on()) return true;
     for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
         pair_t *p = &pairs[i];
         if (p->a == 0 || p->b == 0 || p->a == p->b) continue;

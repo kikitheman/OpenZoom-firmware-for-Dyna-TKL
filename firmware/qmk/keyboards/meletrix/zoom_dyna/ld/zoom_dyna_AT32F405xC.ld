@@ -18,7 +18,8 @@
 */
 
 /*
- * AT32F405xC memory setup, OpenZoom variant: code limited to 208 KB.
+ * AT32F405xC memory setup, OpenZoom variant: code limited to 144 KB.
+ * 0x08024000-0x08033FFF (sectors 72-103) holds the auto-correct lists and own words (zd_autocorrect.c),
  * 0x08034000-0x08038FFF (sectors 104-113) holds the theme picture for the lights (zd_themelight.c), 0x08039000-0x0803AFFF
  * (sectors 114-117) the battery log (zd_batlog.c), 0x0803B000 to 0x0803BFFF (118, 119) switch health (zd_health.c).
  * 0x0803C000-0x0803DFFF (sectors 120-123) is wear-leveling storage and
@@ -26,7 +27,7 @@
  */
 MEMORY
 {
-    flash0 (rx) : org = 0x08000000, len = 208k
+    flash0 (rx) : org = 0x08000000, len = 144k
     flash1 (rx) : org = 0x00000000, len = 0
     flash2 (rx) : org = 0x00000000, len = 0
     flash3 (rx) : org = 0x00000000, len = 0

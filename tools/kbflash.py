@@ -15,9 +15,9 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pc-app"))
 from openzoom_app import backup, updater as U, via as V  # noqa: E402
 
-BASE, FLASH, CODE_MAX = 0x08000000, 0x40000, 0x34000
+BASE, FLASH, CODE_MAX = 0x08000000, 0x40000, 0x24000
 DFU = "C:/QMK_MSYS/opt/qmk/bin/dfu-util.exe"
-AREAS = {"light picture": (0x34000, 0x39000), "battery log": (0x39000, 0x3B000), "switch health": (0x3B000, 0x3C000), "settings": (0x3C000, 0x3E000), "stock data": (0x3E000, 0x40000)}
+AREAS = {"word lists": (0x24000, 0x34000), "light picture": (0x34000, 0x39000), "battery log": (0x39000, 0x3B000), "switch health": (0x3B000, 0x3C000), "settings": (0x3C000, 0x3E000), "stock data": (0x3E000, 0x40000)}
 
 
 class Stop(Exception):

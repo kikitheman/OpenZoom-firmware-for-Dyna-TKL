@@ -11,6 +11,7 @@
 
 // Called first thing for every key event. Returns true when the event was handled here (a replaced key).
 bool zd_appmap_process(keyrecord_t *record);
+bool zd_appmap_replaces(const keyrecord_t *record); // this press will be replaced
 
 // PC app access (VIA custom value id 7).
 //   sub 0     : get -> [number of replacements]; set -> clear all

@@ -58,6 +58,14 @@ bool zd_appmap_process(keyrecord_t *record) {
     return false;
 }
 
+bool zd_appmap_replaces(const keyrecord_t *record) {
+    if (!inited || record->event.type != KEY_EVENT || get_highest_layer(layer_state) != 0) return false;
+    for (uint8_t i = 0; i < ZD_APPMAP_MAX; i++) {
+        if (map[i].row == record->event.key.row && map[i].col == record->event.key.col) return true;
+    }
+    return false;
+}
+
 bool zd_appmap_get(uint8_t sub, uint8_t *out) {
     init_once();
     if (sub == 0) {

@@ -115,6 +115,14 @@ const key_override_t *key_override_get(uint16_t i) {
     return i < kop_n ? kop[i] : NULL;
 }
 
+bool zd_extras_overrides(uint8_t key, uint8_t mods) {
+    for (uint8_t i = 0; i < N; i++) {
+        const uint8_t *e = ko_raw[i];
+        if (e[1] && e[1] == key && (!e[0] || (e[0] & (mods | mods >> 4)))) return true;
+    }
+    return false;
+}
+
 // ---- storage and PC app access ---------------------------------------------------------------------------------------------
 static uint8_t sum(const uint8_t *b, uint16_t n) {
     uint8_t s = 0xA7;

@@ -15,6 +15,7 @@
 #include "zd_socd.h"
 #include "zd_extras.h"
 #include "zd_appmap.h"
+#include "zd_autocorrect.h"
 #include "zd_layerlight.h"
 #include "zd_themelight.h"
 #include "zd_game.h"
@@ -36,7 +37,7 @@
 
 // Raise this whenever keymap.c changes: VIA keeps its own copy of the keymap in
 // flash, which otherwise overrides the new one. The reset happens once per version.
-#define ZD_KEYMAP_VERSION 13
+#define ZD_KEYMAP_VERSION 14
 
 // 0x5B: new defaults (eager debounce, 8 kHz USB); settings saved by older firmware (0x5A) are ignored once.
 #define TUNE_MAGIC 0x5B
@@ -50,6 +51,7 @@
 #define BATLOG_VALUE_ID 12 // OpenZoom: battery log (read only), see zd_batlog.h
 #define SMART_VALUE_ID 13 // OpenZoom: switch health, macros, cat mode, Mod-Tap, see zd_smart.h
 #define LAMPS_VALUE_ID 14 // OpenZoom: the three lamps above the arrow keys show what the app does, see zd_lamps.h
+#define AUTOCORRECT_VALUE_ID 15 // OpenZoom: auto-correct, see zd_autocorrect.h
 #define SOCD_VALUE_ID 5 // OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
@@ -155,7 +157,8 @@ void zd_tune_keymap_check(void) {
     uint8_t version = 0;
     via_read_custom_config(&version, 4, 1);
     if (version != ZD_KEYMAP_VERSION) {
-        if (version >= 10 && version <= 12) { // 11 to 13 only add keys: keep the owner's keymap
+        bool keep = version >= 10 && version <= 13; // 11 to 14 only add keys: keep the owner's keymap
+        if (version >= 10 && version <= 12) {
             give_turn(false, KC_VOLD, SCR_UP);
             give_turn(true, KC_VOLU, SCR_DOWN);
         }
@@ -165,9 +168,9 @@ void zd_tune_keymap_check(void) {
             give_key(4, 6, ZD_CAT);
             give_key(4, 8, ZD_RETRO);
             give_key(4, 9, QK_MACRO_15);
-        } else if (version != 12) {
-            dynamic_keymap_reset();
         }
+        if (keep) give_key(3, 1, ZD_AC);
+        else dynamic_keymap_reset();
         version = ZD_KEYMAP_VERSION;
         via_update_custom_config(&version, 4, 1);
     }
@@ -188,6 +191,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             zd_game_save();
             zd_steer_save();
             zd_smart_save();
+            zd_autocorrect_save();
             return;
         }
         if (data[2] == EXTRAS_VALUE_ID) {
@@ -217,6 +221,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         }
         if (data[2] == LAMPS_VALUE_ID) {
             if (data[0] == id_custom_set_value ? zd_lamps_set(data[3], &data[4]) : zd_lamps_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
+            return;
+        }
+        if (data[2] == AUTOCORRECT_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_autocorrect_set(data[3], &data[4]) : zd_autocorrect_get(data[3], &data[4])) return;
             data[0] = id_unhandled;
             return;
         }
