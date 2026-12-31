@@ -5,13 +5,13 @@ from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
 from openzoom_app import applog, settings
 
-AREAS = (("Layout & Keys", (("keymap", "Keymap"), ("macros", "Macros"), ("advanced", "Advanced keys"), ("programs", "Programs"), ("lock", "Key lock"))),
+AREAS = (("Layout & Keys", (("keymap", "Keymap"), ("macros", "Macros"), ("advanced", "Advanced keys"), ("programs", "Programs"), ("autocorrect", "Auto-correct"), ("lock", "Key lock"))),
          ("Display & Lighting", (("theme", "Screen theme"), ("pages", "Screen pages"), ("gif", "Picture or GIF"), ("lights", "Key lights"), ("sleep", "Brightness and sleep"))),
          ("Performance & Connection", (("connection", "Connection"), ("speed", "Speed"), ("games", "Games"), ("battery", "Battery"), ("health", "Switch health"))),
          ("Firmware & Storage", (("updates", "Updates"), ("backup", "Backup and history"), ("recovery", "Recovery"))),
          ("App Preferences", (("look", "Appearance"), ("startup", "Startup"), ("logs", "Logs and about"))))
 # the new window (qml/bench): the same pages in other company
-SECTIONS = (("Keys", (("keymap", "Keymap"), ("macros", "Macros"), ("advanced", "Advanced keys"), ("programs", "Programs"), ("lock", "Key lock"))),
+SECTIONS = (("Keys", (("keymap", "Keymap"), ("macros", "Macros"), ("advanced", "Advanced keys"), ("programs", "Programs"), ("autocorrect", "Auto-correct"), ("lock", "Key lock"))),
             ("Lights", (("lights", "Key lights"), ("sleep", "Brightness and sleep"))),
             ("Screen", (("theme", "Theme"), ("pages", "Pages"), ("gif", "Picture or GIF"))),
             ("Games", (("games", "Your games"), ("speed", "Speed"))),
@@ -90,9 +90,9 @@ class Nav(QObject):
 
 # over which link of the app each thing works: u = USB cable, b = the screen's Bluetooth (docs/ux-redesign.md, section 3)
 WORKS = {"keymap": "ub", "lights": "ub", "pairs": "ub", "advanced": "ub", "settings": "ub", "theme": "ub", "pages": "ub", "battery": "ub", "backup": "ub", "macros": "u", "health": "u",
-         "lock": "u", "gif": "u", "steering": "u", "updates": "u", "flash": "u"}
+         "lock": "u", "gif": "u", "steering": "u", "updates": "u", "flash": "u", "autocorrect": "u"}
 ASK = {"macros": "to read and change macros", "health": "to read the counts", "lock": "to lock from here", "gif": "to send a picture", "steering": "to use steering",
-       "updates": "to update", "flash": "to start flash mode"}
+       "updates": "to update", "flash": "to start flash mode", "autocorrect": "to send words to the keyboard"}
 
 
 class Reach(QObject):

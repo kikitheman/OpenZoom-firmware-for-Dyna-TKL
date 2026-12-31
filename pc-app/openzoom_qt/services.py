@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
 from openzoom_app import appprofiles as AP, screentime, settings, sysinfo, weather as W
 from openzoom_app import via as V
+from .autocorrectbridge import AutoCorrect
 from .gamebridge import Battery, Games
 from .smartbridge import Smart
 
@@ -32,6 +33,8 @@ class Services(QObject):
         self._battery.hold = self._hw_busy
         self._smart = Smart(kbd, self)
         self._smart.hold = self._hw_busy
+        self._autocorrect = AutoCorrect(kbd, self, foreground)
+        self._autocorrect.hold = self._hw_busy
         self._status = ""
         self._busy_tick = False
         self._weather_auto = False
@@ -83,6 +86,10 @@ class Services(QObject):
     def smart(self):
         return self._smart
 
+    @Property(QObject, constant=True)
+    def autocorrect(self):
+        return self._autocorrect
+
     _stopped = False
     updater = None                       # set by main: the firmware update bridge (its writes must not be disturbed)
     _probe_fails = 0
@@ -99,6 +106,7 @@ class Services(QObject):
         self._games.connection()
         self._battery.connection()
         self._smart.connection()
+        self._autocorrect.connection()
         self._conn_time = time.monotonic()
         if self.kbd.connected:
             try:
@@ -251,7 +259,10 @@ class Services(QObject):
             try:
                 self.engine.tick()
             finally:
-                self._games.engine.tick()
+                try:
+                    self._games.engine.tick()
+                finally:
+                    self._autocorrect.tick()
         k._run(tick, lambda r: self._profile_done(), "Program profiles", quiet=True)
         QTimer.singleShot(2000, lambda: setattr(self, "_busy_tick", False))    # never stuck if a call fails
 
@@ -371,6 +382,10 @@ class Services(QObject):
             def restore():
                 try:
                     self._games.quit(via)           # on its own: a failure here must not keep the rest from being put back
+                except Exception:
+                    pass
+                try:
+                    self._autocorrect.quit(via)
                 except Exception:
                     pass
                 if self.engine.applied is not None:

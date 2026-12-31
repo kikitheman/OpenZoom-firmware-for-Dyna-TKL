@@ -107,7 +107,7 @@ def test_what_works_over_which_link(app, window, monkeypatch):      # noqa: F811
     k.connectionChanged.emit()
     assert r.link == "ble"
     needs = {n for n, why in r.why.items() if why}
-    assert needs == {"macros", "health", "lock", "gif", "steering", "updates", "flash"}
+    assert needs == {"macros", "health", "lock", "gif", "steering", "updates", "flash", "autocorrect"}
     assert all("cable" in r.why[n] for n in needs)
 
 
