@@ -8,6 +8,7 @@
 #include "zd_steer.h"
 #include "zd_steer_core.h"
 #include "zd_xpad.h"
+#include "zd_blocks.h"
 
 typedef struct {
     uint8_t s[ZS_COUNT];
@@ -43,7 +44,11 @@ static void use(const setup_t *s) {
 void zd_steer_load(void) {
     uint8_t b[ZD_STEER_BLOCK];
     eeprom_read_block(b, (void *)(uintptr_t)ZD_STEER_EEPROM_ADDR, ZD_STEER_BLOCK);
-    if (b[0] != 'W' || b[1] != 2 || b[ZD_STEER_BLOCK - 1] != zd_steer_sum(b)) return;
+    if (b[0] != 'W' || b[1] != 2) return;
+    if (b[ZD_STEER_BLOCK - 1] != zd_steer_sum(b)) {
+        zd_blocks_bad |= ZD_BAD_STEER;
+        return;
+    }
     if (!zd_steer_valid(&b[2]) || !zd_steer_keys_ok(&b[2 + ZS_COUNT], ZD_PAD_BUTTONS)) return;
     memcpy(own.s, &b[2], ZS_COUNT);
     memcpy(own.button, &b[2 + ZS_COUNT], ZD_PAD_BUTTONS);

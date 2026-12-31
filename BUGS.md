@@ -6,7 +6,30 @@ Checked: branch `screen-smooth-themes-zfpb3g` at `9650d0a` (1.1.2-beta.1). No so
 
 Paths: `FW` = `firmware/qmk/keyboards/meletrix/zoom_dyna`, `APP` = `pc-app`.
 
-Run the reproductions with `sh bughunt/radio/run.sh` and `QT_QPA_PLATFORM=offscreen python bughunt/repro_app.py`.
+**Fixes (2026-12-31).** The text below describes the bugs as found, at `9650d0a`. All are fixed except B15, which needs your signing key; see the table.
+
+| ID | Fix | Test |
+|---|---|---|
+| B1 | old radio times are moved up each pass | `tests/radio` (fails on the old driver) |
+| B2 | the app sends the replacement table, empty or not, on every connect | `test_bughunt.py` |
+| B3 | your lighting is kept on disk while a program's is on; Save stores yours, not the program's | `test_bughunt.py` |
+| B4 | the last byte guards a macro write | `test_bughunt.py` |
+| B5 | a damaged settings file is kept as `settings.damaged.json` | `test_bughunt.py` |
+| B6 | layer lights still waiting are written before the save | `test_bughunt.py` |
+| B7 | a held combo is let go before the table changes | `tests/extras` |
+| B8 | after a reconnect the same keyboard is opened; with two, never the other | `test_bughunt.py` (the choice only) |
+| B9 | settings values are checked before anything is written | `test_bughunt.py` |
+| B10 | the keyboard notes damaged blocks and the app names them | `tests/extras`, `test_bughunt.py` |
+| B11 | no Windows key from SOCD or replacements while game mode blocks it | `tests/socd`, `tests/extras` |
+| B12 | the lighting is read back after saving | `test_bughunt.py` |
+| B13 | old download folders are removed; with a keyboard already in flash mode and none seen, the app asks again | `test_qt_update.py` (the question) |
+| B14 | a release Windows refuses is tried again | `test_bughunt.py` (not on real Windows) |
+| B15 | **not fixed**: run `python tools/sign_release.py keygen` on your PC (docs/signing.md) | |
+| B16 | the key counter waits only for a time just ahead | none |
+
+Still open: a lighting key **on the keyboard** pressed while a program's lighting is on saves the program's colour. The keyboard cannot tell that the colour is temporary.
+
+The carried-over items near the end were not changed.
 
 ## Summary
 
@@ -38,7 +61,7 @@ No Critical bug was found. No bug was traced to upstream QMK.
 - **Root cause:** `reached(now, t)` is `(int32_t)(now - t) >= 0`. A time more than 2^31 ms (24.8 days) old reads as *in the future*. `last_hid_ms` only changes when a key frame is sent by radio, so on the cable it goes stale. Every module command waits for it, including the ones that would reconnect.
 - **Trigger:** the keyboard stays powered and running (for example on the cable, PC on) for more than 24.8 days without sending a key by radio. Then switch to BT or 2.4 GHz.
 - **Expected:** it connects. **Actual:** no command and no key is sent to the module. It recovers by itself only around day 49.7, or after a reset.
-- **Reproduced:** `bughunt/radio/` builds the real `wireless_radio.c`. Day 24: 20 of 20 key frames sent. Day 26 to 40: 0 of 20, 0 commands.
+- **Reproduced:** `tests/radio/` builds the real `wireless_radio.c`. Day 24: 20 of 20 key frames sent. Day 26 to 40: 0 of 20, 0 commands.
 - **Not proven:** that the keyboard's millisecond timer really runs that long without a reset in your use (deep sleep on battery may differ).
 - **Smallest fix:** at the top of `radio_task`, keep old times from ageing past 60 s:
   ```c
@@ -47,7 +70,7 @@ No Critical bug was found. No bug was traced to upstream QMK.
   if ((int32_t)(now - g.next_tx_ms) > 60000 || (int32_t)(g.next_tx_ms - now) > 60000) g.next_tx_ms = now;
   ```
   Tried on a scratch copy: 20 of 20 key frames on every day up to 40. Do the same for `bat_due`.
-- **Regression test:** `bughunt/radio/wrap_test.c`, moved into the firmware tests.
+- **Regression test:** `tests/radio/test_radio.c`.
 
 ## Medium
 
@@ -89,7 +112,7 @@ No Critical bug was found. No bug was traced to upstream QMK.
 - **Where:** `APP/openzoom_qt/kbdbridge.py:549-561`; queue at `_ll_next` / `_ll_flush`.
 - **Trigger:** change two layer lights quickly and press Save before the first write ends.
 - **Actual:** the save runs before the second write. The app shows both as saved; the keyboard kept one. **Reproduced.**
-- **Fix:** run Save only after the light queue is empty. **Test:** `layer_light_save_race` in `bughunt/repro_app.py`.
+- **Fix:** run Save only after the light queue is empty. **Test:** see `pc-app/tests/test_bughunt.py`.
 
 ### B7. Changing advanced keys while a combo is held can leave a key stuck
 - **Where:** `FW/zd_extras.c:75` (`combos_build` overwrites `cmb[]`, which holds each combo's running state), called from `rebuild()` at `:137`.
@@ -234,8 +257,8 @@ Outcome: **bug** = one of the above; **holds (run)** = tested; **holds (read)** 
 ## Phase 3: what was run and what was only read
 
 **Run**
-- `bughunt/radio/`: real radio driver with a fake module (address and undefined-behaviour sanitizers).
-- `bughunt/repro_app.py`: B2, B3 (restart), B4, B5, B6.
+- `tests/radio/`: real radio driver with a fake module (address and undefined-behaviour sanitizers).
+- A script against a fake keyboard: B2, B3 (restart), B4, B5, B6 (now `pc-app/tests/test_bughunt.py`).
 - `bughunt/fuzz_upload.c`, `fuzz_oza.c`, `fuzz_autocorrect.c` with sanitizers: no errors.
 - Release build with `-Wextra -Wshadow`: one warning in this project (`FW/zoom_dyna.c:158`, a comparison that is always false; harmless).
 - `cppcheck` on the keyboard sources: one report at `zd_screen_keep.c:170` (the length test should come before the read; no overrun with the fixed texts used).
@@ -267,7 +290,7 @@ Outcome: **bug** = one of the above; **holds (run)** = tested; **holds (read)** 
 - Keyboard packet handlers for the settings channels were read, not fuzzed: they need the whole QMK environment.
 - Lightly read only: `zd_sleep`, `zd_provision`, `zd_xpad`, `zd_batlog`, `zd_steer`, `zd_trace`, `themebridge`, `screenflash`, `weather`, `sysinfo`, `smartbridge`.
 
-## The five fixes to do first
+## The five fixes to do first (done)
 1. **B1** radio time stamps. Small change, and the keyboard is unusable on wireless without it.
 2. **B4** macro save order. A few lines; stops mixed macros.
 3. **B2** clear replacements on connect.

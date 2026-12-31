@@ -2,6 +2,7 @@
 // Per-program key replacements, see zd_appmap.h.
 #include "zd_appmap.h"
 #include "quantum.h"
+#include "zd_game.h"
 
 typedef struct {
     uint8_t  row; // 0xFF = unused
@@ -46,6 +47,8 @@ bool zd_appmap_process(keyrecord_t *record) {
     if (get_highest_layer(layer_state) != 0) return false;
     for (uint8_t i = 0; i < ZD_APPMAP_MAX; i++) {
         if (map[i].row != row || map[i].col != col) continue;
+        uint16_t basic = map[i].kc & 0xFF;
+        if (zd_game_blocks_win() && map[i].kc <= 0x1FFF && (basic == KC_LGUI || basic == KC_RGUI || (map[i].kc & 0x0800))) return true; // no Windows key in a game
         for (uint8_t h = 0; h < HELD_MAX; h++) {
             if (!held[h].used) {
                 held[h] = (held_t){true, row, col, map[i].kc};

@@ -18,6 +18,7 @@
 #include "eeprom.h"
 #include "zd_perkey.h"
 #include "zd_trace.h"
+#include "zd_blocks.h"
 
 #define PK_VERSION 1
 #define PK_HDR 4
@@ -49,6 +50,7 @@ static void load(void) {
     if (hdr[0] == PK_MAGIC0 && hdr[1] == PK_MAGIC1 && hdr[2] == PK_VERSION && hdr[3] == checksum(pk)) {
         in_sync = true;
     } else {
+        if (hdr[0] == PK_MAGIC0 && hdr[1] == PK_MAGIC1 && hdr[2] == PK_VERSION) zd_blocks_bad |= ZD_BAD_PERKEY;
         memset(pk, 0xFF, sizeof(pk)); // nothing saved yet: all white, visible when the effect is first selected
         in_sync = false;
     }
@@ -56,6 +58,7 @@ static void load(void) {
 
 static void save(void) {
     uint8_t hdr[PK_HDR] = {PK_MAGIC0, PK_MAGIC1, PK_VERSION, checksum(pk)};
+    zd_blocks_bad &= (uint8_t)~ZD_BAD_PERKEY;
     uint32_t t0 = zd_cyc();
     eeprom_update_block(pk, (void *)(uintptr_t)(ZD_PERKEY_EEPROM_ADDR + PK_HDR), PK_BYTES); // writes changed bytes only
     eeprom_update_block(hdr, (void *)(uintptr_t)ZD_PERKEY_EEPROM_ADDR, PK_HDR);

@@ -4,6 +4,7 @@
 #include "dynamic_keymap.h"
 #include "eeprom.h"
 #include "zd_smart.h"
+#include "zd_blocks.h"
 #include "zd_cat.h"
 #include "zd_health.h"
 #include "zd_retro.h"
@@ -29,7 +30,11 @@ static uint8_t sum(const uint8_t *b) {
 void zd_smart_load(void) {
     uint8_t b[BYTES];
     eeprom_read_block(b, (void *)(uintptr_t)ZD_SMART_EEPROM_ADDR, BYTES);
-    if (b[0] != 'S' || b[1] != 1 || b[BYTES - 1] != sum(b) || !valid(&b[2])) return;
+    if (b[0] != 'S' || b[1] != 1) return;
+    if (b[BYTES - 1] != sum(b) || !valid(&b[2])) {
+        zd_blocks_bad |= ZD_BAD_SMART;
+        return;
+    }
     memcpy(&zd_smart, &b[2], ZD_SMART_FIELDS);
     zd_smart_retro_sum = b[2 + ZD_SMART_FIELDS] | b[3 + ZD_SMART_FIELDS] << 8;
 }

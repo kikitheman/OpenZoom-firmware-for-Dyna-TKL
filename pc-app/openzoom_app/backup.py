@@ -193,6 +193,8 @@ def loads(text, rows, cols):
             raise ValueError("Missing section: %s" % k)
     if any(isinstance(b["rgb"].get(k), int) and not _byte(b["rgb"][k]) for k in RGB_LABELS):
         raise ValueError("The lighting in the file is damaged")
+    if any(v is not None and not (isinstance(v, int) and 0 <= v <= 0xFFFF) for v in (b["tool"].get(k) for k in TOOL_LABELS)):
+        raise ValueError("The keyboard settings in the file are damaged")   # found here, before anything is written
     if not isinstance(b.get("layout_options"), int):
         raise ValueError("Missing section: layout_options")
     if b["version"] == 1:

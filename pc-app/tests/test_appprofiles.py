@@ -61,11 +61,12 @@ def test_engine_sends_on_change_only():
     assert not e.tick()
 
 
-def test_engine_off_and_unknown_program_do_nothing():
-    via = FakeVia()
-    assert not eng(["code.exe"], cfg(False), via).tick()
-    assert not eng(["other.exe"], cfg(), via).tick()
-    assert via.sent == []
+def test_engine_off_and_unknown_program_only_clear():
+    for exe, c in (("code.exe", cfg(False)), ("other.exe", cfg())):
+        via = FakeVia()
+        e = eng([exe], c, via)
+        assert not e.tick() and not e.tick()
+        assert via.sent == [[]]                  # once: an app that was ended may have left replacements behind
 
 
 def test_engine_keeps_state_when_nothing_readable():

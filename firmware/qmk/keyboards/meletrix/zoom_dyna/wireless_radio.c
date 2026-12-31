@@ -944,6 +944,17 @@ static void run_jobs(uint32_t now) {
     }
 }
 
+// reached() reads a time more than 2^31 ms (24.8 days) old as one still to come. A time that no longer matters is moved up,
+// so that it stays in the past however long the keyboard runs (on the cable nothing is sent to the module for weeks).
+#define OLD_MS 3600000u
+static void forget_old_times(uint32_t now) {
+    if ((uint32_t)(now - g.last_hid_ms) > OLD_MS) g.last_hid_ms = now - OLD_MS;
+    if ((uint32_t)(now - g.last_conn_req_ms) > OLD_MS) g.last_conn_req_ms = now - OLD_MS;
+    // These two may lie a moment ahead; further off in either direction means they are old.
+    if ((uint32_t)(g.next_tx_ms - now + OLD_MS) > 2 * OLD_MS) g.next_tx_ms = now;
+    if ((uint32_t)(g.bat_due - now + OLD_MS) > 2 * OLD_MS) g.bat_due = now;
+}
+
 // ---------------------------------------------------------------- public interface
 
 // The keyboard code may call the public functions before radio_init() (staggered start-up).
@@ -967,6 +978,7 @@ void radio_init(uint8_t channel) {
 void radio_task(void) {
     if (!g.uart_up) return;
     uint32_t now = timer_read32();
+    forget_old_times(now);
 
     rx_poll(now);
     phase_poll(now);

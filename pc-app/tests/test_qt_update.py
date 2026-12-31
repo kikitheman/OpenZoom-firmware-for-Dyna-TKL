@@ -161,6 +161,8 @@ def test_keyboard_flash_failure_reports_output(app, ub, monkeypatch):
     monkeypatch.setattr(U, "flash", lambda d, b: (False, "boom"))
     ub.kbCheck(); pump(app, lambda: ub.kbStage == "found")
     ub.kbDownload(); pump(app, lambda: ub.kbStage == "ready")
+    ub.kbFlash()                                   # already in flash mode and no keyboard seen: which board?
+    assert pump(app, lambda: ub.kbStage == "ready" and "Hall Effect" in ub.kbText)
     ub.kbFlash()
     assert pump(app, lambda: ub.kbStage == "failed") and "boom" in ub.kbText and ub.kbd.calls == []
 

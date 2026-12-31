@@ -11,7 +11,7 @@ import os
 import select
 import time
 
-from .via import TransportError, LostError, Reconnects, REPORT, foreign
+from .via import TransportError, LostError, Reconnects, REPORT, foreign, same_path
 
 VID, PID = 0x5542, 0xC987  # stock ID, still used by the firmware today
 IDS = ((0x5542, 0xC987), (0x1209, 0xCA75), (0xFEED, 0x4846))  # also accepts the pid.codes ID (1209:CA75) the project has requested, and our Hall Effect board (zoom_dyna_he)
@@ -40,10 +40,12 @@ def _matches(sysdir):
 
 def find_raw_path(sys_root=SYS):
     """Path of the VIA raw-HID interface (/dev/hidrawN), or None."""
-    for d in sorted(glob.glob(os.path.join(sys_root, "hidraw*"))):
-        if _matches(d):
-            return "/dev/" + os.path.basename(d)
-    return None
+    return next(iter(find_raw_paths(sys_root)), None)
+
+
+def find_raw_paths(sys_root=SYS):
+    """Every keyboard's VIA raw-HID interface."""
+    return ["/dev/" + os.path.basename(d) for d in sorted(glob.glob(os.path.join(sys_root, "hidraw*"))) if _matches(d)]
 
 
 class Transport(Reconnects):
@@ -54,11 +56,12 @@ class Transport(Reconnects):
         self._open_at(path)
 
     def _find(self):
-        return find_raw_path()
+        return same_path(self.path, find_raw_paths())
 
     def _open_at(self, path):
         try:
             self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+            self.path = path
         except OSError as e:
             hint = " Add the udev rule from docs/linux.md." if e.errno in (errno.EACCES, errno.EPERM) else ""
             raise TransportError("Cannot open the keyboard (%s).%s" % (e.strerror, hint))

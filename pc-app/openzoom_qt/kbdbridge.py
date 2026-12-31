@@ -47,6 +47,7 @@ SAVES = ("Saving", "Writing the key", "Writing the layout", "Putting", "Resettin
 
 
 class KeyboardBridge(QObject):
+    profile_light = None          # the per-program engine (set by Services): it knows the user's own lighting while a program's is on
     connectionChanged = Signal()
     audioChanged = Signal()
     toolChanged = Signal()
@@ -231,6 +232,7 @@ class KeyboardBridge(QObject):
                 r["lopts"] = via.layout_options()
                 r["rgb"] = via.rgb_get()
                 r["tool"] = via.tool_get()
+                r["damaged"] = getattr(via, "damaged_blocks", list)()
                 r["ll"] = via.layerlight_get()
                 r["tl"] = via.themelight_get()
                 if r["tl"] is not None and self.themeFrames and not isinstance(tr, ble_feed.ViaOverRadio):
@@ -281,12 +283,20 @@ class KeyboardBridge(QObject):
             self.tl_ok = r["tl"] is not None
             if r["ll"]:
                 self.ll = r["ll"]
-            self.rgb_kept, self.ll_kept = dict(self.rgb), [dict(d) for d in self.ll]
+            self.rgb_kept = dict(self.rgb)
+            own = self.profile_light.light_saved if self.profile_light else None
+            if own:                                   # a program's lighting is still on the keyboard: show and keep the user's own
+                self.rgb.update(own)
+                self.rgb_kept = dict(self.rgb)
+            self.ll_kept = [dict(d) for d in self.ll]
             if self.first is None or self.first[2] != self.he_board or len(self.first[0]) != len(self.keymap):
                 self.first = [[list(row) for row in l] for l in self.keymap], dict(self.enc), self.he_board
             self._set_state(True, "Firmware %s, %d layers%s" % (self.fw, self.layers, " (Bluetooth)" if self.overRadio else ""))
             self.dataChanged.emit()
             self.afterConnect()
+            if r.get("damaged"):
+                self.message.emit("The keyboard found these settings damaged and set them back to their defaults: %s. Set them again and press "
+                                  "Save, or restore a backup." % ", ".join(r["damaged"]), False)
 
         def fail(e):
             self._busy = False
@@ -425,6 +435,8 @@ class KeyboardBridge(QObject):
         value = max(0, min(255, int(value)))
         self._rgb_was = self.rgb[key]
         self.rgb[key] = value
+        if self.profile_light:
+            self.profile_light.own_light_changed(key, value)
         self.dataChanged.emit()
         if not self.via:
             return
@@ -478,12 +490,29 @@ class KeyboardBridge(QObject):
             return
         self._flush_rgb()                          # a value still waiting for its write goes first
         now = dict(self.rgb)
+        profiles = self.profile_light
 
-        def done(_):
-            self.rgb_kept = now
+        def work():
+            if profiles and profiles.light_saved:  # a program's lighting is on: the user's own goes on the keyboard to be saved
+                own = profiles.light_saved
+                via.rgb_set("effect", own["effect"])
+                via.rgb_set("color", own["hue"], own["sat"])
+                via.rgb_set("brightness", own["brightness"])
+            via.rgb_save()
+            kept = via.rgb_get()                   # what the keyboard holds, not what was meant to get there
+            if profiles and profiles.light_saved:
+                profiles.light_applied = None      # the program's lighting comes back at the next look
+            return kept
+
+        def done(kept):
+            self.rgb_kept = dict(now, **kept)
+            differs = any(kept.get(k) != now.get(k) for k in ("effect", "hue", "sat", "brightness"))
+            if differs and self.rgb == now and not self._pending:
+                self.rgb = dict(self.rgb_kept)
             self.dataChanged.emit()
-            self.message.emit("Lighting saved on the keyboard.", True)
-        self._run(lambda: via.rgb_save(), done, "Saving the lighting")
+            self.message.emit("Saved, but the keyboard holds other values than were shown; they are shown now." if differs
+                              else "Lighting saved on the keyboard.", not differs)
+        self._run(work, done, "Saving the lighting")
 
     # ---- lighting per layer
     @Property(bool, notify=dataChanged)
@@ -551,12 +580,19 @@ class KeyboardBridge(QObject):
         if not via:
             return
         now = [dict(d) for d in self.ll]
+        waiting = {n: dict(self.ll[n - 1]) for n in self._ll_next}   # layer lights not sent yet go before the save
+        self._ll_next.clear()
+
+        def work():
+            for n, d in sorted(waiting.items()):
+                via.layerlight_set(n, d)
+            via.tool_save()
 
         def done(_):
             self.ll_kept = now
             self.dataChanged.emit()
             self.message.emit("Saved on the keyboard.", True)
-        self._run(lambda: via.tool_save(), done, "Saving")
+        self._run(work, done, "Saving")
 
     # ---- keymap
     @Slot(str, result=bool)

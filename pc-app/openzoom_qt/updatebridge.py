@@ -4,13 +4,15 @@ screenflash_dialog.py): nothing is downloaded before a first yes, nothing is fla
 (the panel asks with a held button), the screen session is always ended (screenflash.flash does it in a finally) and the keyboard
 handle is always closed (hid_guard). Each step is a stage that the panel shows; the work runs on its own thread and answers by signal.
 No tkinter here."""
-from openzoom_app import applog
+import glob
 import os
 import re
+import shutil
 import sys
 import tempfile
 import threading
 import time
+from openzoom_app import applog
 
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
@@ -124,6 +126,12 @@ class UpdateBridge(QObject):
     def kbFile(self):
         return self._kb["file"]
 
+    def _fresh_tmp(self, prefix):
+        """A new folder for a download; the folders of earlier downloads go."""
+        for old in glob.glob(os.path.join(tempfile.gettempdir(), prefix + "*")):
+            shutil.rmtree(old, ignore_errors=True)
+        return tempfile.mkdtemp(prefix=prefix)
+
     def _he_board(self):
         """The releases hold firmware for the stock board only. It must not go onto the Hall Effect board."""
         if not getattr(self.kbd, "he_board", False):
@@ -169,7 +177,7 @@ class UpdateBridge(QObject):
         rel, tag = self._kb_rel, self._kb["tag"]
         self._set_busy(True)
         self._set("kb", stage="downloading", text="Downloading %s..." % tag)
-        tmp = tempfile.mkdtemp(prefix="openzoom_update_")
+        tmp = self._fresh_tmp("openzoom_update_")
 
         def prog(a, b):
             self._back.emit(lambda: self._set("kb", text="Downloading %s... %d%%" % (tag, 100 * a // b)))
@@ -206,9 +214,14 @@ class UpdateBridge(QObject):
         self._set_busy(True)
         self._set("kb", stage="flashing", text="Checking for flash mode...")
         saved = []
+        # flash mode looks the same on every board; without a keyboard seen since the start, the user is asked once more
+        unseen = getattr(kbd, "first", None) is None and not getattr(self, "_board_said", False)
+        self._board_said = True
 
         def job():
             present = U.dfu_present(dfu)
+            if present and unseen:
+                return "confirm"
             if not present:
                 via = getattr(kbd, "via", None) if kbd else None
                 if not via:
@@ -234,6 +247,10 @@ class UpdateBridge(QObject):
             self._set_busy(False)
             if err:
                 self._set("kb", stage="failed", text=str(err))
+                return
+            if r == "confirm":
+                self._set("kb", stage="ready", text="A keyboard is already in flash mode, and the app cannot tell which board it is. The releases are for "
+                          "the stock Zoom TKL Dyna only, not the Hall Effect board. Press Flash again if it is the stock board.")
                 return
             ok, out = r
             note = ("\nYour settings from before the update are in %s. If something is missing: Backup and history > Restore from a file." % saved[0] if saved
@@ -519,7 +536,7 @@ class UpdateBridge(QObject):
         rel, tag = self._sc_rel, self._sc["tag"]
         self._set_busy(True)
         self._set("sc", stage="downloading", text="Downloading the screen firmware...")
-        work = tempfile.mkdtemp(prefix="openzoom_screen_")
+        work = self._fresh_tmp("openzoom_screen_")
 
         def prog(a, b):
             self._back.emit(lambda: self._set("sc", text="Downloading the screen firmware... %d%%" % (100 * a // b)))

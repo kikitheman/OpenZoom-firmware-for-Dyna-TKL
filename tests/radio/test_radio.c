@@ -1,13 +1,17 @@
-// The keyboard runs on the cable (USB) for some days, then the owner switches to 2.4 GHz and types.
-// Counts the key frames that reach the radio module.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// PC test of the radio driver against a pretended module: the keyboard stays on the cable for weeks, then types over radio (BUGS.md B1).
+// Run from here: gcc -Wall -Iinc -I$K -DRADIO_NAME_BASE='"T"' -o t test_radio.c && ./t    with K=../../firmware/qmk/keyboards/meletrix/zoom_dyna
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "hal.h"
-#include "wireless_radio.h"
+#include "wireless_radio.c"
 #include "zd_trace.h"
 
-struct zd_tr zd_trace;
+zd_trace_t          zd_trace;
+bool                zd_game_awake(void) { return false; }
+void                zd_rlog_add(uint8_t dir, const char *text) { (void)dir, (void)text; }
 static usart_t      usart;
 SerialDriver        SD2 = {&usart};
 static uint32_t     now_ms = 1000;
@@ -57,8 +61,7 @@ static void type_keys(int n) {
 int main(void) {
     for (int days = 1; days <= 41; days += (days == 1 ? 23 : 2)) {
         // fresh power-on
-        extern void radio_test_reset(void);
-        radio_test_reset();
+        initialised = false; // as after a power cycle
         now_ms = 1000, rx_n = rx_at = 0;
         radio_init(ZW_CH_24G);
         run(10000);
@@ -75,7 +78,9 @@ int main(void) {
         run(8000);
         type_keys(20);
         printf("after %2d days on USB: link=%d key frames sent=%ld of 20, commands sent=%ld\n", days, (int)radio_link(), frames, commands);
+        assert(radio_link() == ZW_LINK_UP && frames == 20);
         usb = true;
     }
+    puts("radio: ok");
     return 0;
 }

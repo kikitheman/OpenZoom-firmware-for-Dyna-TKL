@@ -62,7 +62,7 @@ def test_macro_buffer_read_and_diff_write():
     new = M.pack(["type hello", "tap A"], 200)
     via.macro_write(old, new)
     assert bytes(kb.buf) == new
-    assert kb.writes == [(0, 28)]  # only the first block differs
+    assert kb.writes == [(199, 1), (0, 28), (199, 1)]  # only the first block differs; the last byte guards the write
     kb.writes.clear()
     via.macro_write(new, new)
     assert kb.writes == []

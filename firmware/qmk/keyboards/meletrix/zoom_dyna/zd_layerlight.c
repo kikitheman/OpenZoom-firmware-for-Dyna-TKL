@@ -2,6 +2,7 @@
 // Lighting per layer, see zd_layerlight.h.
 #include "zd_layerlight.h"
 #include "eeprom.h"
+#include "zd_blocks.h"
 
 #ifndef ZD_LAYERLIGHT_EEPROM_ADDR
 #    error "ZD_LAYERLIGHT_EEPROM_ADDR missing (config.h)"
@@ -24,7 +25,11 @@ static uint8_t sum(const uint8_t *b) {
 void zd_layerlight_load(void) {
     uint8_t b[LL_BYTES];
     eeprom_read_block(b, (void *)(uintptr_t)ZD_LAYERLIGHT_EEPROM_ADDR, LL_BYTES);
-    if (b[0] != 'L' || b[1] != 1 || b[LL_BYTES - 2] != sum(b)) return;
+    if (b[0] != 'L' || b[1] != 1) return;
+    if (b[LL_BYTES - 2] != sum(b)) {
+        zd_blocks_bad |= ZD_BAD_LAYERLIGHT;
+        return;
+    }
     for (uint8_t i = 0; i < ZD_LAYERLIGHT_LAYERS; i++) {
         const uint8_t *p = &b[2 + 5 * i];
         ent[i] = (entry_t){p[0] != 0, p[1], p[2], p[3], p[4]};

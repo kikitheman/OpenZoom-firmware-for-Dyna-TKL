@@ -167,7 +167,7 @@ static void toast(const char *text) {
     uint8_t n = 0;
     p[0] = 0;
     p[1] = 2;
-    while (text[n] && n < 16) { p[2 + n] = (uint8_t)text[n]; n++; }
+    while (n < 16 && text[n]) { p[2 + n] = (uint8_t)text[n]; n++; }
     if (timer_elapsed32(toast_at) < 120) return; // key repeat: one banner is enough
     if (oz_send(CMD_TOAST, p, 2 + n)) toast_at = timer_read32();
 }
@@ -210,7 +210,7 @@ void zd_screen_extra_key(uint16_t keycode, bool pressed) {
 }
 
 static void extra_task(bool on, uint32_t now) {
-    if (!on || oz != OZ_YES || key_count == count_sent || (int32_t)(now - count_at) < 0) return;
+    if (!on || oz != OZ_YES || key_count == count_sent || (uint32_t)(count_at - now - 1) < COUNT_EVERY_MS) return; // waits only for a time just ahead: an old one never holds it
     uint16_t v = key_count > 32767 ? 32767 : (uint16_t)key_count;
     const uint8_t p[5] = {0, SLOT_KEYS, 1, (uint8_t)(v & 0xFF), (uint8_t)(v >> 8)};
     if (zd_screen_send(CMD_VALUES, p, 5)) {

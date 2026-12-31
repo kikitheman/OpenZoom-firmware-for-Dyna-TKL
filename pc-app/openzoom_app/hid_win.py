@@ -5,7 +5,7 @@ hidapi was tried first, but no wheel exists for this Python, so ctypes is used (
 import ctypes as C
 import ctypes.wintypes as W
 import time
-from .via import TransportError, LostError, Reconnects, REPORT, foreign
+from .via import TransportError, LostError, Reconnects, REPORT, foreign, same_path
 
 VID, PID = 0x5542, 0xC987  # stock ID, still used by the firmware today
 IDS = ((0x5542, 0xC987), (0x1209, 0xCA75), (0xFEED, 0x4846))  # also accepts the pid.codes ID (1209:CA75) the project has requested, and our Hall Effect board (zoom_dyna_he)
@@ -65,8 +65,14 @@ def _open(path, access):
 
 def find_raw_path():
     """Path of the VIA raw-HID interface, or None."""
+    return next(iter(find_raw_paths()), None)
+
+
+def find_raw_paths():
+    """Paths of the VIA raw-HID interfaces of every keyboard that is there."""
     if hidd is None:
-        return None
+        return []
+    found = []
     for p in _paths():
         h = _open(p, 0)  # query access is enough for caps
         if h is None:
@@ -78,8 +84,8 @@ def find_raw_path():
             hidd.HidD_FreePreparsedData(pp)
         k32.CloseHandle(W.HANDLE(h))
         if ok and caps.UsagePage == USAGE_PAGE and caps.Usage == USAGE:
-            return p
-    return None
+            found.append(p)
+    return found
 
 
 class _OVERLAPPED(C.Structure):
@@ -172,7 +178,7 @@ class Transport(Reconnects):
         self._release()
 
     def _find(self):
-        return find_raw_path()
+        return same_path(self._path, find_raw_paths())
 
     def _open_at(self, path):
         self._open_handles(path)
@@ -197,11 +203,12 @@ class Transport(Reconnects):
             return False
         self._release()
         end = time.monotonic() + 6                        # it goes away about 2 s after the order and is back 1.3 s later: opened before that, the
-        while find_raw_path() and time.monotonic() < end:  # connection would be dead a moment later
+        mine = self._path
+        while mine in find_raw_paths() and time.monotonic() < end:  # connection would be dead a moment later
             time.sleep(0.05)
         time.sleep(0.5)
         for _ in range(30):
-            path = find_raw_path()
+            path = same_path(mine, find_raw_paths())
             try:
                 if path:
                     self._open_handles(path)

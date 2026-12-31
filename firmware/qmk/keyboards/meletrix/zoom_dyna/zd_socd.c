@@ -6,6 +6,8 @@
 #include "eeprom.h"
 #include "zd_socd.h"
 #include "zd_socd_core.h"
+#include "zd_game.h"
+#include "zd_blocks.h"
 
 #ifndef ZD_SOCD_EEPROM_ADDR
 #    error "ZD_SOCD_EEPROM_ADDR missing (config.h)"
@@ -51,6 +53,8 @@ void zd_socd_load(void) {
             pairs[i].a = keys[2 * i];
             pairs[i].b = keys[2 * i + 1];
         }
+    } else if (b[0] == 'S' && (b[1] == 1 || b[1] == 2)) {
+        zd_blocks_bad |= ZD_BAD_SOCD;
     }
     set_up();
 }
@@ -100,6 +104,7 @@ bool zd_socd_process(uint16_t keycode, bool pressed) {
     // Caps Word must see the key itself (it adds Shift to letters), so cleaning pauses while it is on.
     // Only presses: what was pressed as a cleaned key is also released as one, else its pair would count it as held from then on.
     if (keycode > 0xFF || (pressed && (!zd_socd_active() || is_caps_word_on()))) return true;
+    if (pressed && (keycode == KC_LGUI || keycode == KC_RGUI) && zd_game_blocks_win()) return true; // game mode decides about the Windows key
     for (uint8_t i = 0; i < ZD_SOCD_PAIRS; i++) {
         pair_t *p = &pairs[i];
         if (p->a == 0 || p->b == 0 || p->a == p->b) continue;

@@ -28,6 +28,7 @@ class Services(QObject):
         self.engine = AP.Engine(lambda: (kbd.via, kbd.keymap) if kbd.via is not None and kbd.keymap else (None, None),
                                 **({"foreground": foreground} if foreground else {}), host=self._host())
         self.cfg = self.engine.cfg
+        kbd.profile_light = self.engine
         self._games = Games(kbd, self, foreground)
         self._battery = Battery(kbd, self)
         self._battery.hold = self._hw_busy

@@ -84,9 +84,19 @@ class Translator:
         self.send = send  # send(vk, down: bool)
         self.rules = {}
         self.held = {}  # source vk -> (mod vks, key vk) pressed
+        self.owed = []  # releases Windows did not take (locked screen): tried again
 
     def set_rules(self, rules):
         self.rules = dict(rules)
+
+    def _up(self, vk):
+        if self.send(vk, False) is False and vk not in self.owed:
+            self.owed.append(vk)
+
+    def settle(self):
+        owed, self.owed = self.owed, []
+        for vk in owed:
+            self._up(vk)
 
     def event(self, vk, down):
         """True when the event was handled here (swallow it)."""
@@ -104,9 +114,8 @@ class Translator:
             return True
         if vk in self.held:
             mods, key = self.held.pop(vk)
-            self.send(key, False)
-            for m in reversed(mods):
-                self.send(m, False)
+            for k in (key, *reversed(mods)):
+                self._up(k)
             return True
         return False
 
@@ -142,7 +151,7 @@ def type_key(vk, down):
     flags = (0 if down else 0x0002) | (0x0001 if vk in EXTENDED else 0)
     i = _IN(type=1)
     i.ki = _KI(vk, scan, flags, 0, MAGIC)
-    u.SendInput(1, ctypes.byref(i), ctypes.sizeof(_IN))
+    return u.SendInput(1, ctypes.byref(i), ctypes.sizeof(_IN)) == 1
 
 
 class HostRemap:
@@ -157,6 +166,7 @@ class HostRemap:
 
     def set_rules(self, rules):
         self.tr.set_rules(rules)
+        self.tr.settle()
         if rules and not self.active and os.name == "nt":
             self._start()
         elif not rules and self.active:

@@ -25,14 +25,27 @@ def _read(tries):
             try:
                 with open(path(), encoding="utf-8") as f:
                     d = json.load(f)
-                return d if isinstance(d, dict) else {}
+                if isinstance(d, dict):
+                    return d
+                _keep_damaged()
+                return {}
             except FileNotFoundError:
                 return {}
             except OSError:
                 time.sleep(WAIT_S)
             except Exception:
+                _keep_damaged()
                 return {}
     return None
+
+
+def _keep_damaged():
+    """A file that cannot be understood is put aside, not written over."""
+    try:
+        os.replace(path(), os.path.join(os.path.dirname(path()), "settings.damaged.json"))
+    except OSError:
+        return
+    print("OpenZoom: the settings file was damaged; kept as settings.damaged.json", flush=True)
 
 
 def load() -> dict:

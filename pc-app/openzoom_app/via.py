@@ -41,6 +41,7 @@ THEMELIGHT_VALUE_ID = 9  # zd_tune.c THEMELIGHT_VALUE_ID: the LED frames of the 
 THEME_EFFECT = 12  # ZD_THEME, below in EFFECTS
 APPMAP_VALUE_ID = 7  # zd_tune.c APPMAP_VALUE_ID: per-program key replacements in RAM (zd_appmap.h)
 GAME_VALUE_ID = 10  # zd_tune.c GAME_VALUE_ID: game mode, SOCD and steering for the game in front (zd_game.h)
+BLOCKS_VALUE_ID = 16      # settings blocks found damaged at start, see zd_blocks.h
 GAME_OPTIONS = {"win": 1, "plain": 2, "awake": 4}
 STEER_VALUE_ID = 11  # zd_tune.c STEER_VALUE_ID: smooth steering (zd_steer.h)
 # zd_steer_core.h ZS_...: keys, times in 10 ms steps, percent
@@ -100,6 +101,13 @@ class LostError(TransportError):
 
 
 RECONNECT_S = 4.0       # it is back about a second after it left
+
+
+def same_path(mine, there):
+    """The keyboard to open again. With one keyboard it is that one, wherever it is now; with several only the one that was in use."""
+    if mine in there:
+        return mine
+    return there[0] if len(there) == 1 else None
 
 
 class Reconnects:
@@ -249,10 +257,17 @@ class Via:
         The last byte must stay zero (QMK ignores macros when it is not)."""
         if len(old) != len(new) or new[-1:] != b"\x00":
             raise ViaError("Bad macro buffer image")
-        for off in range(0, len(new), 28):
-            blk = new[off:off + 28]
-            if blk != old[off:off + 28]:
+        changed = [off for off in range(0, len(new), 28) if new[off:off + 28] != old[off:off + 28]]
+        if not changed:
+            return
+        # VIA's own order: the last byte is not zero while the buffer is half written, so the keyboard plays none of it
+        last = len(new) - 1
+        self._x(MACRO_SET, last >> 8, last & 255, 1, 0xFF)
+        for off in changed:
+            blk = new[off:min(off + 28, last)]
+            if blk:
                 self._x(MACRO_SET, off >> 8, off & 255, len(blk), *blk)
+        self._x(MACRO_SET, last >> 8, last & 255, 1, 0)
 
     def reset_keymap(self):
         """QMK id_dynamic_keymap_reset: restores the keymap compiled into the firmware."""
@@ -362,6 +377,17 @@ class Via:
             return None
 
     # Game mode (RAM, only the options are saved with tool_save)
+    BLOCKS = ((1, "SOCD"), (2, "advanced keys"), (4, "lights per layer"), (8, "keyboard behaviour"), (16, "smooth steering"),
+              (32, "screen and light timers"), (64, "key colours"))
+
+    def damaged_blocks(self):
+        """Settings the keyboard found damaged when it started (power lost while saving); they are at their defaults."""
+        try:
+            mask = self.custom_get(CH_TOOL, BLOCKS_VALUE_ID, 0)[4]
+        except ViaError:
+            return []                       # older firmware
+        return [name for bit, name in self.BLOCKS if mask & bit]
+
     def game_get(self):
         """{on, app, user, socd, steer, pad, options} or None when the firmware has no game mode."""
         try:

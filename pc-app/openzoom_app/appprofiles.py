@@ -69,6 +69,11 @@ def clean_light(d):
     return out
 
 
+def _good_light(d):
+    keys = ("effect", "hue", "sat", "brightness")
+    return d if isinstance(d, dict) and all(isinstance(d.get(k), int) and 0 <= d[k] <= 255 for k in keys) else None
+
+
 def load():
     d = settings.load().get("app_profiles")
     if not isinstance(d, dict):
@@ -137,8 +142,10 @@ class Engine:
         self.host = host  # HostRemap: does the same on the PC when the keyboard is not on the USB cable
         self.host_errors = []
         self.foreground = foreground
-        self.applied = None  # (exe or None, signature) last sent
-        self.light_saved = None    # the keyboard's own lighting, kept while a program's lighting is on
+        self.applied = None  # (exe or None, signature) last sent, None = the keyboard may hold anything
+        self._clear_tries = 0
+        # the keyboard's own lighting, kept while a program's lighting is on; also on disk, for an app that was ended in between
+        self.light_saved = _good_light(settings.load().get("app_light_saved"))
         self.light_applied = None  # what the lighting was last set to (None = the keyboard's own, or unknown)
         self.current = ""
         self.cfg = load()
@@ -168,6 +175,7 @@ class Engine:
             if desired:
                 if self.light_saved is None:
                     self.light_saved = via.rgb_get()
+                    settings.update(app_light_saved=self.light_saved)
                 via.rgb_set("effect", desired["effect"])
                 via.rgb_set("color", desired["hue"], desired["sat"])
                 via.rgb_set("brightness", desired["brightness"])
@@ -177,9 +185,16 @@ class Engine:
                 via.rgb_set("color", s["hue"], s["sat"])
                 via.rgb_set("brightness", s["brightness"])
                 self.light_saved = None
+                settings.update(app_light_saved=None)
             self.light_applied = key
         except Exception:
             self.light_applied = None        # try again at the next poll
+
+    def own_light_changed(self, key, value):
+        """The user set their own lighting while a program's is on: that is what comes back afterwards."""
+        if self.light_saved is not None:
+            self.light_saved = dict(self.light_saved, **{key: value})
+            settings.update(app_light_saved=self.light_saved)
 
     def reload(self):
         self.cfg = load()
@@ -188,6 +203,7 @@ class Engine:
     def reset(self):
         """Forget what the keyboard has (it was unplugged or reset)."""
         self.applied = self.light_applied = None
+        self._clear_tries = 0
 
     def tick(self):
         """One poll. Returns True when something was sent to the keyboard."""
@@ -207,13 +223,14 @@ class Engine:
         sig = (prof["exe"] if prof else None, tuple(entries))
         if sig == self.applied:
             return False
-        if prof is None and self.applied is None:
-            self.applied = sig  # nothing was sent yet and nothing to send: leave the keyboard alone
-            return False
         try:
-            via.appmap_set(entries)
+            via.appmap_set(entries)   # also an empty table after connecting: an app that was ended may have left one behind
         except Exception:
-            self.applied = None
+            self._clear_tries += 1
+            # firmware without replacements refuses the empty table every time: stop asking
+            self.applied = sig if not entries and self._clear_tries >= 5 else None
             return False
+        self._clear_tries = 0
+        changed = prof is not None or self.applied is not None
         self.applied = sig
-        return True
+        return changed

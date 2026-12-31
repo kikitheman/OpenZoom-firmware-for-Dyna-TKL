@@ -5,7 +5,9 @@
 #include "quantum.h"
 #include "eeprom.h"
 #include "keymap_introspection.h"
+#include "action_tapping.h"
 #include "zd_extras.h"
+#include "zd_blocks.h"
 
 #ifndef ZD_EXTRAS_EEPROM_ADDR
 #    error "ZD_EXTRAS_EEPROM_ADDR missing (config.h)"
@@ -71,6 +73,24 @@ tap_dance_action_t *tap_dance_get(uint16_t i) {
 static uint16_t ck[N][3];
 static combo_t  cmb[N];
 static uint8_t  cmb_n;
+
+// A combo that is held keeps its state in cmb[]. Before the table is written over, let go of what it pressed, the way QMK does.
+static void combos_let_go(void) {
+    for (uint8_t i = 0; i < cmb_n; i++) {
+        if (!cmb[i].active || !cmb[i].keycode) continue;
+        keyrecord_t record = {.event = MAKE_COMBOEVENT(false), .keycode = cmb[i].keycode};
+#ifndef NO_ACTION_TAPPING
+        action_tapping_process(record);
+#else
+        process_record(&record);
+#endif
+        cmb[i].active = false;
+    }
+    if (is_combo_enabled()) { // keys a combo is still holding back refer to the old table: hand them on
+        combo_disable();
+        combo_enable();
+    }
+}
 
 static void combos_build(void) {
     cmb_n = 0;
@@ -150,6 +170,8 @@ void zd_extras_load(void) {
         memcpy(res_raw, p, sizeof res_raw);
         p += sizeof res_raw;
         memcpy(ko_raw, p, sizeof ko_raw);
+    } else if (b[0] == 'X' && b[1] == 1) {
+        zd_blocks_bad |= ZD_BAD_EXTRAS;
     }
     rebuild();
 }
@@ -195,6 +217,8 @@ bool zd_extras_set(uint8_t sub, const uint8_t *in) {
     uint8_t t = sub >> 4;
     if (t == ZD_X_COMBO && ((in[0] && (in[0] < 4 || in[0] > 231)) || (in[1] && (in[1] < 4 || in[1] > 231)))) return false;
     if (t == ZD_X_OVERRIDE && ((in[1] && (in[1] < 4 || in[1] > 231)) || (in[0] & 0xE0))) return false;
+    if (memcmp(e, in, size) == 0) return true; // nothing changes: keys that are held stay as they are
+    if (t == ZD_X_COMBO) combos_let_go();
     memcpy(e, in, size);
     rebuild();
     return true;

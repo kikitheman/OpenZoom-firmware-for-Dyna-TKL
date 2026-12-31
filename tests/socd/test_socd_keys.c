@@ -11,6 +11,8 @@ static bool down[256], caps_word;
 void register_code(uint8_t k) { down[k] = true; }
 void unregister_code(uint8_t k) { down[k] = false; }
 bool is_caps_word_on(void) { return caps_word; }
+static bool win_blocked;
+bool zd_game_blocks_win(void) { return win_blocked; }
 
 static void key(uint8_t k, bool pressed) { // what zd_socd_process() leaves to QMK, QMK does
     if (zd_socd_process(k, pressed)) pressed ? register_code(k) : unregister_code(k);
@@ -58,7 +60,20 @@ static void never_set_up(void) {
     memset(pairs, 0, sizeof pairs);
 }
 
+// Game mode: a Windows key in a pair is left to game mode, which blocks it (BUGS.md B11).
+static void gui_in_game(void) {
+    restart();
+    mode = ZD_SOCD_LAST, enabled = true;
+    pairs[0].a = KC_LGUI, pairs[0].b = KC_D;
+    win_blocked = true;
+    assert(zd_socd_process(KC_LGUI, true)); // passed on, to where game mode drops it
+    assert(zd_socd_process(KC_LGUI, false));
+    assert(!down[KC_LGUI]);
+    win_blocked = false;
+}
+
 int main(void) {
+    gui_in_game();
     never_set_up();
     const uint8_t pair[] = {KC_A, KC_D}, on[] = {ZD_SOCD_NEUTRAL, 1};
     assert(zd_socd_set(1, pair));

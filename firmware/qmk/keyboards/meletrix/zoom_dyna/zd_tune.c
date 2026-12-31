@@ -25,6 +25,7 @@
 #include "zd_batlog.h"
 #include "zd_health.h"
 #include "zd_smart.h"
+#include "zd_blocks.h"
 #include "zoom_dyna.h"
 #include "eeprom.h"
 #include "bootloader.h"
@@ -52,6 +53,7 @@
 #define SMART_VALUE_ID 13 // OpenZoom: switch health, macros, cat mode, Mod-Tap, see zd_smart.h
 #define LAMPS_VALUE_ID 14 // OpenZoom: the three lamps above the arrow keys show what the app does, see zd_lamps.h
 #define AUTOCORRECT_VALUE_ID 15 // OpenZoom: auto-correct, see zd_autocorrect.h
+#define BLOCKS_VALUE_ID 16 // OpenZoom: settings blocks found damaged at start (read only), see zd_blocks.h
 #define SOCD_VALUE_ID 5 // OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
@@ -82,6 +84,7 @@ static uint8_t tm_sum(uint8_t a, uint8_t b, uint8_t c) {
 static void tm_load(void) {
     uint8_t b[TM_BYTES];
     eeprom_read_block(b, (void *)(uintptr_t)ZD_TIMERS_EEPROM_ADDR, TM_BYTES);
+    if (b[0] == 'T' && b[1] == 1 && b[5] != tm_sum(b[2], b[3], b[4])) zd_blocks_bad |= ZD_BAD_TIMERS;
     if (b[0] == 'T' && b[1] == 1 && b[5] == tm_sum(b[2], b[3], b[4]) && b[3] <= TM_SCREEN_MAX) {
         tm_lights = b[2];
         tm_screen = b[3];
@@ -192,6 +195,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             zd_steer_save();
             zd_smart_save();
             zd_autocorrect_save();
+            zd_blocks_bad &= ZD_BAD_PERKEY; // written afresh (the key colours have their own save)
+            return;
+        }
+        if (data[2] == BLOCKS_VALUE_ID && data[0] == id_custom_get_value) {
+            data[4] = zd_blocks_bad;
             return;
         }
         if (data[2] == EXTRAS_VALUE_ID) {
