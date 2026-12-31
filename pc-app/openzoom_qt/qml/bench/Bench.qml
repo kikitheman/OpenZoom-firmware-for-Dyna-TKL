@@ -126,13 +126,15 @@ C.ApplicationWindow {
                 Place { here: nav.page === modelData && modelData !== "keymap" && ld.status === Loader.Ready; side: win.order(modelData) < win.lastAt ? -1 : 1
                     readonly property bool wanted: nav.page === modelData && modelData !== "keymap"
                     property alias item: ld.item
+                    readonly property bool making: ld.status === Loader.Loading
                     onWantedChanged: if (wanted) ld.active = true
                     function make() { if (modelData !== "keymap") ld.active = true }
                     Component.onCompleted: if (wanted) ld.active = true
                     Loader { id: ld; objectName: "page_" + modelData; anchors.fill: parent; active: false; asynchronous: true; source: modelData.charAt(0).toUpperCase() + modelData.slice(1) + "Bench.qml"
                         onLoaded: item.under = Qt.binding(function () { return footBar.open ? 64 : 0 }) } } } }
         // the other pages are made one after the other while nothing else happens, so that the first look at them is as quick as the second
-        Timer { property int n: 0; interval: 260; repeat: true; running: win.ready && n < places.count; onTriggered: if (win.seen) places.itemAt(n++).make() }
+        Timer { property int n: 0; interval: 260; repeat: true; running: win.ready && n < places.count; onTriggered: if (win.seen && !busy()) places.itemAt(n++).make()
+            function busy() { for (var i = 0; i < places.count; i++) if (places.itemAt(i).making) return true; return false } }     // on a slow PC they piled up, and the page you chose waited behind them
     }
     // a worn switch, told once
     Slab { visible: services.smart.warning !== ""; width: Math.min(620, parent.width - 48); height: 50; anchors.horizontalCenter: parent.horizontalCenter; y: 56

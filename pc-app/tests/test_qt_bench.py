@@ -50,6 +50,7 @@ def until(f, s=4):
     return bool(f())
 def rest(s=.35):
     until(lambda: False, s)
+pages = [o for o in walk(w.contentItem()) if o.property("making") is not None]; most = []; until(lambda: (time.sleep(.1), most.append(sum(o.property("making") for o in pages)))[1], 5); out["pages made at a time"] = [len(pages) > 20, max(most)]
 rest(); out["none"] = board.link; out["none says"] = board.linkSays["title"]
 S.set("plugged", True); out["on"] = until(lambda: board.link == "on")
 three = next(o for o in w.findChildren(QObject) if o.objectName() == "trio"); lamps = lambda: [round(three.property(n), 2) for n in "abc"]
@@ -215,6 +216,11 @@ def test_works_without_a_mouse(out):
 def test_switch_knobs_end_where_they_belong(out):
     """A spring that got absurd values once threw them out of the window."""
     assert out["ends"] and all(0 <= x <= 24 for x in out["knobs in place"])
+
+
+def test_the_other_pages_are_made_one_at_a_time(out):
+    """On a slow PC they piled up, and the page that was chosen came after them."""
+    assert out["pages made at a time"] == [True, 1]
 
 
 def test_every_page_opens_and_nothing_complains(out):

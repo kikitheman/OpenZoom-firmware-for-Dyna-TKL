@@ -40,6 +40,7 @@ A beta: new things, tried little. Apps up to 1.1.1 do not install it by themselv
 - **Fixed:** changes that were not saved yet to key pairs, macros and advanced keys were lost when the keyboard connected again. **[built]**
 - **Fixed:** *Try again* after a refused key could send another key again. It now sends the one that was refused, and the page turns to its layer. **[built]**
 - **Fixed:** a colour that was taken up again moved by one step each time; a number field left empty shows its number again; rows of words show where the keyboard focus is. **[built]**
+- **Fixed:** on a slow PC the first page you opened could come seconds late, behind the pages the app prepares by itself. **[built]**
 - **Fixed:** an answer of the keyboard that came late could be taken for the answer to the next question. **[built]**
 - **Fixed:** one lost answer could make the pages say that this firmware has no macros or key pairs. **[built]**
 - **Fixed:** *Refresh and send by itself* for the weather is remembered when the app is closed. **[built]**
