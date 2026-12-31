@@ -57,7 +57,7 @@ def split_values(payload: bytes):
 
 def _note(text: str, name: str = "bluetooth.log"):
     """Why a link had trouble: a short log beside the settings (no payloads, no key)."""
-    applog.write("bluetooth" if name == "bluetooth.log" else "screen", text[:300])
+    applog.write("bluetooth" if name == "bluetooth.log" else "screen", applog._clean(text)[:300])
     try:
         p = os.path.join(os.path.dirname(settings.path()), name)
         os.makedirs(os.path.dirname(p), exist_ok=True)

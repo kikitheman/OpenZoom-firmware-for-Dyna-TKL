@@ -5,7 +5,7 @@ Transport: any object with exchange(bytes32) -> bytes32 (same as via.Via).
 LED indices are the order of keyboard.json rgb_matrix.layout: 0..91 key LEDs, 92..99 underglow.
 """
 from .layout_data import LEDS
-from . import via as V
+from . import applog, via as V
 
 HID_ID = 0x2A
 LED_COUNT = 100
@@ -101,15 +101,6 @@ def runs(dirty):
     return [(s, n) for s, n in out]
 
 
-def _log(msg):
-    try:
-        import os, time
-        with open(os.path.join(__import__("tempfile").gettempdir(), "openzoom_perkey.log"), "a") as f:
-            f.write("%s %s\n" % (time.strftime("%H:%M:%S"), msg))
-    except Exception:
-        pass
-
-
 class PerKeyClient:
     def __init__(self, transport):
         self.t = transport
@@ -120,7 +111,7 @@ class PerKeyClient:
         # to an earlier command) is skipped: ask again (all commands are idempotent), a few times.
         for _ in range(6):
             if len(r) == V.REPORT and not (r[0] == HID_ID and r[1] == cmd[1]) and r[0] != V.UNHANDLED:
-                _log("stray reply %s for command %02X %02X" % (r[:4].hex(" "), cmd[0], cmd[1]))
+                applog.write("hid", "stray reply %s for command %02X %02X" % (r[:1].hex(), cmd[0], cmd[1]))
                 r = bytes(self.t.exchange(V.pad(cmd)))
             else:
                 break

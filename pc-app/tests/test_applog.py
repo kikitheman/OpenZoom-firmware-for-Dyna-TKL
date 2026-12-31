@@ -72,3 +72,60 @@ def test_auto_correct_words_never_reach_the_log(tmp_path, monkeypatch):
     text = open(applog.path(), encoding="utf-8").read()
     assert text.count("auto-correct") >= 5 and secret[:3].hex(" ") not in text and "07 00 0f 06" not in text
     assert hidlog.line(V.pad(bytes((7, 0, 15, 6, 2)))) == "%-18s sent 07 00 0f <data left out>" % "set auto-correct"
+
+
+def test_paths_with_difficult_names_and_program_paths():
+    c = applog._clean
+    for line, keeps in (
+            ("PyInstaller file:///C:/Users/Anna%20Smith/App/_internal/openzoom_qt/qml/Bench.qml:15: TypeError: x is null", "openzoom_qt/qml/Bench.qml:15: TypeError: x is null"),
+            ("file:///D:/Anna/openzoom_qt/qml/A.qml:3: Cannot open: file:///D:/Anna/cat.png", "openzoom_qt/qml/A.qml:3"),
+            ("File \"C:\\Users\\Anna\\x\\openzoom_app\\via.py\", line 3, in work", "\"openzoom_app\\via.py\", line 3"),
+            ("OSError(2, 'No such file', 'C:\\\\Users\\\\Anna\\\\my. cat, 2.ozt')", "No such file"),
+            ("FileNotFoundError: \"C:\\Users\\O'Anna\\a: b.ozt\"", "FileNotFoundError"),
+            ("Saved to C:\\Users\\Dr. Anna\\x, y\\kb.json. Done", "Saved to"),
+            ("cannot load D:\\O'Anna\\lib\\hidapi.dll now", "hidapi.dll now"),
+            ("/home/anna/a dir/openzoom_app/via.py", "openzoom_app/via.py"),
+            ("Imported My cat. Anna. Send it to the screen below.", "Imported")):
+        got = c(line)
+        assert keeps in got and "nna" not in got.replace("Cannot", "") and "cat" not in got and "Smith" not in got, (line, got)
+
+
+def test_the_steering_test_does_not_tell_which_keys_are_down():
+    d = V.pad(bytes([V.CUSTOM_GET, 0, V.STEER_VALUE_ID, 1]))
+    assert hidlog.answer(d, d) == "08 <data left out>"
+
+
+def test_a_full_log_starts_a_new_file_while_the_crash_writer_has_it_open(tmp_path, monkeypatch):
+    import faulthandler
+    monkeypatch.setattr(applog, "path", lambda: str(tmp_path / "openzoom.log"))
+    monkeypatch.setattr(applog, "MAX", 100)
+    first = open(tmp_path / "openzoom.log", "a")
+    monkeypatch.setattr(applog, "_crash", first)
+    was = faulthandler.is_enabled()
+    try:
+        for i in range(3):
+            applog.write("x", "line %d %s" % (i, "-" * 80))
+        assert first.closed and not applog._crash.closed and faulthandler.is_enabled()
+        assert (tmp_path / "openzoom.1.log").exists() and "line 2" in (tmp_path / "openzoom.log").read_text()
+    finally:
+        faulthandler.disable()
+        applog._crash.close()
+        if was:
+            faulthandler.enable()
+
+
+def test_what_the_user_typed_is_shown_but_not_logged(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "settings.json"))
+    from PySide6.QtGui import QGuiApplication
+    app = QGuiApplication.instance() or QGuiApplication([])
+    from openzoom_qt.kbdbridge import KeyboardBridge
+    k = KeyboardBridge()
+    said = []
+    k.message.connect(lambda t, ok: said.append(t))
+    k.via, k.macro_image, k.scripts = object(), bytes(200), ["hunter2 abc"]
+    k.macroSave()
+    assert "hunter2" in said[0]
+    k.message.emit("Next.", True)
+    text = open(applog.path(), encoding="utf-8").read()
+    assert "not understood" in text and "hunter2" not in text and "Next." in text
+    k._ex.shutdown()

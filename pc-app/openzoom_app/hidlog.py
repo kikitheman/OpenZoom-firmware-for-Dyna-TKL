@@ -42,7 +42,7 @@ def sent(d):
 
 
 def answer(d, r):
-    if _words(d) or d[0] in (0x0E, 0x0F) or d[0:2] == b"\x02\x03" or (d[0] > 0x15 and d[0] != PERKEY) or (d[0] == 0x08 and d[1:3] == b"\x00\x0d" and d[3] in (1, 4)):
+    if _words(d) or d[0] in (0x0E, 0x0F) or d[0:2] == b"\x02\x03" or (d[0] > 0x15 and d[0] != PERKEY) or (d[0] == 0x08 and (d[1:3] == b"\x00\x0d" and d[3] in (1, 4) or d[1:4] == b"\x00\x0b\x01")):
         return "%02x <data left out>" % r[0]
     return _hex(r)
 

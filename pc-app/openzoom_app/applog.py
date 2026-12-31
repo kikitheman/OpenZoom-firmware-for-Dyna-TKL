@@ -25,9 +25,19 @@ def path():
     return os.path.join(os.path.dirname(settings.path()), "openzoom.log")
 
 
-# a path of the user's: from a drive, the home folder or a data folder to the end of the sentence or the line (names may hold spaces)
-_PATH = re.compile(r"""(?:(?<![A-Za-z])[A-Za-z]:\\|(?<![A-Za-z])[A-Za-z]:/(?!/)|\\\\|~[\\/]|(?<![\w.~])/(?:home|Users|root|media|mnt|run/media|tmp)/)[^\n"']*?(?=["'\n]|\.\s|\.$|, |: |$)""", re.M)
-_CODE = re.compile(r"\.(?:py|pyc|pyd|qml|dll|so)\b")          # the program's own files stay: they say where a fault is
+# the start of a path of the user's: a drive, the home folder or a data folder
+_START = r"""(?:(?<![A-Za-z])[A-Za-z]:\\|(?<![A-Za-z])[A-Za-z]:/(?!/)|\\\\|~[\\/]|(?<![\w.~])/(?:home|Users|root|media|mnt|run/media|tmp)/)"""
+_ANY = r"""(?:[^\n"']|'(?=\w))"""                                # an apostrophe inside a word belongs to a name
+_CODE = r"\.(?:pyc?|pyd|qml|js|dll|so)\b(?![\\/])"             # the program's own files stay, without the folder it lies in: they say where a fault is
+_QUOTED = re.compile(r"""(["'])(%s(?:(?!\1)[^\n])*)\1""" % _START)
+_CODE_PATH = re.compile(_START + _ANY + "*?" + _CODE)
+_OWN = re.compile(r"(?:openzoom_app|openzoom_qt|_internal|site-packages|PySide6)[\\/].*|[^\\/]*$")
+# without quotes: past the last folder of the line, then to the end of the sentence (names may hold spaces, dots and commas)
+_PATH = re.compile(_START + _ANY + r"""*?(?=["'\n]|(?:\.\s|\.$|, |: )(?![^\n"]*[\\/])|$)""", re.M)
+
+
+def _short(m):
+    return _OWN.search(m.group(0)).group(0)
 
 
 def _clean(text):
@@ -35,10 +45,14 @@ def _clean(text):
     radio addresses and what a web address asks for."""
     home = os.path.expanduser("~")
     if len(home) > 3:
-        text = re.sub(re.escape(home), "~", text, flags=re.I)
+        slashes = home.replace("\\", "/")
+        for h in {home, home.replace("\\", "\\\\"), slashes, slashes.replace(" ", "%20")}:     # as it is, in a repr, in a file:/// address
+            text = re.sub(re.escape(h) + r"(?![\w-])", "~", text, flags=re.I)
     text = re.sub(r"(https?://[^\s\"'?]+)\?[^\s\"']*", r"\1?<left out>", text)
-    text = _PATH.sub(lambda m: m.group(0) if _CODE.search(m.group(0)) else "<path>", text)
-    text = re.sub(r"(Imported|My:) [^\n\"]*?(?=\.\s|\.$|\"|$)", r"\1 <name>", text, flags=re.M)
+    text = _QUOTED.sub(lambda m: m.group(1) + (_OWN.search(m.group(2)).group(0) if re.search(_CODE + "$", m.group(2)) else "<path>") + m.group(1), text)
+    text = _CODE_PATH.sub(_short, text)
+    text = _PATH.sub("<path>", text)
+    text = re.sub(r"(Imported|My:) [^\n\"]*", r"\1 <name>", text)
     text = re.sub(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "<address>", text)
     return re.sub(r"(?i)(dev_|&|#|_)[0-9a-f]{12}(?![0-9a-f])", r"\1<address>", text)          # as it stands in a device's path
 
@@ -49,10 +63,22 @@ def _now():
 
 
 def _roll(p):
+    """A full file becomes the older one. The crash writer keeps the file open, and Windows cannot rename an open file: it lets go meanwhile."""
+    global _crash
     try:
-        if os.path.getsize(p) <= MAX or (_crash is not None and os.name == "nt"):      # Windows cannot rename a file that is open
+        if os.path.getsize(p) <= MAX:
             return
-        os.replace(p, p[:-4] + ".1.log")
+        held = _crash is not None
+        if held:
+            faulthandler.disable()
+            _crash.close()
+            _crash = None
+        try:
+            os.replace(p, p[:-4] + ".1.log")
+        finally:
+            if held:
+                _crash = open(p, "a", encoding="utf-8")
+                faulthandler.enable(_crash)
     except OSError:
         pass
 
@@ -90,8 +116,8 @@ def start():
     try:
         p = path()
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        if os.path.exists(p) and os.path.getsize(p) > MAX:
-            os.replace(p, p[:-4] + ".1.log")
+        with _lock:
+            _roll(p)
     except OSError:
         pass
     write("app", "---- start, version %s, %s, %s" % (__version__, platform.platform(), "packaged" if getattr(sys, "frozen", False) else "from source"))

@@ -60,6 +60,7 @@ class KeyboardBridge(QObject):
         super().__init__(parent)
         self._ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oz-qt-kbd")
         self._back.connect(lambda fn: fn())
+        self._logged = ""                  # what the log says instead of the message (_tell)
         self.message.connect(self._log_message)
         self.via = None
         self.transport = None
@@ -86,7 +87,15 @@ class KeyboardBridge(QObject):
 
     # ---- plumbing
     def _log_message(self, text, ok):
-        applog.write("message", ("" if ok else "ERROR: ") + text)       # everything the window says about the keyboard
+        applog.write("message", ("" if ok else "ERROR: ") + (self._logged or text))       # everything the window says about the keyboard
+
+    def _tell(self, text, ok, logged):
+        """A message that holds what the user typed or a path of theirs: the window shows it, the log gets the other text."""
+        self._logged = logged
+        try:
+            self.message.emit(text, ok)
+        finally:
+            self._logged = ""
 
     def _run(self, work, done=None, what="Keyboard", quiet=False, failed=None):
         """work() on the worker thread; done(result) or failed() on the UI thread. Errors become a message (not for quiet background jobs)."""
@@ -482,7 +491,8 @@ class KeyboardBridge(QObject):
         d[key] = bool(value) if key == "on" else max(0, min(255, int(value)))
         self.dataChanged.emit()
         if not self.via:
-            self._ll_sent = None
+            if not self._ll_out:                       # else the write under way still needs it
+                self._ll_sent = None
             return
         self._ll_next.add(n)
         if not self._ll_out:
@@ -902,7 +912,7 @@ class KeyboardBridge(QObject):
         try:
             new = M.pack(self.scripts, len(self.macro_image))
         except M.MacroError as e:
-            self.message.emit(("Not saved: %s" % e) if auto else str(e), False)
+            self._tell(("Not saved: %s" % e) if auto else str(e), False, "the macros were not saved, a step in them is not understood")
             return
         old, mine = self.macro_image, list(self.scripts)
 
@@ -999,7 +1009,7 @@ class KeyboardBridge(QObject):
                 try:
                     out.append((t, i, X.encode(t, list(row))))
                 except (X.ExtrasError, ValueError) as e:
-                    self.message.emit("%s, row %d: %s" % (title, i, e), False)
+                    self._tell("%s, row %d: %s" % (title, i, e), False, "%s, row %d is not understood" % (title, i))
                     return
 
         def work():
@@ -1405,8 +1415,9 @@ class KeyboardBridge(QObject):
             return backup.missing(b)
 
         def done(no):
-            self.message.emit("Settings saved to %s." % path + ((" NOT in the file: %s. %s" % (", ".join(no), "Use the USB cable to save the macros too."
-                              if self.overRadio else "This firmware does not have them.")) if no else ""), not no)
+            text = "Settings saved to %s." + ((" NOT in the file: %s. %s" % (", ".join(no), "Use the USB cable to save the macros too."
+                                               if self.overRadio else "This firmware does not have them.")) if no else "")
+            self._tell(text.replace("%s", path, 1), not no, text.replace("%s", "<path>", 1))
         self._run(work, done, "Saving the settings file")
 
     @Slot(str)
@@ -1422,7 +1433,7 @@ class KeyboardBridge(QObject):
             with open(path, encoding="utf-8") as fh:
                 b = backup.loads(fh.read(), V.ROWS, V.COLS)
         except (OSError, ValueError) as e:
-            self.message.emit("Cannot read that file: %s" % e, False)
+            self._tell("Cannot read that file: %s" % e, False, "cannot read the settings file (%s)" % type(e).__name__)
             return
         layers, no, folder = self.layers, [], self.backup_dir()
 
@@ -1432,9 +1443,10 @@ class KeyboardBridge(QObject):
 
         def done(r):
             before, changes = r
-            self.message.emit("Settings restored: %s.%s The settings from before are in %s" % (
+            text = "Settings restored: %s.%s The settings from before are in " % (
                 ", ".join(changes) if changes else "nothing differed from the keyboard",
-                " NOT restored: %s%s." % (", ".join(no), " (use the USB cable)" if self.overRadio else "") if no else "", before), not no)
+                " NOT restored: %s%s." % (", ".join(no), " (use the USB cable)" if self.overRadio else "") if no else "")
+            self._tell(text + before, not no, text + "<path>")
             if backup.RECONNECT in changes:
                 QTimer.singleShot(3000, self.connect)
             else:
