@@ -8,7 +8,7 @@ Never sends bootloader-jump (0x0B), EEPROM reset (0x0A) or macro commands.
 """
 import time
 
-from . import keycodes as K
+from . import applog, hidlog, keycodes as K
 
 REPORT = 32
 ROWS, COLS = 6, 16  # keyboard.json / via.json matrix
@@ -93,13 +93,24 @@ class Reconnects:
 
     def exchange(self, data: bytes) -> bytes:
         with self._xlock:
+            start = time.perf_counter()
+            took = lambda: "%d ms" % ((time.perf_counter() - start) * 1000)
             try:
-                return self._exchange(data)
-            except LostError:
-                # the VIA commands only (all may be repeated): the screen's channels have sessions of their own and their own way back
-                if data[0] > SET_ENCODER or not self._reopen():
-                    raise
-                return self._exchange(data)
+                try:
+                    r = self._exchange(data)
+                except LostError as e:
+                    # the VIA commands only (all may be repeated): the screen's channels have sessions of their own and their own way back
+                    applog.write("link", "the connection is dead: %s (%s)" % (e, hidlog.line(data)))
+                    if data[0] > SET_ENCODER or not self._reopen():
+                        applog.write("link", "not opened again")
+                        raise
+                    applog.write("link", "opened again, the command is sent once more", took())
+                    r = self._exchange(data)
+            except Exception as e:
+                applog.write("hid", "%s | FAILED: %s: %s" % (hidlog.line(data), type(e).__name__, e), took())
+                raise
+            applog.write("hid", hidlog.line(data, r), took())
+            return r
 
     def _reopen(self) -> bool:
         if self._shut:
@@ -477,6 +488,8 @@ class Via:
         """Reports that may be repeated and differ in their first 6 bytes, a few at a time: one by one each costs about 30 ms, because exchange()
         first waits for stray reports. -> the answers, in the order of the reports."""
         got = {}
+        if reports:
+            applog.write("hid", "%d reports at once, the first: %s" % (len(reports), hidlog.line(reports[0])))
         if not (hasattr(self.t, "write") and hasattr(self.t, "read")):      # over the radio
             return [self._x(*r) for r in reports]
         for i in range(0, len(reports), window):

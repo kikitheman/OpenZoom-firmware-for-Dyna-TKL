@@ -3,7 +3,7 @@
 would forget, with one Save and one Undo). See docs/ux-redesign.md."""
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
-from openzoom_app import settings
+from openzoom_app import applog, settings
 
 AREAS = (("Layout & Keys", (("keymap", "Keymap"), ("macros", "Macros"), ("advanced", "Advanced keys"), ("programs", "Programs"), ("lock", "Key lock"))),
          ("Display & Lighting", (("theme", "Screen theme"), ("pages", "Screen pages"), ("gif", "Picture or GIF"), ("lights", "Key lights"), ("sleep", "Brightness and sleep"))),
@@ -83,6 +83,7 @@ class Nav(QObject):
         if page not in PAGES or (page, part) == (self._page, self._part):
             return
         self._page, self._part = page, part
+        applog.write("window", "page %s %s" % (page, part))
         self.changed.emit()
         self._keep.start()
 

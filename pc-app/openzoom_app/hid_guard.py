@@ -65,11 +65,19 @@ def install_signals():
 
 def open_transport(path):
     """hid.Transport(path), tracked so that it is closed at exit. Close it with close_transport() (or the with block of the class)."""
-    from . import hid
-    return track(hid.Transport(path))
+    from . import applog, hid
+    try:
+        t = track(hid.Transport(path))
+    except Exception as e:
+        applog.write("link", "cannot open the keyboard: %s" % e)
+        raise
+    applog.write("link", "keyboard opened (%x)" % id(t))
+    return t
 
 
 def close_transport(t):
+    from . import applog
+    applog.write("link", "keyboard closed (%x)" % id(t))
     try:
         t.close()
     except Exception:

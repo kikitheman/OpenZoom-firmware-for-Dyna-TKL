@@ -41,9 +41,27 @@ def update(**kv):
     """Read-modify-write so independent writers do not clobber each other's keys."""
     with _LOCK:
         d = load()
+        changed = _changes(d, kv)
         d.update(kv)
         save(d)
-        return d
+    if changed:
+        from . import applog                    # it imports this module
+        applog.write("settings", "changed: " + ", ".join(changed))
+    return d
+
+
+def _changes(old, new, where=""):
+    """["name=value"] of what differs, for the log. Texts stay out (a city, a file path): only that they changed."""
+    out = []
+    for k, v in new.items():
+        was = old.get(k)
+        if was == v:
+            continue
+        if isinstance(v, dict) and isinstance(was, dict):
+            out += _changes(was, v, "%s%s." % (where, k))
+        else:
+            out.append("%s%s=%s" % (where, k, v if v is None or isinstance(v, (bool, int, float)) else "<%s>" % type(v).__name__))
+    return out
 
 
 # ---------------------------------------------------------------- app preferences (Settings tab)

@@ -17,7 +17,7 @@ Nothing yet.
 ### PC app
 - **Themes are a separate download:** *Download* on the Theme page gets them from GitHub. They stay when you update the app. **[built]**
 - **Fixed:** saving to the keyboard failed until the app was started again, after the keyboard had connected anew by itself (for example when the Xbox controller was switched on or off, or after the PC slept). The app now opens the keyboard again and sends the setting once more. **[built]**
-- What could not be done or saved on the keyboard is written to openzoom.log.
+- **A detailed log:** openzoom.log now holds every command to the keyboard with its answer and time, every job and its errors, settings changes and pages. Macro texts, screen data and radio addresses are left out. Up to 10 MB in two files. **[built]**
 - **Smaller:** the app folder is about 110 MB instead of 200, the download about 52 MB instead of 84: parts of Qt and Python libraries that the app never uses are left out.
 
 ### Screen

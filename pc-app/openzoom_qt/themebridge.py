@@ -643,6 +643,7 @@ class ThemeBridge(QObject):
                     finally:
                         hid_guard.close_transport(t)
             except Exception as e:
+                applog.error("theme", e)
                 ok, text = False, str(e)
             self._finish(ok, text)
         threading.Thread(target=work, daemon=True, name="oz-qt-theme").start()
@@ -671,6 +672,7 @@ class ThemeBridge(QObject):
             try:
                 text += self._with_lights(img, ble_feed.ViaOverRadio(), lambda: ble_feed.radio.upload_theme(img, lambda f: self.progress.emit(f)), True)
             except Exception as e:
+                applog.error("theme", e)
                 ok, text = False, str(e)
             self._finish(ok, text)
         threading.Thread(target=work, daemon=True, name="oz-qt-theme-radio").start()
@@ -816,6 +818,7 @@ class ThemeBridge(QObject):
         return getattr(self, "_xmsg", "")
 
     def _say(self, text):
+        applog.write("message", "screen: %s" % text)
         self._xmsg = text
         self.extrasChanged.emit()
 

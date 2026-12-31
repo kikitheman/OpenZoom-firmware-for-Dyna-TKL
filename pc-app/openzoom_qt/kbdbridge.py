@@ -2,6 +2,7 @@
 one worker thread, results back as signals. Lighting, lighting per layer, keymap and the keyboard's own settings live here."""
 from openzoom_app import applog
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
@@ -59,7 +60,7 @@ class KeyboardBridge(QObject):
         super().__init__(parent)
         self._ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="oz-qt-kbd")
         self._back.connect(lambda fn: fn())
-        self.message.connect(self._log_failure)
+        self.message.connect(self._log_message)
         self.via = None
         self.transport = None
         self.layers = 0
@@ -84,9 +85,8 @@ class KeyboardBridge(QObject):
         self.backup_dir = lambda: screenflash.backup_dir()
 
     # ---- plumbing
-    def _log_failure(self, text, ok):
-        if not ok:                              # what could not be done or saved, for openzoom.log
-            applog.write("keyboard", text)
+    def _log_message(self, text, ok):
+        applog.write("message", ("" if ok else "ERROR: ") + text)       # everything the window says about the keyboard
 
     def _run(self, work, done=None, what="Keyboard", quiet=False, failed=None):
         """work() on the worker thread; done(result) or failed() on the UI thread. Errors become a message (not for quiet background jobs)."""
@@ -95,6 +95,10 @@ class KeyboardBridge(QObject):
             self._saving(1)
 
         def go():
+            start = time.perf_counter()
+            took = lambda: "%d ms" % ((time.perf_counter() - start) * 1000)
+            if not quiet:                       # the quiet ones repeat all the time: they appear when they fail
+                applog.write("job", what + ": started")
             try:
                 via = self.via if saves else None
                 self._lamps(via, "saving")
@@ -105,17 +109,22 @@ class KeyboardBridge(QObject):
                         self._back.emit(lambda: self._saving(-1))
                         self._lamps(via, "done")
             except (V.TransportError, V.ViaError) as e:
+                applog.write("job", "%s: FAILED%s: %s: %s" % (what, " (quiet)" if quiet else "", type(e).__name__, e), took())
                 if not quiet:
                     self._back.emit(lambda err=e: self.message.emit("%s failed: %s" % (what, err), False))
                 if failed:
                     self._back.emit(failed)
                 return
             except Exception as e:
+                applog.error("job", e)
+                applog.write("job", "%s: FAILED%s: %r" % (what, " (quiet)" if quiet else "", e), took())
                 if not quiet:
                     self._back.emit(lambda err=e: self.message.emit("%s failed: %r" % (what, err), False))
                 if failed:
                     self._back.emit(failed)
                 return
+            if not quiet:
+                applog.write("job", what + ": done", took())
             if done:
                 self._back.emit(lambda: done(r))
         self._ex.submit(go)
@@ -265,9 +274,11 @@ class KeyboardBridge(QObject):
             self._set_state(False, "Connect failed: %s" % e)
 
         def go():
+            applog.write("job", "Connecting: started")
             try:
                 r = work()
             except Exception as e:
+                applog.error("job", e)
                 self._back.emit(lambda err=e: fail(err))
                 return
             self._back.emit(lambda: done(r))
