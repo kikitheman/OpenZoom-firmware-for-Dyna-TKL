@@ -11,6 +11,8 @@ DFU="${DFU:-/c/QMK_MSYS/opt/qmk/bin/dfu-util.exe}"
 LIBUSB="${LIBUSB:-/c/QMK_MSYS/mingw64/bin/libusb-1.0.dll}"
 for f in "$BIN" "$OUT/openzoom_tkl_dyna.bin.sha256" "$DFU" "$LIBUSB"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
 NAME="OpenZoom-TKL-Dyna-$VER-windows-flasher"
+# A pre-release (a tag with "-") gets a name that apps up to 1.1.1 do not find: they offer the newest release to everybody, betas too
+case "$VER" in *-*) NAME="$NAME-beta";; esac
 STAGE="$OUT/$NAME"
 rm -rf "$STAGE" "$OUT/$NAME.zip"
 mkdir -p "$STAGE"

@@ -60,8 +60,10 @@ jobs:
           # whole (menu, films, progress of an update) and without radio words: the PC app takes those from the user's own module
           python3 tools/check_screen_image.py firmware/screen/app/openzoom_screen.bin
           python3 firmware/screen/app/test/path_check.py firmware/screen/app/openzoom_screen.elf "$(command -v arm-none-eabi-objdump)"
-          cp firmware/screen/app/openzoom_screen.bin "out/openzoom_screen_$TAG.bin"
-          ( cd out && sha256sum "openzoom_screen_$TAG.bin" | tee "openzoom_screen_$TAG.bin.sha256" )
+          # a pre-release gets a name that apps up to 1.1.1 do not find: they offer the newest release to everybody, betas too
+          case "$TAG" in *-*) SCREEN="beta_openzoom_screen_$TAG.bin";; *) SCREEN="openzoom_screen_$TAG.bin";; esac
+          cp firmware/screen/app/openzoom_screen.bin "out/$SCREEN"
+          ( cd out && sha256sum "$SCREEN" | tee "$SCREEN.sha256" )
       - uses: actions/upload-artifact@v7
         with:
           name: firmware
@@ -137,7 +139,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/release
-          cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 firmware-out/openzoom_screen_*.bin firmware-out/openzoom_screen_*.bin.sha256 build/release/
+          cp firmware-out/openzoom_tkl_dyna.bin firmware-out/openzoom_tkl_dyna.bin.sha256 firmware-out/*openzoom_screen_*.bin firmware-out/*openzoom_screen_*.bin.sha256 build/release/
           # dfu-util (GPL-2.0) and libusb (LGPL-2.1) from MSYS2, the same projects the flasher has always shipped
           PAC=/c/msys64/usr/bin/pacman.exe
           $PAC -Sy --noconfirm || true
@@ -160,12 +162,12 @@ jobs:
           path: |
             build/release/*-windows.zip
             build/release/*-windows.zip.sha256
-            build/release/*-windows-flasher.zip
-            build/release/*-windows-flasher.zip.sha256
+            build/release/*-windows-flasher*.zip
+            build/release/*-windows-flasher*.zip.sha256
             build/release/openzoom_tkl_dyna.bin
             build/release/openzoom_tkl_dyna.bin.sha256
-            build/release/openzoom_screen_*.bin
-            build/release/openzoom_screen_*.bin.sha256
+            build/release/*openzoom_screen_*.bin
+            build/release/*openzoom_screen_*.bin.sha256
 
   draft-release:
     needs: app
@@ -190,7 +192,7 @@ jobs:
           import glob, hashlib, os, re
           tag = os.environ["TAG"]
           text = open("CHANGELOG.md", encoding="utf-8").read()
-          m = re.search(r"^## " + re.escape(tag) + r"\b.*?\n(.*?)(?=^## )", text, re.S | re.M)
+          m = re.search(r"^## " + re.escape(tag) + r"(?=\s).*?\n(.*?)(?=^## )", text, re.S | re.M)
           changelog = m.group(1).strip() if m else "See CHANGELOG.md."
           # links to files of the repository do not work on the release page
           changelog = changelog.replace("](docs/", "](https://github.com/%s/blob/%s/docs/" % (os.environ["GITHUB_REPOSITORY"], tag))
@@ -201,8 +203,8 @@ jobs:
               h = hashlib.sha256(open(f, "rb").read()).hexdigest()
               lines.append("%s  %s" % (h, os.path.basename(f)))
           t = open(".github/release-notes-template.md", encoding="utf-8").read()
-          kind = " (release candidate)" if "-rc" in tag else " (pre-release)" if "-" in tag else ""
-          t = t.replace("@TAG@", tag).replace("@KIND@", kind).replace("@CHANGELOG@", changelog).replace("@HASHES@", "\n".join(lines))
+          kind = " (release candidate)" if "-rc" in tag else " (beta)" if "-beta" in tag else " (pre-release)" if "-" in tag else ""
+          t = t.replace("@FLASHER@", "-beta" if "-" in tag else "").replace("@SCREEN@", "beta_" if "-" in tag else "").replace("@TAG@", tag).replace("@KIND@", kind).replace("@CHANGELOG@", changelog).replace("@HASHES@", "\n".join(lines))
           note = ("The exe is code-signed (SignPath Foundation)." if os.environ.get("SIGNED") == "yes"
                   else "The exe is not code-signed, so Windows SmartScreen may warn.")
           t = t.replace("@SIGNING@", note)

@@ -11,7 +11,7 @@ Built by GitHub Actions from this tag: the files below are what the workflow pro
 ### Easy install (Windows)
 First time, with the vendor's firmware on the keyboard? Follow [the step-by-step guide](https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/@TAG@/docs/install-from-stock.md).
 
-Download **OpenZoom-TKL-Dyna-@TAG@-windows-flasher.zip**, unzip it, double-click **Flash_OpenZoom.bat** and follow the window
+Download **OpenZoom-TKL-Dyna-@TAG@-windows-flasher@FLASHER@.zip**, unzip it, double-click **Flash_OpenZoom.bat** and follow the window
 (DFU mode: hold **Left Shift + Right Shift + B**). It checks the checksum and saves a backup of your current firmware first.
 
 ### PC app: OpenZoomTKL Toolbox (Windows)
@@ -19,7 +19,7 @@ Download **OpenZoom-TKL-Dyna-@TAG@-windows-flasher.zip**, unzip it, double-click
 `_internal` and `licenses` folders with the exe. @SIGNING@ Update the firmware and the app together.
 
 ### Screen firmware
-**openzoom_screen_@TAG@.bin** is the firmware of the screen module (FR8008HP). Easiest: PC app, **Preferences > Updates > Screen**
+**@SCREEN@openzoom_screen_@TAG@.bin** is the firmware of the screen module (FR8008HP). Easiest: PC app, **Preferences > Updates > Screen**
 (needs the keyboard firmware of this release). See [docs/screen-update.md](https://github.com/kikitheman/OpenZoom-firmware-for-Dyna-TKL/blob/@TAG@/docs/screen-update.md).
 
 ### What is new
