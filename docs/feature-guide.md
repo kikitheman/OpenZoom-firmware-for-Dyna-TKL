@@ -257,7 +257,7 @@ The theme is the first page of the screen, with the clock. Choose, look at the p
 
 **Extra values** for the three places: weather (now, feels like, high, low), humidity, number of notifications, temperature and load of CPU and GPU, memory, download speed, typing speed.
 
-**Films and 3D.** Import one of the example themes that come with the release: a film of 13 seconds, or scenes with a live 3D object. How to make your own: [animated themes](make-complex-themes.md), [films](screen-films.md), [3D scenes](screen-scenes.md).
+**Films and 3D.** *Download* next to **More themes** gets the ready-made themes (about 33 MB from GitHub); choose one under Preset, "Included: ...". Among them are films and scenes with a live 3D object. How to make your own: [animated themes](make-complex-themes.md), [films](screen-films.md), [3D scenes](screen-scenes.md).
 
 ### Pages
 

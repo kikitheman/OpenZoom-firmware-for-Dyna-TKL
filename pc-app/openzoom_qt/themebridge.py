@@ -367,6 +367,43 @@ class ThemeBridge(QObject):
         self._say("Saved " + path)
         return path
 
+    # ---- the themes made by OpenZoom, a download of their own
+    _dl = False
+
+    @Property(bool, notify=previewChanged)
+    def themesBusy(self):
+        return self._dl
+
+    def _dl_say(self, text):
+        self._msg = text
+        self.previewChanged.emit()
+
+    @Slot()
+    def downloadThemes(self):
+        if self._dl:
+            return
+        self._dl = True
+        self._dl_say("Looking for the themes on GitHub...")
+
+        def work():
+            from openzoom_app import themepack
+            said = [-1]
+
+            def progress(got, total):
+                p = got * 100 // total
+                if p != said[0]:
+                    said[0] = p
+                    self._dl_say("Downloading the themes: %d %%" % p)
+            try:
+                text = "%d themes added. Choose one under Preset (\"Included: ...\")." % themepack.fetch(progress)
+            except Exception as e:
+                text = str(e)
+            applog.write("theme", "download: " + text)
+            self._dl = False
+            self._dl_say(text)
+            self.optionsChanged.emit()
+        threading.Thread(target=work, daemon=True, name="oz-qt-themes").start()
+
     @Slot(str, result=bool)
     def importThemeFile(self, url):
         path = QUrl(url).toLocalFile() if url.startswith("file:") else url

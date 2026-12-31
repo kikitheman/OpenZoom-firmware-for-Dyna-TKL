@@ -2,13 +2,12 @@
 folder "OpenZoom themes" in the user's home folder appears in the app's list of presets as "My: <file name>". Only
 data is read from there, never code. Such a file is also what people share: import copies one into the folder."""
 import struct
-import sys
 from pathlib import Path
 
 from . import screentheme as T
 
 PREFIX = "My: "
-EXTRA = "Included: "                  # the themes that come with the app download, in its folder "themes"
+EXTRA = "Included: "                  # the themes made by OpenZoom, downloaded from the Theme page (themepack.py)
 PREFIXES = (PREFIX, EXTRA)            # a preset name that starts with one of these is a finished theme file
 
 
@@ -17,8 +16,7 @@ def folder() -> Path:
 
 
 def included() -> Path:
-    root = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
-    return root / "themes"
+    return folder() / "downloaded"
 
 
 def names() -> list:

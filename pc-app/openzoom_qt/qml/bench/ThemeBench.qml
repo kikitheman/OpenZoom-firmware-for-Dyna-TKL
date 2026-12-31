@@ -30,6 +30,7 @@ Pad {
     Leaf { here: p.at === 0
         Two { a: Group { title: "Theme"; note: themeModel.milled ? "The clock that is built into the screen, 24 hours, with date and weather. The metal follows the look of the other pages: Glass is silver, Calm is gunmetal." : themeModel.design !== "" ? themeModel.design + " is a picture design: it has its own colours and fonts. Of the font settings only the screen font counts." : ""
                 Line { text: "Preset"; Drop { objectName: "preset"; width: 210; label: "Preset"; model: themeModel.presetNames; current: themeModel.preset; onPicked: (v) => themeModel.applyPreset(v) } }
+                Line { text: "More themes"; sub: "About 33 MB from GitHub"; Btn { objectName: "getThemes"; text: themeModel.themesBusy ? "Downloading..." : "Download"; enabled: !themeModel.themesBusy; onClicked: themeModel.downloadThemes() } }
                 Line { visible: themeModel.hasThemeChanges; text: "You changed this theme"; Btn { objectName: "undoTheme"; text: "Undo my changes"; onClicked: themeModel.undoThemeChanges() } }
                 Line { visible: themeModel.milled; text: "Metal"; Drop { objectName: "metal"; width: 210; label: "Metal"; model: ["Silver", "Gunmetal"]; current: model[themeModel.metal]; onPicked: (v) => themeModel.set("bp_look", v === "Gunmetal" ? 2 : 1) } }
                 Opt { visible: !themeModel.milled; key: "motion"; text: "Motion" }

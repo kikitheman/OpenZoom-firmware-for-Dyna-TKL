@@ -33,21 +33,6 @@ fi
 cp -r "$DIST" "$STAGE"
 [ -z "$SIGNED_EXE" ] || cp "$SIGNED_EXE" "$STAGE/OpenZoomTKLToolbox.exe"
 cp -r "$ROOT/licenses" "$STAGE/licenses"
-# The themes that come with the app. They are not in git (tens of MB of films): taken from the themes zip of the release, if it is here.
-THEMES="${THEMES:-$OUT/OpenZoom-themes-$VER.zip}"
-if [ -f "$THEMES" ]; then
-  "$PYTHON" - "$(cygpath -w "$THEMES")" "$(cygpath -w "$STAGE/_internal/themes")" <<'PY'
-import os, sys, zipfile
-os.makedirs(sys.argv[2], exist_ok=True)
-with zipfile.ZipFile(sys.argv[1]) as z:
-    n = [i for i in z.namelist() if i.endswith(".ozt")]
-    for i in n:
-        open(os.path.join(sys.argv[2], os.path.basename(i)), "wb").write(z.read(i))
-print("themes in the app: %d" % len(n))
-PY
-else
-  echo "note: no themes zip ($THEMES): the app is packed without themes"
-fi
 cp "$ROOT/LICENSE" "$STAGE/LICENSE-OpenZoom-GPL-3.0.txt"
 cp "$ROOT/DISCLAIMER.md" "$STAGE/DISCLAIMER.txt"
 cp "$ROOT/THIRD_PARTY.md" "$STAGE/THIRD_PARTY.txt"
@@ -59,7 +44,7 @@ Settings are saved in your user profile.
 NO WARRANTY. Provided "as is", at your own risk. Not made or supported by Meletrix. See DISCLAIMER.txt.
 
 The app talks to the keyboard over USB (Raw HID) and to its screen over USB or Bluetooth. On the internet it uses two services:
-Open-Meteo.com for the weather (CC BY 4.0) and GitHub to look for firmware updates. Full CPU temperature and fan speeds need the
+Open-Meteo.com for the weather (CC BY 4.0) and GitHub to look for firmware updates and, when you ask, to download themes. Full CPU temperature and fan speeds need the
 optional sensor helper (Settings, one Windows administrator prompt).
 
 Licences: OpenZoom is GPL-3.0-or-later (LICENSE-OpenZoom-GPL-3.0.txt). The interface uses Qt 6 and PySide6 under the LGPL-3.0: they are
