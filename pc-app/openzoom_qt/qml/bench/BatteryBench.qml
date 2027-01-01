@@ -21,7 +21,8 @@ Pad {
             Column { id: f1; width: parent.width - f2.width - 12; Tx { text: name; color: Ui.dim } Note { visible: text !== ""; text: sub } }
             Tx { id: f2; anchors.right: parent.right; text: value; font.weight: Font.DemiBold } }
         Fact { name: "Time left, about"; value: p.s.left || "–"; sub: p.s.left === "" ? "Known after a few hours on battery" : "" }
-        Fact { name: "Use per day"; value: p.s.rate || "–"; sub: "On battery, last 14 days" } } }
+        Fact { name: "Use per day"; value: p.s.rate || "–"; sub: "On battery, last 14 days" }
+        Fact { name: "Level meter"; value: p.s.calibrated ? "Calibrated" : "Not yet"; sub: p.s.calibrated ? "To your battery" : "Charge to full, then use it without the cable until it is empty" } } }
 
     Notice { visible: p.s.note !== ""; text: p.s.note }
     Item { width: parent.width; height: 32

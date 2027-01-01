@@ -125,6 +125,7 @@ def sim(tmp_path_factory):
     (d / "quantum.h").write_text('#include <hal.h>\nenum { QK_KB_8 = 8, QK_KB_9, QK_KB_10, QK_KB_11, QK_KB_13 = 13 };\ntypedef struct { int x; } keyrecord_t; typedef struct { int x; } report_keyboard_t;\n')
     (d / "zd_trace.h").write_text(TRACE)
     (d / "zd_game.h").write_text("#pragma once\nstatic inline int zd_game_awake(void) { return 0; }\n")
+    (d / "zd_batlog.h").write_text("#pragma once\nstatic inline uint8_t zd_batlog_level(uint8_t p, uint16_t mv, bool on) { (void)mv, (void)on; return p; }\n")
     (d / "sim.c").write_text(SIM)
     for f in ("wireless_radio.c", "wireless_radio.h", "wireless.h"):
         shutil.copy(KB / f, d / f)

@@ -6,6 +6,8 @@
 #include "wireless_radio.h"
 #include "zd_batlog.h"
 #include "zd_batlog_core.h"
+#include "zd_batcal_core.h"
+#include "eeprom.h"
 #include "zd_game.h"
 #include "zd_screen_keep.h"
 #include "zd_trace.h"
@@ -24,8 +26,41 @@ static zd_bl_rec_t last;
 static bool        have_last, waiting, broken;
 static zd_bl_rec_t next_rec;
 
+// The curve learned from a full discharge, kept in the settings: the log forgets old discharges.
+#define BC_EEPROM (ZD_SMART_EEPROM_ADDR + 20)
+_Static_assert(20 + ZD_BC_BYTES <= ZD_SMART_EEPROM_BYTES, "settings block too small");
+
+static zd_bc_curve_t curve;
+static bool          have_curve, learn_due;
+static zd_bc_state_t level;
+
+static zd_bl_rec_t held(uint32_t i, const void *ctx) {
+    (void)ctx;
+    const uint8_t *p = BL_FLASH + zd_bl_at(&log_, log_.first + i);
+    return (zd_bl_rec_t){.time = zd_bl_u32(p), .mv = (uint16_t)(p[4] | p[5] << 8), .percent = p[6], .flags = p[7]};
+}
+
+static void learn(void) {
+    zd_bc_curve_t c;
+    if (!log_.any || !zd_bc_learn(held, NULL, log_.next - log_.first, &c)) return;
+    uint8_t b[ZD_BC_BYTES];
+    zd_bc_pack(&c, b);
+    uint32_t t0 = zd_cyc();
+    eeprom_update_block(b, (void *)(uintptr_t)BC_EEPROM, ZD_BC_BYTES); // changed bytes only
+    zd_stall_since(ZD_STALL_EEPROM, t0);
+    have_curve = zd_bc_unpack(b, &curve);
+}
+
 void zd_batlog_load(void) {
     log_ = zd_bl_scan(BL_FLASH);
+    uint8_t b[ZD_BC_BYTES];
+    eeprom_read_block(b, (void *)(uintptr_t)BC_EEPROM, ZD_BC_BYTES);
+    have_curve = zd_bc_unpack(b, &curve);
+    learn_due  = true; // a keyboard that ran empty learns from it when it starts again
+}
+
+uint8_t zd_batlog_level(uint8_t module_percent, uint16_t mv, bool powered) {
+    return zd_bc_step(&level, have_curve ? &curve : &zd_bc_typical, module_percent, mv, powered);
 }
 
 static zd_bl_rec_t sample(uint32_t now) {
@@ -79,6 +114,11 @@ void zd_batlog_task(void) {
         zd_stall_since(ZD_STALL_EEPROM, t0);
         return;
     }
+    if (learn_due && last_input_activity_elapsed() >= BL_QUIET_MS) {
+        learn_due = false;
+        learn();
+        return;
+    }
     if (timer_elapsed32(checked) < BL_CHECK_MS) return;
     checked = timer_read32();
     uint32_t now;
@@ -87,6 +127,7 @@ void zd_batlog_task(void) {
     bool        fresh = radio_battery_reads() != reads;
     reads             = radio_battery_reads();
     if (!zd_bl_due(&last, have_last, &r, fresh)) return;
+    if (have_last && (r.flags & ~last.flags & ZD_BL_CABLE)) learn_due = true; // back on the cable: a discharge has ended
     last     = r;
     next_rec = r;
     if (!have_last) next_rec.flags |= ZD_BL_START;
@@ -106,6 +147,7 @@ bool zd_batlog_get(uint8_t sub, uint8_t *d) {
         d[14] = r.mv & 0xFF;
         d[15] = r.mv >> 8;
         d[16] = r.flags;
+        d[17] = have_curve;
         return true;
     }
     if (sub == 1) {

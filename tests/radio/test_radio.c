@@ -11,6 +11,7 @@
 
 zd_trace_t          zd_trace;
 bool                zd_game_awake(void) { return false; }
+uint8_t             zd_batlog_level(uint8_t p, uint16_t mv, bool powered) { (void)mv, (void)powered; return p; }
 void                zd_rlog_add(uint8_t dir, const char *text) { (void)dir, (void)text; }
 static usart_t      usart;
 SerialDriver        SD2 = {&usart};

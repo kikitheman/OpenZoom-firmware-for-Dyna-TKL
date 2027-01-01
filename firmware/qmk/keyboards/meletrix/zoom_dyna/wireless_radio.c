@@ -11,6 +11,7 @@
 // Commands that must never be sent (module update, factory reset) have no op below.
 
 #include "wireless_radio.h"
+#include "zd_batlog.h"
 #include "zd_trace.h"
 #include "zd_game.h"
 
@@ -794,16 +795,14 @@ static void parse_batstate(const char *p) {
         p = end + 1;
     }
     if (n >= 2 && v[1] <= 100) {
-        uint8_t pct = (uint8_t)v[1];
+        // GAP: plausibility window for a Li-ion cell in mV.
+        if (n >= 4) g.bat_mv = (v[3] >= 2500 && v[3] <= 5000) ? (uint16_t)v[3] : 0;
+        uint8_t pct = zd_batlog_level((uint8_t)v[1], n >= 4 ? g.bat_mv : 0, zw_usb_power() || zw_is_charging());
         bat_reads++;
         if (pct != g.bat_pct) {
             g.bat_pct = pct;
             zw_status_changed_kb();
         }
-    }
-    if (n >= 4) {
-        // GAP: plausibility window for a Li-ion cell in mV.
-        g.bat_mv = (v[3] >= 2500 && v[3] <= 5000) ? (uint16_t)v[3] : 0;
     }
 }
 

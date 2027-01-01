@@ -121,7 +121,7 @@ def summary(records, info=None):
                      "day": "%.1f %%" % day if day else "too short", "lights": "on" if sum(bool(f & LIGHTS) for f in fl) * 2 > len(fl) else "off",
                      "full": span(100 / day * 24) if day else ""})
     return {"percent": pct if pct is not None else -1, "charging": bool(flags & CHARGING), "cable": bool(flags & CABLE), "left": left,
-            "rate": "%.1f %%" % rate if rate else "", "runs": rows, "count": len(records)}
+            "rate": "%.1f %%" % rate if rate else "", "calibrated": bool(info and info.get("calibrated")), "runs": rows, "count": len(records)}
 
 
 def points(records, days):

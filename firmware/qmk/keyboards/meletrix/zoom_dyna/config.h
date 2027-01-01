@@ -163,7 +163,7 @@ extern unsigned char zd_shifts_held(void);
 // 36 bytes below that: smooth steering (zd_steer.c); the VIA macro buffer now ends at 3503.
 #define ZD_STEER_EEPROM_ADDR 3504 // = 3540 - 36
 #define ZD_SMART_EEPROM_ADDR 3440 // = 3504 - 64
-#define ZD_SMART_EEPROM_BYTES 64
+#define ZD_SMART_EEPROM_BYTES 64 // also in it: auto-correct from byte 10, the battery curve from byte 20
 #define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR 3439 // literal: QMK data parser cannot evaluate expressions
 #define COMBO_TERM 30
 
