@@ -26,6 +26,8 @@ static void add(zd_bl_t *l, uint32_t t) {
         zd_bl_t old = *l;
         *l = zd_bl_scan(area);
         assert(l->any && l->sector == s && l->next == (old.any ? old.next : 0));
+        // the app may read now, before the first record of the new sector: every record is still found in its place
+        for (uint32_t k = l->first; k < l->next; k++) assert(zd_bl_u32(area + zd_bl_at(l, k)) == 1000 + k);
     }
     zd_bl_rec_t r = {.time = t, .mv = 3900, .percent = t % 101, .flags = 4};
     zd_bl_pack(&r, b);

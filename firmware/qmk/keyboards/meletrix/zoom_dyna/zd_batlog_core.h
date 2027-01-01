@@ -28,6 +28,7 @@
 
 typedef struct {
     uint32_t first, next; // record numbers held: first .. next - 1
+    uint32_t number;      // running number of that sector's header; right after a new header, next - 1 still lies in the one before
     uint8_t  sector;      // the sector being written
     bool     any;         // a valid sector exists
 } zd_bl_t;
@@ -63,7 +64,8 @@ static inline zd_bl_t zd_bl_scan(const uint8_t *area) {
     const uint8_t *sec = area + r.sector * ZD_BL_SECTOR;
     uint32_t       used = 0;
     while (used < ZD_BL_PER && !zd_bl_blank(sec + ZD_BL_REC * (1 + used), ZD_BL_REC)) used++;
-    r.next  = top * ZD_BL_PER + used;
+    r.number = top;
+    r.next   = top * ZD_BL_PER + used;
     r.first = top * ZD_BL_PER;
     for (uint8_t back = 1; back < ZD_BL_SECTORS && back <= top; back++) { // the sectors before it, as long as they follow on
         const uint8_t *p = area + ((r.sector + ZD_BL_SECTORS - back) % ZD_BL_SECTORS) * ZD_BL_SECTOR;
@@ -75,7 +77,7 @@ static inline zd_bl_t zd_bl_scan(const uint8_t *area) {
 
 // Where record `i` lies in the area (only for first <= i < next).
 static inline uint32_t zd_bl_at(const zd_bl_t *b, uint32_t i) {
-    uint32_t back = b->next == 0 ? 0 : (b->first == b->next ? 0 : ((b->next - 1) / ZD_BL_PER) - i / ZD_BL_PER);
+    uint32_t back = b->number - i / ZD_BL_PER;
     return ((b->sector + ZD_BL_SECTORS - back) % ZD_BL_SECTORS) * ZD_BL_SECTOR + ZD_BL_REC * (1 + i % ZD_BL_PER);
 }
 
