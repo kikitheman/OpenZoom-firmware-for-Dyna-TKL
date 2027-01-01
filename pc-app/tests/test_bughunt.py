@@ -137,3 +137,51 @@ def test_damaged_blocks_are_named():                                      # B10
     via = V.Via.__new__(V.Via)
     via._x = lambda *c: bytes((c[0], c[1], c[2], c[3], 2 | 64)) + bytes(27)
     assert via.damaged_blocks() == ["advanced keys", "key colours"]
+
+
+def test_unsaved_drafts_survive_a_reconnect(app):
+    from openzoom_qt.kbdbridge import KeyboardBridge
+
+    def wait(cond):
+        for _ in range(200):
+            app.processEvents()
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    kb = FakeVia()
+    k = KeyboardBridge()
+    k.open_fn = lambda: (kb.t, kb)
+
+    def connect():
+        k.connect()
+        assert wait(lambda: k.connected and not k._busy and k.pk_ok and k.pk_kept is not None)
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.01)
+
+    def names():
+        return {n for n, _ in k.unsaved()}
+
+    connect()
+    k.setRgb("hue", 99)
+    k.setLayerLight(1, "on", True)
+    k.perkeyAssign([3], 1, 2, 3)
+    k.toolEdit("ms", k.toolState()["ms"] + 3)
+    wanted = k.toolState()["ms"]
+    assert wait(lambda: kb.rgb["hue"] == 99 and kb.ll[0]["on"] and bytes(kb.t.leds[9:12]) == b"\x01\x02\x03")
+    assert {"rgb", "layers", "perkey", "tool"} <= names()
+
+    connect()                                    # only the link was lost: the keyboard still runs the edits
+    assert {"rgb", "layers", "perkey", "tool"} <= names() and k.rgb_kept["hue"] == 10
+
+    kb.rgb["hue"], kb.ll[0]["on"] = 10, False     # switched off and on: back to what it had saved
+    kb.t.leds[9:12] = b"\xff\xff\xff"
+    connect()
+    assert wait(lambda: kb.rgb["hue"] == 99 and kb.ll[0]["on"] and bytes(kb.t.leds[9:12]) == b"\x01\x02\x03")
+    assert {"rgb", "layers", "perkey", "tool"} <= names() and k.toolState()["ms"] == wanted
+
+    kb.rgb["hue"] = 55                            # changed on the keyboard itself meanwhile: that counts
+    connect()
+    assert k.rgb["hue"] == 55 and "rgb" not in names()

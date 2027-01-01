@@ -37,6 +37,10 @@ void gpio_write_pin_high(int p);
 void gpio_write_pin_low(int p);
 static inline void gpio_set_pin_output(int p) {}
 uint32_t timer_read32(void);
+static inline void wait_us(unsigned us) {}
+#ifndef timer_elapsed32
+#define timer_elapsed32(t) (timer_read32() - (t))
+#endif
 '''
 
 TRACE = r'''

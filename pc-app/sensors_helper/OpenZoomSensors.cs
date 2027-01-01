@@ -21,6 +21,8 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
@@ -239,36 +241,92 @@ internal static class OpenZoomSensors
     private static int Install()
     {
         if (!IsAdmin()) { Console.Error.WriteLine("--install needs administrator rights"); return 2; }
+        // The task runs as the account that confirmed the Windows prompt. When that is not the one signed in (a standard
+        // user who typed an administrator's password), it could never be started: say so instead of setting it up.
+        if (!IsSignedInUser()) { Console.Error.WriteLine("the signed-in user is not an administrator"); return 4; }
         string src = AppDomain.CurrentDomain.BaseDirectory;
         string dst = InstallDir();
-        StopOthers(); // a running copy locks the files being replaced
-        Directory.CreateDirectory(dst);
-        string exe = Path.Combine(dst, "OpenZoomSensors.exe");
-        File.Copy(Path.Combine(src, "OpenZoomSensors.exe"), exe, true);
+        string staged = Path.Combine(dst, "new");
+        Directory.CreateDirectory(staged);
         // The source folder is writable without administrator rights. A library is copied into the protected folder
-        // first and then checked there (nothing can change it any more); one that is not the file this helper was
-        // built with is removed, and nothing is registered to run.
+        // first and then checked there (nothing can change it any more). Only when every one is the file this helper was
+        // built with is the installed copy replaced: a failed check leaves a working installation as it was.
         foreach (string lib in Libraries)
         {
-            string copy = Path.Combine(dst, lib);
+            string copy = Path.Combine(staged, lib);
             File.Copy(Path.Combine(src, lib), copy, true);
             string want;
             if (!LibraryHashes.All.TryGetValue(lib, out want) || Sha256(copy) != want)
             {
-                File.Delete(copy);
+                Directory.Delete(staged, true);
                 Console.Error.WriteLine(lib + " is not the library this helper was built with");
                 return 3;
             }
         }
+        StopOthers(); // a running copy locks the files being replaced
+        string exe = Path.Combine(dst, "OpenZoomSensors.exe");
+        File.Copy(Path.Combine(src, "OpenZoomSensors.exe"), exe, true);
+        foreach (string lib in Libraries) File.Copy(Path.Combine(staged, lib), Path.Combine(dst, lib), true);
+        Directory.Delete(staged, true);
         string notice = Path.Combine(src, "THIRD-PARTY-NOTICES.txt");
         if (File.Exists(notice)) File.Copy(notice, Path.Combine(dst, "THIRD-PARTY-NOTICES.txt"), true);
 
+        string ver = Path.Combine(src, "helper.ver"); // what the app compares to see whether this copy is its own
+        if (File.Exists(ver)) File.Copy(ver, Path.Combine(dst, "helper.ver"), true);
+
         // Runs as the signed-in user with highest privileges, only while that user is signed in.
         // The app starts it on demand (schtasks /run); the logon trigger starts it once at sign-in too.
-        string user = WindowsIdentity.GetCurrent().Name;
-        int rc = Run(Schtasks(), "/Create /F /TN \"" + TaskName + "\" /TR \"\\\"" + exe + "\\\"\" /SC ONLOGON /RU \"" + user +
-                     "\" /IT /RL HIGHEST");
+        string xml = Path.Combine(dst, "task.xml"); // in the protected folder: nobody can change it before it is read
+        File.WriteAllText(xml, TaskXml(WindowsIdentity.GetCurrent().Name, exe), Encoding.Unicode);
+        int rc = Run(Schtasks(), "/Create /F /TN \"" + TaskName + "\" /XML \"" + xml + "\"");
+        File.Delete(xml);
         return rc;
+    }
+
+    // schtasks' own defaults do not start a task on battery power, stop it when the cable is pulled and end it after
+    // three days, so the task is described in full.
+    private static string TaskXml(string user, string exe)
+    {
+        string u = SecurityElement.Escape(user);
+        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" +
+            "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n" +
+            "<Triggers><LogonTrigger><UserId>" + u + "</UserId></LogonTrigger></Triggers>\n" +
+            "<Principals><Principal id=\"Author\"><UserId>" + u + "</UserId><LogonType>InteractiveToken</LogonType>" +
+            "<RunLevel>HighestAvailable</RunLevel></Principal></Principals>\n" +
+            "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>" +
+            "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>" +
+            "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings>\n" +
+            "<Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(exe) + "</Command></Exec></Actions>\n" +
+            "</Task>\n";
+    }
+
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int what, out IntPtr buffer, out int bytes);
+
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr buffer);
+
+    private static string SessionText(int what)
+    {
+        IntPtr p;
+        int n;
+        if (!WTSQuerySessionInformationW(IntPtr.Zero, -1, what, out p, out n)) return "";
+        string s = Marshal.PtrToStringUni(p);
+        WTSFreeMemory(p);
+        return s ?? "";
+    }
+
+    // False only when Windows clearly says that somebody else is signed in at this desktop.
+    private static bool IsSignedInUser()
+    {
+        try
+        {
+            string name = SessionText(5), domain = SessionText(7); // WTSUserName, WTSDomainName
+            if (name.Length == 0) return true;
+            SecurityIdentifier signedIn = (SecurityIdentifier)new NTAccount(domain, name).Translate(typeof(SecurityIdentifier));
+            using (WindowsIdentity id = WindowsIdentity.GetCurrent()) return signedIn.Equals(id.User);
+        }
+        catch (Exception) { return true; }
     }
 
     private static int Uninstall()

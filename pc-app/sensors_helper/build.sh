@@ -8,7 +8,8 @@ out="$here/bin"
 csc="/c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 mkdir -p "$out"
 libs="LibreHardwareMonitorLib.dll HidSharp.dll DiskInfoToolkit.dll RAMSPDToolkit-NDD.dll BlackSharp.Core.dll System.Memory.dll System.Buffers.dll System.Numerics.Vectors.dll System.Runtime.CompilerServices.Unsafe.dll"
-for l in $libs; do cp "$lhm/$l" "$out/"; done
+# without the vendor folder (a fresh clone, CI) the libraries already in bin are used
+[ ! -d "$lhm" ] || for l in $libs; do cp "$lhm/$l" "$out/"; done
 cp "$here/THIRD-PARTY-NOTICES.txt" "$out/"
 cd "$out"
 # the hashes --install checks the libraries against
@@ -23,6 +24,7 @@ hashes="$here/LibraryHashes.cs"
   echo "    };"
   echo "}"
 } > "$hashes"
+cat "$here/OpenZoomSensors.cs" "$hashes" | tr -d '\r' | sha256sum | cut -c1-64 > helper.ver
 "$csc" -nologo -optimize+ -platform:x64 -target:winexe -out:OpenZoomSensors.exe \
   -r:LibreHardwareMonitorLib.dll -r:System.dll -r:System.Core.dll \
   "$(cygpath -w "$here/OpenZoomSensors.cs")" "$(cygpath -w "$hashes")"

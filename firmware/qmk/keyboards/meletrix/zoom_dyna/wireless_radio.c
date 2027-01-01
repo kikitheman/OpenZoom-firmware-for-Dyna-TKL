@@ -607,6 +607,32 @@ uint8_t radio_tx_room(void) {
     return FRAME_QUEUE_SIZE - g.tq_n;
 }
 
+#define ROOM_KEPT 4          // places left for what cannot wait (all keys up, the other report types)
+#define ROOM_WAIT_MS 200     // a radio that takes nothing for this long is not waited for again until it has taken something
+#define ROOM_LINK_WAIT_MS 3000 // a link that is coming up is waited for this long (under the 5 s after which frames are dropped)
+
+static bool link_coming(void) {
+    return g.link == ZW_LINK_STARTING || g.link == ZW_LINK_CONNECTING || (g.link == ZW_LINK_DOWN && step_queued(OP_CONN));
+}
+
+void radio_make_room(void) {
+    static bool stuck;
+    uint32_t    start = timer_read32();
+    if (radio_tx_room() > ROOM_KEPT) stuck = false; // it has taken something since
+    while (radio_tx_room() <= ROOM_KEPT && (g.link == ZW_LINK_UP || link_coming())) {
+        uint8_t before = radio_tx_room();
+        radio_task(); // also when stuck, once: a macro does not come back to the main loop, so nothing else would send
+        if (radio_tx_room() > before) {
+            stuck = false;
+            start = timer_read32();
+            continue;
+        }
+        if (timer_elapsed32(start) >= (g.link == ZW_LINK_UP ? ROOM_WAIT_MS : ROOM_LINK_WAIT_MS)) stuck = true;
+        if (stuck) return;
+        wait_us(100);
+    }
+}
+
 static void tq_push_back(const frame_t *f) {
     tq_make_room();
     g.tq[g.tq_n++] = *f;

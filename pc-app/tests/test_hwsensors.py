@@ -90,3 +90,19 @@ def test_outdated_helper_is_not_started(tmp_path, monkeypatch):
     assert c.query(timeout=0.05) is None and not started
     inst.write_bytes(b"new windowless build")
     assert not H.is_outdated() and H.is_ready()
+
+
+def test_a_rebuilt_helper_from_the_same_sources_is_not_outdated(tmp_path, monkeypatch):
+    mine, theirs = tmp_path / "app", tmp_path / "installed"
+    mine.mkdir(), theirs.mkdir()
+    monkeypatch.setattr(H, "bundled_dir", lambda: str(mine))
+    monkeypatch.setattr(H, "installed_exe", lambda: str(theirs / H.EXE))
+    monkeypatch.setattr(H.sys, "platform", "win32")
+    (mine / H.EXE).write_bytes(b"built today")
+    (theirs / H.EXE).write_bytes(b"built last week")
+    (mine / "helper.ver").write_text("abc\n")
+    assert H.is_outdated()                                  # installed before helper.ver: update once
+    (theirs / "helper.ver").write_text("abc\n")
+    assert not H.is_outdated()
+    (mine / "helper.ver").write_text("def\n")
+    assert H.is_outdated()

@@ -44,6 +44,9 @@ void radio_wake(void);
 
 // Free places in the frame queue. A full queue drops the oldest frame, so whoever types in one go (a macro) looks here first.
 uint8_t radio_tx_room(void);
+// Call before queueing a report of a macro: a macro makes its reports in one go, without coming back to the main loop, and the
+// queue drops the oldest when full. The radio is given time to send, or (a few seconds at most) to finish connecting.
+void radio_make_room(void);
 // true when no frame is queued, no command is in flight, and no start-up is running.
 bool radio_tx_idle(void);
 

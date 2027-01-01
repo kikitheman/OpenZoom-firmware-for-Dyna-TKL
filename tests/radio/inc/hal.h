@@ -25,3 +25,5 @@ size_t fake_read(uint8_t *p, size_t n);
 #define gpio_write_pin_low(p) ((void)0)
 #define gpio_set_pin_output(p) ((void)0)
 uint32_t timer_read32(void);
+#define timer_elapsed32(t) (timer_read32() - (t))
+void wait_us(unsigned us);

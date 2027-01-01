@@ -178,13 +178,15 @@ Each pattern was searched for again, mainly in the files with few or no findings
 
 The Windows-only and QML files still could not be run, so this pass is by reading.
 
-## Carried over from earlier work (not re-checked in this pass)
-- A long macro typed while the radio link is not up loses its oldest key frames (`FW/wireless_radio.c:590`, the queue drops the oldest).
-- Unsaved key-light or setting drafts in the app are replaced on reconnect.
-- A key held while the cable or host changes is not sent again.
-- The sensor helper's scheduled task uses Windows defaults (stops on battery, belongs to the admin account that confirmed it).
-- Versions 1.1.0 and 1.1.1 count pre-releases when looking for updates.
-- "SOCD fails most of the time" is still **not explained**. Candidates, none proven: keys with mod-tap or other codes above 0xFF are skipped by SOCD, steering takes over WASD, Caps Word pauses it.
+## Carried over from earlier work (looked at afterwards)
+| Item | Now | Checked by |
+|---|---|---|
+| A long macro typed while the radio link is not up loses its oldest key frames | **Fixed.** A macro waits up to 3 s for a link that is starting or connecting. A host that does not answer is not waited for longer. | `tests/radio/` (fake module) |
+| Unsaved key-light or setting drafts are replaced on reconnect | **Fixed** for key lights, layer lights, single-key colours and keyboard settings. They are written to the keyboard again if it went back to what it had saved; a value changed on the keyboard meanwhile wins. Drafts are not kept after the app is closed. | `test_bughunt.py` |
+| A key held while the cable or host changes is not sent again | **Fixed for Ctrl, Shift, Alt and Windows keys only** (`zd_held.c`). Other keys stay released until pressed again, on purpose: they would type or repeat on the new host by themselves. Mod-tap keys are not covered. | `tests/held/`, release build |
+| Sensor helper task uses Windows defaults; a failed library check on reinstall stops sensors | **Fixed in the sources**: runs on battery, no time limit; a failed check leaves the old installation; a standard (non-administrator) account is told it cannot be set up instead of getting a task that never starts. Releases now build the helper from these sources; the exe committed in `sensors_helper/bin` is still the old one until `build.sh` is run on Windows. | compiled with Mono, task XML parsed; **not run on Windows** |
+| Apps 1.1.0 and 1.1.1 count pre-releases when looking for updates | **No change possible** in released apps. Beta files have their own names, so those apps find nothing to install from a beta; while a beta is the newest release they report that instead of offering the last stable one. | read (`release.yml`, `make_release_package.sh`, v1.1.1 sources) |
+| "SOCD fails most of the time" | **Still not explained, nothing changed.** Known limits: mod-tap and other codes above 0xFF are not cleaned, steering takes over its keys, Caps Word pauses cleaning, the preset for `cs2.exe` switches pairs off, and an edit on the page counts only after Save. Needed: which keys, which mode, which connection, which program. | host tests of `zd_socd.c` pass |
 
 ## Phase 1: map
 
@@ -248,8 +250,8 @@ Outcome: **bug** = one of the above; **holds (run)** = tested; **holds (read)** 
 | 24 | App crashes in game mode, restarts | holds (read): restart sends "off"; stays on while the app is dead |
 | 25 | Profile changes while a PC-replaced key is held | holds (read): release uses what was pressed |
 | 26 | Macros typed, then logs sent to someone | holds (read): macro, auto-correct and screen data are redacted |
-| 27 | Sleep and wake with a key held, then host change | carried over (key not sent again) |
-| 28 | Long macro while the radio is still reconnecting | carried over (oldest frames dropped) |
+| 27 | Sleep and wake with a key held, then host change | modifiers sent again since (see Carried over) |
+| 28 | Long macro while the radio is still reconnecting | fixed since (see Carried over) |
 | 29 | Screen upload, cable pulled half way, plug in again | not checked on the screen side beyond packet fuzzing |
 | 30 | DST change while the screen shows a clock and the PC sleeps | not checked |
 | 31 | 300% DPI on a second monitor with non-ASCII user folder | not checked |

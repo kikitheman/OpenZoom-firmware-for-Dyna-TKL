@@ -272,11 +272,16 @@ class KeyboardBridge(QObject):
             if r is None:
                 self._set_state(False, "Keyboard not found. Plug it in with the USB cable, or pair over Bluetooth.")
                 return
+            drafts = self._light_drafts()
+            # what waits for Save belongs to this kind of keyboard only
+            self._same_board = bool(self.keymap) and len(self.keymap) == len(r["keymap"]) and self.he_board == (r["tool"].get("charge_weak") is not None)
             self.transport, self.via, self.fw, self.layers = r["tr"], r["via"], r["fw"], r["layers"]
             self.keymap, self.enc, self.rgb = r["keymap"], r["enc"], r["rgb"]
             self.opts.update(unpack_options(r["lopts"]))
             settings.update(layout_opts=dict(self.opts))
-            self.lopts, self.tool, self.tool_draft = r["lopts"], r["tool"], {}
+            self.lopts, self.tool = r["lopts"], r["tool"]
+            if not self._same_board:
+                self.tool_draft = {}
             self.he_board = r["tool"].get("charge_weak") is not None
             self.toolChanged.emit()
             self.ll_ok = r["ll"] is not None
@@ -289,6 +294,8 @@ class KeyboardBridge(QObject):
                 self.rgb.update(own)
                 self.rgb_kept = dict(self.rgb)
             self.ll_kept = [dict(d) for d in self.ll]
+            if self._same_board:
+                self._keep_light_drafts(drafts, own)
             if self.first is None or self.first[2] != self.he_board or len(self.first[0]) != len(self.keymap):
                 self.first = [[list(row) for row in l] for l in self.keymap], dict(self.enc), self.he_board
             self._set_state(True, "Firmware %s, %d layers%s" % (self.fw, self.layers, " (Bluetooth)" if self.overRadio else ""))
@@ -313,6 +320,31 @@ class KeyboardBridge(QObject):
                 return
             self._back.emit(lambda: done(r))
         self._ex.submit(go)
+
+    def _light_drafts(self):
+        """Lighting that is not saved yet -> ({name: (edit, saved)}, {layer: {name: (edit, saved)}})"""
+        rgb = {k: (v, self.rgb_kept[k]) for k, v in self.rgb.items() if k in self.rgb_kept and v != self.rgb_kept[k]}
+        ll = {i: {k: (v, kept[k]) for k, v in d.items() if v != kept[k]} for i, (d, kept) in enumerate(zip(self.ll, self.ll_kept))}
+        return rgb, {i: d for i, d in ll.items() if d}
+
+    def _keep_light_drafts(self, drafts, own):
+        """After a new connection. The keyboard may still run an edit (only the link was lost), or have gone back to what it
+        saved (it was switched off): either way the edit waits for Save as before. Anything else was changed on the keyboard
+        meanwhile, and that counts."""
+        rgb, layers = drafts
+        for k, (edit, saved) in ({} if own else rgb).items():
+            now = self.rgb.get(k)
+            if now in (edit, saved):
+                self.rgb_kept[k] = saved
+                if now != edit:
+                    self.setRgb(k, edit)
+        for i, d in (layers.items() if self.ll_ok else ()):
+            for k, (edit, saved) in d.items():
+                now = self.ll[i][k]
+                if now in (edit, saved):
+                    self.ll_kept[i][k] = saved
+                    if now != edit:
+                        self.setLayerLight(i + 1, k, edit)
 
     def afterConnect(self):
         """The other keyboard pages load their data when the keyboard connects."""
@@ -1232,8 +1264,18 @@ class KeyboardBridge(QObject):
     def _pk_attached(self, client, info, colors):
         if self.via is None:
             return
+        edits = []                                         # colours that wait for Save, see _keep_light_drafts
+        if self.pk_kept is not None and getattr(self, "_same_board", True):
+            edits = [(i, e, k) for i, (e, k) in enumerate(zip(self.pk_colors, self.pk_kept)) if e != k]
         self.pk_client, self.pk_ok, self.pk_colors = client, True, [tuple(c) for c in colors]
         self.pk_kept = list(self.pk_colors)
+        for i, edit, saved in edits:
+            if self.pk_colors[i] in (edit, saved):
+                self.pk_kept[i] = saved
+                if self.pk_colors[i] != edit:
+                    self.pk_colors[i] = edit
+                    self.pk_dirty.add(i)
+        self._pk_flush()
         self.pk_text = self._pk_info(info)
         self.perkeyChanged.emit()
 

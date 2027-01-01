@@ -14,6 +14,7 @@
 #include "zd_keys.h"
 #include "zd_tune.h"
 #include "zd_game.h"
+#include "zd_held.h"
 
 #define VBUS_PIN A9   // high = USB power present
 #define CHARGE_PIN A0 // low = charging (inferred)
@@ -80,27 +81,6 @@ static uint8_t zw_keyboard_leds(void) {
     return usb_driver->keyboard_leds();
 }
 
-// A macro makes its reports in one go, without coming back to the main loop, and the radio's queue drops the oldest when full:
-// letters went missing over Bluetooth and 2.4 GHz. So the radio is given time to send while the queue is nearly full.
-#define ROOM_KEPT 4     // places left for what cannot wait (all keys up, the other report types)
-#define ROOM_WAIT_MS 200 // a radio that takes nothing for this long is not waited for again until it has taken something
-static void make_room(void) {
-    static bool stuck;
-    uint32_t    start = timer_read32();
-    while (radio_tx_room() <= ROOM_KEPT && radio_link() == ZW_LINK_UP) {
-        uint8_t before = radio_tx_room();
-        radio_task(); // also when stuck, once: a macro does not come back to the main loop, so nothing else would send
-        if (radio_tx_room() > before) {
-            stuck = false;
-            start = timer_read32();
-            continue;
-        }
-        if (timer_elapsed32(start) >= ROOM_WAIT_MS) stuck = true;
-        if (stuck) return;
-        wait_us(100);
-    }
-}
-
 static void zw_send_keyboard(report_keyboard_t *r) {
     if (!out_wireless) {
         usb_driver->send_keyboard(r);
@@ -109,7 +89,7 @@ static void zw_send_keyboard(report_keyboard_t *r) {
     uint8_t d[7];
     d[0] = r->mods;
     memcpy(&d[1], r->keys, 6);
-    make_room();
+    radio_make_room();
     radio_send(ZW_FRAME_KEYBOARD, d, sizeof(d));
 }
 
@@ -123,7 +103,7 @@ static void zw_send_nkro(report_nkro_t *r) {
     uint8_t d[1 + ZW_NKRO_BYTES];
     d[0] = r->mods;
     memcpy(&d[1], r->bits, ZW_NKRO_BYTES);
-    make_room();
+    radio_make_room();
     radio_send(ZW_FRAME_NKRO, d, sizeof(d));
 
     uint8_t hi[6] = {0};
@@ -154,7 +134,7 @@ static void zw_send_extra(report_extra_t *r) {
         usb_driver->send_extra(r);
         return;
     }
-    make_room(); // a macro can hold media keys too
+    radio_make_room(); // a macro can hold media keys too
     if (r->report_id == REPORT_ID_SYSTEM) {
         uint8_t d = r->usage & 0xFF;
         radio_send(ZW_FRAME_SYSTEM, &d, 1);
@@ -454,7 +434,10 @@ void zw_task(void) {
     {
         static bool link_up_seen, usb_active_seen;
         bool        up = out_wireless && radio_link() == ZW_LINK_UP;
-        if (up && !link_up_seen) send_all_up(true);
+        if (up && !link_up_seen) {
+            send_all_up(true);
+            zd_held_mods_again();
+        }
         link_up_seen = up;
         bool act = !out_wireless && USB_DRIVER.state == USB_ACTIVE;
         if (act && !usb_active_seen) {
@@ -466,6 +449,7 @@ void zw_task(void) {
                 usb_fresh = false;
             }
             send_all_up(false);
+            zd_held_mods_again();
         }
         usb_active_seen = act;
     }

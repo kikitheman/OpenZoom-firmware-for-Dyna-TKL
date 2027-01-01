@@ -16,13 +16,19 @@ static usart_t      usart;
 SerialDriver        SD2 = {&usart};
 static uint32_t     now_ms = 1000;
 uint32_t            timer_read32(void) { return now_ms; }
+static uint32_t     connected_at; // the module says "Connected" from this time on
+void                wait_us(unsigned us) {
+    static unsigned sum;
+    for (sum += us; sum >= 1000; sum -= 1000) now_ms++;
+}
+static bool         announce;
 static char         rx[256];
 static size_t       rx_n, rx_at;
 static long         frames, commands;
 size_t fake_write(const uint8_t *p, size_t n) {
     if (n > 2 && p[n - 1] == '\n' && p[0] == 'A' && memcmp(p, "AT+HID", 6)) {
         commands++;
-        const char *r = !memcmp(p, "AT+VERSION?", 11) ? "+VERSION:1\r\n" : !memcmp(p, "AT+CONN?", 8) ? "+CONN: Connected\r\n" : !memcmp(p, "AT+BATSTATE", 11) ? "+BATSTATE:0,80,0,3900\r\nOK\r\n" : "OK\r\n";
+        const char *r = !memcmp(p, "AT+VERSION?", 11) ? "+VERSION:1\r\n" : !memcmp(p, "AT+CONN?", 8) && now_ms >= connected_at ? "+CONN: Connected\r\n" : !memcmp(p, "AT+BATSTATE", 11) ? "+BATSTATE:0,80,0,3900\r\nOK\r\n" : "OK\r\n";
         rx_n = strlen(r);
         memcpy(rx, r, rx_n);
         rx_at = 0;
@@ -32,6 +38,11 @@ size_t fake_write(const uint8_t *p, size_t n) {
     return n;
 }
 size_t fake_read(uint8_t *p, size_t n) {
+    if (announce && now_ms >= connected_at && rx_at == rx_n) { // the module says so by itself when the host arrives
+        announce = false;
+        rx_n = strlen("+CONN: Connected\r\n"), rx_at = 0;
+        memcpy(rx, "+CONN: Connected\r\n", rx_n);
+    }
     size_t k = rx_n - rx_at < n ? rx_n - rx_at : n;
     memcpy(p, rx + rx_at, k);
     rx_at += k;
@@ -80,6 +91,41 @@ int main(void) {
         printf("after %2d days on USB: link=%d key frames sent=%ld of 20, commands sent=%ld\n", days, (int)radio_link(), frames, commands);
         assert(radio_link() == ZW_LINK_UP && frames == 20);
         usb = true;
+    }
+    // a long macro while the link is still coming up: every key frame waits for it instead of pushing the oldest out
+    for (int slow = 300; slow <= 2000; slow += 850) {
+        initialised = false;
+        now_ms = 1000, rx_n = rx_at = 0, connected_at = 0;
+        usb = false;
+        radio_init(ZW_CH_24G);
+        run(10000);
+        radio_select(ZW_CH_BT1, false);
+        connected_at = now_ms + slow;
+        announce = true;
+        frames = 0;
+        uint8_t d[7] = {0};
+        for (int i = 0; i < 200; i++) {
+            d[1] = i & 1 ? 0 : 4;
+            radio_make_room();
+            radio_send(ZW_FRAME_KEYBOARD, d, sizeof d);
+        }
+        run(8000);
+        printf("macro of 200 reports, connected after %d ms: sent=%ld\n", slow, frames);
+        assert(frames == 200);
+    }
+    // a host that never connects must not hang the keyboard
+    initialised = false;
+    now_ms = 1000, rx_n = rx_at = 0, connected_at = 0xFFFFFFFFu;
+    radio_init(ZW_CH_BT1);
+    {
+        uint32_t t = now_ms;
+        uint8_t  d[7] = {0};
+        for (int i = 0; i < 200; i++) {
+            radio_make_room();
+            radio_send(ZW_FRAME_KEYBOARD, d, sizeof d);
+        }
+        printf("no host: a macro of 200 reports took %u ms\n", (unsigned)(now_ms - t));
+        assert(now_ms - t < 10000);
     }
     puts("radio: ok");
     return 0;

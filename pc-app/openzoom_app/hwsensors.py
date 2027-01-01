@@ -51,6 +51,11 @@ def is_outdated():
     console window). It is then not started; Settings offers 'Update' (one Windows prompt)."""
     if not is_installed():
         return False
+    # helper.ver names the sources the helper was built from: every release builds the exe anew, and only a changed one
+    # is worth a Windows prompt
+    ver = _read(os.path.join(bundled_dir(), "helper.ver"))
+    if ver is not None:
+        return _read(os.path.join(os.path.dirname(installed_exe()), "helper.ver")) != ver
     mine = _read(os.path.join(bundled_dir(), EXE))
     return mine is not None and _read(installed_exe()) != mine
 
@@ -176,6 +181,9 @@ def _run_elevated(exe, args, timeout_s=120):
         return True, ""
     if code.value == 2:
         return False, NO_ADMIN
+    if code.value == 4:
+        return False, ("The Windows account you are signed in with is not an administrator, so the sensor helper cannot be set up for it. "
+                       "CPU temperature and fan speed will not be shown.")
     return False, "Setting up the sensor helper failed (exit code %d)." % code.value
 
 
