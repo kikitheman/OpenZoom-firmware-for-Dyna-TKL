@@ -8,7 +8,7 @@ MEMORY {
 SECTIONS {
     .header : { KEEP(*(.header)) } > FLASH
     .boot 0x10000100 : { *(.boot*) } > FLASH
-    .xip : ALIGN(4) { *(.xip.text*) *(.xip.rodata*) } > FLASH   /* runs and is read in place (theme code) */
+    .xip : ALIGN(4) { *(.xip.text*) *(.xip.rodata*) *(.far*) } > FLASH   /* runs and is read in place (theme code) */
     .vtab (NOLOAD) : ALIGN(256) { *(.vtab) } > RAM   /* interrupt vectors (VTOR): first in RAM, 0x11003000 */
     .ram : ALIGN(4) {
         __ram_start = .;
