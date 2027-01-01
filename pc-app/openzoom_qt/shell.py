@@ -5,7 +5,7 @@ import sys
 
 from PySide6.QtCore import QObject, Property, Signal, Slot
 
-from openzoom_app import settings, tray
+from openzoom_app import batlog, settings, tray
 
 
 def restart_command():
@@ -17,6 +17,13 @@ def restart_command():
     if spec and spec.name:
         return [sys.executable, "-m", spec.name.split(".")[0]]
     return [sys.executable] + sys.argv
+
+
+def tray_tip(info):
+    """The tray icon's text: with the battery level the keyboard itself shows, while the app reaches it."""
+    if not info or not 0 <= info["percent"] <= 100:
+        return tray.APP_TITLE
+    return "%s - battery %d %%%s" % (tray.APP_TITLE, info["percent"], ", charging" if info["flags"] & batlog.CHARGING else "")
 
 
 class Shell(QObject):
@@ -39,6 +46,8 @@ class Shell(QObject):
             t = tray.Tray("OpenZoomTKL Toolbox", self.showRequested.emit, self.quitRequested.emit)      # called on the tray thread
             if t.start():
                 self.tray = t
+                battery = self.services.battery
+                battery.changed.connect(lambda: t.set_tip(tray_tip(battery.info)))
                 if "--minimized" in argv:
                     win.hide()
         self._restore_geometry()

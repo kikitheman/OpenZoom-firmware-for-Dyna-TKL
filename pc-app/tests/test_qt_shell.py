@@ -218,3 +218,11 @@ def test_confirmed_quit_lets_the_window_close():
     assert sh.quitting is False
     sh.confirmedQuit()
     assert sh.quitting is True and sh.app.quit_called
+
+
+def test_tray_tip():
+    from openzoom_app import batlog, tray
+    from openzoom_qt.shell import tray_tip
+    assert tray_tip(None) == tray_tip({"percent": 255, "flags": 0}) == tray.APP_TITLE
+    assert tray_tip({"percent": 64, "flags": 0}).endswith("battery 64 %")
+    assert tray_tip({"percent": 64, "flags": batlog.CHARGING}).endswith("battery 64 %, charging")

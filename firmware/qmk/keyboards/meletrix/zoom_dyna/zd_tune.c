@@ -22,6 +22,7 @@
 #include "zd_lamps.h"
 #include "zd_steer.h"
 #include "zd_xpad.h"
+#include "wireless_radio.h"
 #include "zd_batlog.h"
 #include "zd_health.h"
 #include "zd_smart.h"
@@ -56,6 +57,7 @@
 #define AUTOCORRECT_VALUE_ID 15 // OpenZoom: auto-correct, see zd_autocorrect.h
 #define BLOCKS_VALUE_ID 16 // OpenZoom: settings blocks found damaged at start (read only), see zd_blocks.h
 #define PROGLIGHT_VALUE_ID 17 // OpenZoom: a program's lighting profile is on, see zd_proglight.h
+#define BATPROBE_VALUE_ID 18 // test builds only (ZD_BATPROBE=yes): set [which guess, percent]; get -> [state]
 #define SOCD_VALUE_ID 5 // OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
@@ -229,6 +231,13 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             data[0] = id_unhandled;
             return;
         }
+#ifdef ZD_BATPROBE
+        if (data[2] == BATPROBE_VALUE_ID) {
+            if (data[0] == id_custom_get_value) data[3] = radio_bat_probe_state();
+            else if (data[0] != id_custom_set_value || !radio_bat_probe(data[3], data[4])) data[0] = id_unhandled;
+            return;
+        }
+#endif
         if (data[2] == SMART_VALUE_ID) {
             if (data[0] == id_custom_set_value ? zd_smart_set(data[3], &data[4]) : zd_smart_get(data[3], &data[4])) return;
             data[0] = id_unhandled;

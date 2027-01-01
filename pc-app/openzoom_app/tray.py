@@ -13,6 +13,7 @@ WIN = sys.platform == "win32"
 WM_USER = 0x0400
 WM_TRAY = WM_USER + 1
 WM_SHOW = WM_USER + 2
+WM_TIP = WM_USER + 3
 APP_TITLE = "OpenZoomTKL Toolbox"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "OpenZoom"
@@ -152,6 +153,12 @@ class Tray:
         if self.hwnd:
             C.WinDLL("user32").PostMessageW(W.HWND(self.hwnd), WM_CLOSE, 0, 0)
 
+    def set_tip(self, tip):
+        """The text shown while the pointer rests on the icon. May be called from any thread."""
+        self.tip = tip
+        if self.hwnd:
+            C.WinDLL("user32").PostMessageW(W.HWND(self.hwnd), WM_TIP, 0, 0)
+
     # ---- thread body
     def _run(self):
         u, k32, sh = C.WinDLL("user32", use_last_error=True), C.WinDLL("kernel32"), C.WinDLL("shell32")
@@ -202,6 +209,9 @@ class Tray:
                 return 0
             if msg == WM_SHOW:
                 self.on_open()
+                return 0
+            if msg == WM_TIP:
+                sh.Shell_NotifyIconW(NIM_MODIFY, C.byref(nid()))
                 return 0
             if msg == taskbar_created:  # Explorer restarted: put the icon back
                 sh.Shell_NotifyIconW(NIM_ADD, C.byref(nid()))

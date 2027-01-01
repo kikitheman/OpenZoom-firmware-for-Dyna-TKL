@@ -605,7 +605,7 @@ def test_audit_gaps_unplug_socd_gif_weather_prefs(app, window, monkeypatch):
     monkeypatch.setattr(W, "lookup", lambda city, fetch=None: looked.append(city) or d)
     monkeypatch.setattr(W, "send_report", lambda rep, open_transport=None: None)
     settings.update(weather_city="Xville")
-    backend._weather, backend._weather_at, backend._weather_city = d, 0, "Xville"
+    backend._weather, backend._weather_at, backend._weather_city = d, time.monotonic() - 3600, "Xville"
     got = []
     backend.sendResult.connect(lambda ok, t: got.append(ok))
     backend.sendWeather(0)

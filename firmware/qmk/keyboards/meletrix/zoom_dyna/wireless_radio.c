@@ -142,6 +142,9 @@ typedef enum {
     OP_DEEPSLEEP,
     OP_QUICK_AT,   // alive check in a quick start: the module may still be booting, so ask often
     OP_WAKE_AT,    // "AT" sent before a frame when the module said it was idle
+#ifdef ZD_BATPROBE
+    OP_BATPROBE,   // a guessed command that might set the level the module reports (radio_bat_probe)
+#endif
     OP_COUNT
 } op_t;
 
@@ -175,6 +178,9 @@ static const op_info_t op_info[OP_COUNT] = {
     [OP_DEEPSLEEP] = {X_NONE, 1, DEEPSLEEP_HOLD_MS, false},
     [OP_QUICK_AT]  = {X_OK, 10, 100, true},
     [OP_WAKE_AT]   = {X_OK, 1, WAKE_AT_TIMEOUT_MS, false},
+#ifdef ZD_BATPROBE
+    [OP_BATPROBE]  = {X_OK, 1, 500, false},
+#endif
 };
 
 // The start-up script, in the order of spec A.4.
@@ -364,6 +370,13 @@ static bool step_queued(op_t op) {
     return cmd.active && cmd.op == op;
 }
 
+#ifdef ZD_BATPROBE
+// GUESSES: no command to set the reported level is known. One is sent only when tools/batprobe.py asks. Never AT+OTA or AT+FTYRESET.
+static const char *const bat_guess[] = {"BATSTATE", "BATLEVEL", "BATTERY", "BATT", "BAT"};
+#    define BAT_GUESSES (sizeof bat_guess / sizeof bat_guess[0])
+static uint8_t probe_which, probe_pct, probe_state; // state: see wireless_radio.h
+#endif
+
 static void build_cmd(char *b, size_t n) {
     uint8_t ch = cmd.arg;
     switch (cmd.op) {
@@ -396,6 +409,9 @@ static void build_cmd(char *b, size_t n) {
         case OP_LEDPAGE: snprintf(b, n, "AT+LEDPAGE?"); break;
         case OP_DISCONN: snprintf(b, n, "AT+DISCONN"); break;
         case OP_DEEPSLEEP: snprintf(b, n, "AT+DEEPSLEEP"); break;
+#ifdef ZD_BATPROBE
+        case OP_BATPROBE: snprintf(b, n, "AT+%s=%u", bat_guess[probe_which], probe_pct); break;
+#endif
         default: b[0] = 0; break;
     }
 }
@@ -434,6 +450,9 @@ static void script_done(uint32_t now) {
 static void cmd_finish(bool ok, uint32_t now) {
     uint8_t op = cmd.op;
     cmd.active = false;
+#ifdef ZD_BATPROBE
+    if (op == OP_BATPROBE && probe_state == ZD_PROBE_WAIT) probe_state = ok ? ZD_PROBE_OK : ZD_PROBE_SILENT;
+#endif
 
     if (ok) {
         switch (op) {
@@ -860,6 +879,9 @@ static void handle_line(const char *l, uint32_t now) {
 
     if (!strncmp(l, "ERROR", 5)) {
         // GAP: meaning of n unknown. Count it as a failed attempt and retry after a short delay.
+#ifdef ZD_BATPROBE
+        if (cmd.active && cmd.op == OP_BATPROBE) probe_state = ZD_PROBE_ERROR;
+#endif
         if (cmd.active) cmd.deadline = now + ERROR_RETRY_DELAY_MS;
         return;
     }
@@ -1092,6 +1114,21 @@ uint8_t radio_battery_percent(void) {
     if (!initialised) return ZW_BATTERY_UNKNOWN;
     return g.bat_pct;
 }
+
+#ifdef ZD_BATPROBE
+bool radio_bat_probe(uint8_t which, uint8_t percent) {
+    // one at a time, and only while nothing else is going on: a late OK must not be taken for its answer
+    if (!initialised || g.phase != PH_RUN || g.in_script || cmd.active || g.sq_n || which >= BAT_GUESSES || percent > 100) return false;
+    probe_which = which;
+    probe_pct   = percent;
+    probe_state = ZD_PROBE_WAIT;
+    return step_push(OP_BATPROBE, 0);
+}
+
+uint8_t radio_bat_probe_state(void) {
+    return probe_state;
+}
+#endif
 
 uint8_t radio_battery_reads(void) {
     return bat_reads;

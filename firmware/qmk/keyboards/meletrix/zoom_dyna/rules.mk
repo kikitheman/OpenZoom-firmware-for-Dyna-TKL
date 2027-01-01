@@ -41,4 +41,9 @@ endif
 ifeq ($(strip $(ZD_RELEASE)), yes)
     OPT_DEFS += -DZD_DIAG=0
 endif
+
+# Test build only: "ZD_BATPROBE=yes" adds the command of tools/batprobe.py, which tries guessed commands on the radio module.
+ifeq ($(strip $(ZD_BATPROBE)), yes)
+    OPT_DEFS += -DZD_BATPROBE
+endif
 EXTRALDFLAGS += -Wl,--wrap=get_usb_descriptor -Wl,--wrap=ws2812_flush -Wl,--wrap=raw_hid_send -Wl,--wrap=usbStart

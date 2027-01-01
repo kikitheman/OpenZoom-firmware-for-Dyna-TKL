@@ -55,4 +55,10 @@ zw_link_t radio_link(void);
 uint8_t   radio_host_leds(void);       // host lock LEDs, low 5 bits, HID LED order assumed
 uint8_t   radio_battery_percent(void); // 0..100 or ZW_BATTERY_UNKNOWN
 uint16_t  radio_battery_mv(void);      // 0 if unknown
+#ifdef ZD_BATPROBE
+// Test build only: sends guess number `which` (0 to 4) for setting the module's reported level. -> false: the module is busy, try again.
+enum { ZD_PROBE_NONE, ZD_PROBE_WAIT, ZD_PROBE_OK, ZD_PROBE_ERROR, ZD_PROBE_SILENT };
+bool      radio_bat_probe(uint8_t which, uint8_t percent);
+uint8_t   radio_bat_probe_state(void);
+#endif
 uint8_t   radio_battery_reads(void);   // counts up with every answer from the module (battery log: is the level fresh?)

@@ -50,6 +50,11 @@ CH57x/CH58x/CH59x BLE SDKs also resemble. The radio is therefore probably a TI o
 confirmed: a chip marking or a debug-probe ID read would settle it. If it is a WCH part, the four round pads above the module
 may be its debug interface.
 
+## Setting the reported battery level (open)
+The module's battery service reports its own figure, and no command to change it is known. A test build (`make ... ZD_BATPROBE=yes`)
+with `tools/batprobe.py` tries guessed command names (`AT+BATSTATE=`, `BATLEVEL=`, `BATTERY=`, `BATT=`, `BAT=`), one per run.
+**Not run on hardware yet.** If one answers `OK` and the computer's figure changes, the keyboard can send its own level that way.
+
 ## Pairing the 2.4 GHz receiver
 After Fn+V is held 3 s, the receiver only pairs after it is unplugged and replugged. Measured with two different drivers, and
 the original firmware behaves the same (owner-confirmed 2026-12-07), so this is module and receiver behaviour.

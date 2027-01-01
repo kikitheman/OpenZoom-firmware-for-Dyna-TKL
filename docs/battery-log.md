@@ -21,7 +21,8 @@ The radio module reports a percentage and the voltage (`zd_batcal_core.h`).
 - **Calibrated:** after one full discharge the keyboard works the percentage out from the voltage with your battery's own curve. The app's Battery page then says *Calibrated*. A newer full discharge replaces the curve; a factory reset forgets it until the log is read again.
 - **To calibrate:** charge until full, unplug, and use the keyboard the same way throughout (same lights, same connection) until it is empty. Do not plug the cable in on the way. The app must have set the clock once before. Then plug it in.
 - The curve takes time awake as the measure of charge used, so uneven use makes it less exact. "Empty" means the module read 5 % or less, or the voltage 3.45 V or less; if the keyboard switches off before that, it does not calibrate.
-- On the cable the module's own figure is shown. Over Bluetooth the computer's battery figure is the module's own too, not this one.
+- On the cable the module's own figure is shown.
+- **On the computer:** the app's Battery page and its tray icon (rest the pointer on it) show the keyboard's level, read every 10 minutes. The figure in the system's Bluetooth settings comes from the radio module's own battery service; no command is known to set it.
 
 ## For developers
 
