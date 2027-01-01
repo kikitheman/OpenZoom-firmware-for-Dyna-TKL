@@ -198,6 +198,52 @@ All fixed. Found by reading the code and with tests on the PC; none was tried on
 - **Crash when the tests ended** (exit 139 with every test passed, any file that opens the app window): Python's last garbage collection met PySide objects already gone. `pc-app/tests/conftest.py` leaves that collection out. The real app was not seen to do it.
 - **Test that failed once** (`test_qt_smart.py::test_smart_tabs`): 20 runs on a loaded machine, no failure. Not explained, not changed.
 
+## Full pass over all code (2027-01-01)
+
+Started at `b8be3f2`. No keyboard was connected: nothing below was tried on real hardware. "Test" means a new test that fails on the old code and passes now.
+
+| ID | Severity | Where (line in the fixed code) | Trigger | Fix | Checked by |
+|---|---|---|---|---|---|
+| C1 | High/Medium | `FW/wireless_radio.c:699` | On battery with no host in reach, or after the cable is pulled, messages that could never be sent kept the radio module and the processor awake: the battery drained | such messages no longer count as work | test `tests/radio` |
+| C2 | Medium | `firmware/screen/app/oza_upload.h:182` | A theme upload is given up, then a picture or firmware upload starts within 15 s: the screen went on using the half erased theme | the erased theme is remembered as gone | test `test/upload_host.c` |
+| C3 | Medium | `APP/openzoom_app/ble_link.py:331`, `ble_feed.py:230` | Over Bluetooth, one keyboard answer later than 3 s put every later answer off by one: for example a shifted keymap | late answers are matched and dropped | test |
+| C4 | Medium | `APP/openzoom_app/ble_feed.py:112` | A failed Bluetooth handshake left the connection open; the screen takes only one, so the next try could not get in | it is closed | test |
+| C5 | Medium | `flasher/Flash_OpenZoom.bat:108` | The text of an error message had a bare `)` inside a block. By the rules of `cmd` that ends the block and stops the whole file with a syntax error when it reaches it, right after the flash was written: no "DONE", no advice after a failure | no bracket in that text | test that looks for such brackets; **not run on Windows** |
+| C6 | Low/Medium | `FW/zd_extras.c:153`, `:221` | Changing one table of the advanced keys while a combo or override is held: a key stays down (B7 was fixed in part only) | everything held is let go first | test `tests/extras` |
+| C7 | Low/Medium | `FW/zd_batlog_core.h:67` | Right after the battery log begins a new sector, all records were read one sector too late | start of the log counted rightly | test `tests/batlog` |
+| C8 | Low/Medium | `firmware/screen/app/theme.h:3120` | A theme with a 12 px font on the last widget: a system page vanished (one widget read behind the end) | loop ends at the last widget | test, theme fuzzer |
+| C9 | Low/Medium | `APP/openzoom_app/screenfeed.py:368` | Live data switched off and on within a moment stayed off | a new run does not see the old stop | test |
+| C10 | Low/Medium | `APP/openzoom_app/audio.py:93` | Audio lights stood still after Windows changed the output device | the capture is opened again | test (fake device) |
+| C11 | Low/Medium | `APP/openzoom_app/extras_tab.py:122` (old window) | The advanced keys could not be read; one edit then wrote 24 empty rows | nothing is saved before it was read | test |
+| C12 | Low, safety | `APP/openzoom_qt/updatebridge.py:218`; `APP/openzoom_app/settings_tab.py:630` (old window) | A board already in flash mode could be flashed without the question which board it is (Hall Effect or stock) | asked every time; the old window also refuses a connected Hall Effect board | test (new window); read (old one) |
+| C13 | Low, developer tool | `tools/winhid.py:293` | Any problem in the screen's write test or restore before something was written: endless recursion in place of the message, and the screen stayed in its boot loader | it leaves the boot loader and says why | read |
+| C14 | Low, test tool | `tools/batprobe.py:28` | Always said "nothing sent": it read the byte next to the answer | the right byte | test |
+| C15 | Low | `tools/film/pack.c:209` | A film of flat colours only: division by zero | no shapes are made then | test |
+| C16 | Low | `tools/setup_windows.ps1:40` | The packages of the app's window (PySide6) were not installed | they are | read |
+| C17 | Low | `FW/zd_screen_keep.c:260` | After a restart the screen showed 0 degrees though no weather was ever received | nothing is shown | test `tests/keep` |
+| C18 | Low | `theme.h:575`, `parts.h:112`, `APP/openzoom_app/parts.py` | Shrunk text at the right edge left a rest; the battery part showed "charging" or "low" in the wrong states | as named | tests |
+| C19 | Low | `firmware/screen/app/screen.ld` | The plain build without Bluetooth did not link | theme code that may be slow stays in flash | build |
+| C20 | Low | `screen.c:1954` | Uploads over Bluetooth ran at the slow clock; a clock step after 24.8 days | fixed | build and read only |
+| C21 | Low | `APP/openzoom_app/ble_feed.py:89` | Two first uses at the same moment made two Bluetooth loops | lock | test |
+| C22 | Low | `APP/openzoom_app/sysinfo.py:383`, `:465` | Huge network speed for a moment when the main adapter changes; no graphics values at all when the card reports no power | both handled | tests |
+| C23 | Low | `APP/openzoom_qt/kbdbridge.py:1211`, `:1490` | An edit made while an automatic save was running was lost | it is saved after that one | test |
+| C24 | Low | `APP/openzoom_app/ble_provision.py:295` | One lost answer at the end of pairing left the PC with the old key | asked again | test |
+| C25 | Low | `APP/openzoom_qt/gifbridge.py:255` | Cancel while the picture was prepared was ignored by the Bluetooth upload after it | it counts | test |
+| C26 | Low | `APP/openzoom_qt/backend.py:232` | Two city searches at once: the slower, older one could win on the page | only the last city counts | test |
+
+**Found, not changed**
+- B15 (release signing): needs the owner's key.
+- Old tkinter window (not in the releases, left alone on purpose): Cancel during the USB check of a GIF does not stop the Bluetooth upload; a program added under Programs first takes the lights shown before; clearing the city during a search leaves the grey placeholder; loading a theme file does not refresh the "Also show" lists; a macro recorded on the keyboard while the Macros page is open can be overwritten by Save.
+- A picture chosen while another is being packed for the screen could mix the two (`gifbridge.py`); very short window, not reproduced.
+- Changing the theme over Bluetooth while the radio waits more than 30 s: a command runs late once more; harmless.
+
+**How deeply**
+- Read line by line: all keyboard firmware (stock and Hall Effect board; not `board.h` and `keyboard.json` in detail), the released screen firmware (not its art tables), all Python of both app windows except part of `screentheme.py` (lines 1850 to 2424), `designkit`, `designs`, `design_*`, `looks`, `scene_view`, `motion`, `themeimg` and `aclayouts`, the sensor helper, the large QML pages, the flasher, the workflows, build and release scripts, `winhid`, `kbflash`, `screenwrite`, `batprobe` and the Bluetooth tools.
+- Skimmed: small QML parts (every name they use was checked against the Python side), `perf.h`, `probe.h`, `ble_beacon`, `hardware/he-pcb/scripts`.
+- Not reached: the test images `ble_test`, `hello`, `v1`, `psram_*`, parts of `live3d`; the renderers that made the theme art (`tools/render_*`, `tools/scenes`, `tools/blackhole`, `tools/make_model.py`, guide and manual makers); the board design.
+- Run with sanitizers and random input, no errors: themes, parts, scenes, and the settings channels for advanced keys, program names, game mode, steering, SOCD, layer and program lights. The other settings channels (auto-correct, theme lights, smart keys, battery log, lamps) were read only.
+- Not run: `tests/he_test/run.py` and `tests/zoom_dyna_he/run.py`, which need a netlist made by KiCad.
+
 ## Phase 1: map
 
 ### Commands (32-byte raw HID reports)
@@ -299,8 +345,8 @@ Outcome: **bug** = one of the above; **holds (run)** = tested; **holds (read)** 
 - Screen firmware: the Bluetooth stack itself (ROM) was not reviewed. Menus, pairing and key storage were looked at later (below).
 - Windows-only code (keyboard hook, tray, Bluetooth, DPI, sensor helper) could not run here.
 - QML layout, high DPI, several monitors, non-English paths, comma decimals.
-- Keyboard packet handlers for the settings channels were read, not fuzzed: they need the whole QMK environment.
-- Lightly read only: `zd_sleep`, `zd_provision`, `zd_xpad`, `zd_batlog`, `zd_steer`, `zd_trace`, `themebridge`, `screenflash`, `weather`, `sysinfo`, `smartbridge`.
+- Keyboard packet handlers for the settings channels were read, not fuzzed (most were fuzzed later, see Full pass).
+- Lightly read at that time only (read in full later): `zd_sleep`, `zd_provision`, `zd_xpad`, `zd_batlog`, `zd_steer`, `zd_trace`, `themebridge`, `screenflash`, `weather`, `sysinfo`, `smartbridge`.
 
 ## The five fixes to do first (done)
 1. **B1** radio time stamps. Small change, and the keyboard is unusable on wireless without it.

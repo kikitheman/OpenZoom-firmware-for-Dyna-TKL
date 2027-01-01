@@ -25,6 +25,13 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **Keyboard:** Ctrl, Shift, Alt and Windows held while the cable or host changes are given to the new host. [built]
 - **App:** lighting and keyboard settings that are not saved yet stay when the keyboard reconnects.
 - **App:** the sensor helper also runs on battery, a failed reinstall leaves the old one working, and it works from a standard Windows account (an administrator's password once, at set-up). [built; run on a Windows build machine, not on battery]
+- **Keyboard:** on battery with no computer in reach the keyboard goes to sleep again instead of draining the battery. [built; not tried on a keyboard]
+- **Keyboard:** changing advanced keys in the app while a combo is held no longer leaves a key down; the battery log reads right at the start of a new part; no 0 degrees on the screen when no weather was ever sent. [built; not tried on a keyboard]
+- **Screen:** a broken-off theme upload followed by a picture no longer leaves a damaged theme in use; system pages with a small font no longer vanish; the battery symbol shows "charging" and "low" only when true. [built; not tried on a keyboard]
+- **App, Bluetooth:** one late answer no longer mixes up all later ones, a failed connection is closed so the next try works, and pairing survives a lost answer. [not tried on a keyboard]
+- **App:** live data comes back after switching it off and on quickly; the audio lights follow a new output device; an edit made during an automatic save is kept; Cancel works before a Bluetooth picture upload; the weather page shows the city typed last; graphics card values appear on laptops that report no power.
+- **App:** before flashing a keyboard that is already in flash mode, the app always asks which board it is.
+- **Flasher (Windows):** the window no longer breaks off with a syntax error after flashing. [not run on Windows]
 
 ## v1.1.2-beta.1 (beta, for testing)
 
