@@ -47,7 +47,7 @@ internal static class OpenZoomSensors
         string mode = args.Length > 0 ? args[0] : "";
         try
         {
-            if (mode == "--install") return Install();
+            if (mode == "--install") return Install(args.Length > 1 && args[1] == "--all-users");
             if (mode == "--uninstall") return Uninstall();
             if (mode == "--once")
             {
@@ -238,12 +238,13 @@ internal static class OpenZoomSensors
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "OpenZoom", "Sensors");
     }
 
-    private static int Install()
+    private static int Install(bool allUsers)
     {
         if (!IsAdmin()) { Console.Error.WriteLine("--install needs administrator rights"); return 2; }
-        // The task runs as the account that confirmed the Windows prompt. When that is not the one signed in (a standard
-        // user who typed an administrator's password), it could never be started: say so instead of setting it up.
-        if (!IsSignedInUser()) { Console.Error.WriteLine("the signed-in user is not an administrator"); return 4; }
+        // A task of the account that confirmed the Windows prompt. When that is not the one signed in (a standard user
+        // who typed an administrator's password), that task could never be started by them: then the helper is set up to
+        // run as the system, and signed-in users may start it. --all-users asks for that in any case.
+        if (!IsSignedInUser()) allUsers = true;
         string src = AppDomain.CurrentDomain.BaseDirectory;
         string dst = InstallDir();
         string staged = Path.Combine(dst, "new");
@@ -274,24 +275,36 @@ internal static class OpenZoomSensors
         string ver = Path.Combine(src, "helper.ver"); // what the app compares to see whether this copy is its own
         if (File.Exists(ver)) File.Copy(ver, Path.Combine(dst, "helper.ver"), true);
 
-        // Runs as the signed-in user with highest privileges, only while that user is signed in.
-        // The app starts it on demand (schtasks /run); the logon trigger starts it once at sign-in too.
+        // The app starts it on demand (schtasks /run). For the signed-in administrator it runs as that user with highest
+        // privileges, and the logon trigger starts it once at sign-in too.
         string xml = Path.Combine(dst, "task.xml"); // in the protected folder: nobody can change it before it is read
-        File.WriteAllText(xml, TaskXml(WindowsIdentity.GetCurrent().Name, exe), Encoding.Unicode);
+        File.WriteAllText(xml, TaskXml(allUsers ? null : WindowsIdentity.GetCurrent().Name, exe), Encoding.Unicode);
         int rc = Run(Schtasks(), "/Create /F /TN \"" + TaskName + "\" /XML \"" + xml + "\"");
         File.Delete(xml);
+        if (rc == 0 && allUsers) LetUsersStartTheTask();
         return rc;
+    }
+
+    // Administrators and the system: everything. Whoever is signed in at the PC: see the task and start it, nothing else.
+    private static void LetUsersStartTheTask()
+    {
+        dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+        service.Connect();
+        service.GetFolder("\\").GetTask(TaskName).SetSecurityDescriptor("D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;IU)", 0);
     }
 
     // schtasks' own defaults do not start a task on battery power, stop it when the cable is pulled and end it after
     // three days, so the task is described in full.
+    // user null: the system's own account (S-1-5-18), without a trigger.
     private static string TaskXml(string user, string exe)
     {
-        string u = SecurityElement.Escape(user);
+        string u = SecurityElement.Escape(user ?? "S-1-5-18");
+        string trigger = user == null ? "" : "<Triggers><LogonTrigger><UserId>" + u + "</UserId></LogonTrigger></Triggers>\n";
+        string logon = user == null ? "" : "<LogonType>InteractiveToken</LogonType>";
         return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" +
             "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n" +
-            "<Triggers><LogonTrigger><UserId>" + u + "</UserId></LogonTrigger></Triggers>\n" +
-            "<Principals><Principal id=\"Author\"><UserId>" + u + "</UserId><LogonType>InteractiveToken</LogonType>" +
+            trigger +
+            "<Principals><Principal id=\"Author\"><UserId>" + u + "</UserId>" + logon +
             "<RunLevel>HighestAvailable</RunLevel></Principal></Principals>\n" +
             "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>" +
             "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>" +

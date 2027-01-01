@@ -181,9 +181,6 @@ def _run_elevated(exe, args, timeout_s=120):
         return True, ""
     if code.value == 2:
         return False, NO_ADMIN
-    if code.value == 4:
-        return False, ("The Windows account you are signed in with is not an administrator, so the sensor helper cannot be set up for it. "
-                       "CPU temperature and fan speed will not be shown.")
     return False, "Setting up the sensor helper failed (exit code %d)." % code.value
 
 

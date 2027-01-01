@@ -26,5 +26,5 @@ hashes="$here/LibraryHashes.cs"
 } > "$hashes"
 cat "$here/OpenZoomSensors.cs" "$hashes" | tr -d '\r' | sha256sum | cut -c1-64 > helper.ver
 "$csc" -nologo -optimize+ -platform:x64 -target:winexe -out:OpenZoomSensors.exe \
-  -r:LibreHardwareMonitorLib.dll -r:System.dll -r:System.Core.dll \
+  -r:LibreHardwareMonitorLib.dll -r:System.dll -r:System.Core.dll -r:Microsoft.CSharp.dll \
   "$(cygpath -w "$here/OpenZoomSensors.cs")" "$(cygpath -w "$hashes")"
