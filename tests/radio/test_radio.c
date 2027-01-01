@@ -128,6 +128,22 @@ int main(void) {
         printf("no host: a macro of 200 reports took %u ms\n", (unsigned)(now_ms - t));
         assert(now_ms - t < 10000);
     }
+    // on battery with the host away: keys typed into the void are dropped after 5 s, and the "all keys up" that stands in for them must
+    // not keep the module (and with it the processor) from going to sleep
+    usb = false;
+    run(30000);
+    assert(radio_tx_idle());
+    radio_sleep();
+    run(5000);
+    printf("host away, then sleep: link=%d (asleep is %d)\n", (int)radio_link(), (int)ZW_LINK_ASLEEP);
+    assert(radio_link() == ZW_LINK_ASLEEP);
+    // and the next key wakes it and arrives
+    connected_at = 0;
+    frames = 0;
+    type_keys(2); // down and up
+    run(8000);
+    printf("after the wake: link=%d key frames=%ld\n", (int)radio_link(), frames);
+    assert(radio_link() == ZW_LINK_UP && frames >= 2);
     puts("radio: ok");
     return 0;
 }

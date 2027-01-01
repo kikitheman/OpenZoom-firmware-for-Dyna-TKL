@@ -696,6 +696,16 @@ static void tq_age(uint32_t now) {
     }
 }
 
+// Is there a frame that still has to leave? The "all keys up" of tq_age() stays in the queue for as long as no host comes; it is no
+// reason to stay awake (wireless.c tells every host that connects the same again).
+static bool tq_waiting(void) {
+    if (g.link == ZW_LINK_UP) return g.tq_n != 0;
+    for (uint8_t i = 0; i < g.tq_n; i++) {
+        if (!g.tq[i].keep) return true;
+    }
+    return false;
+}
+
 static bool frame_nonzero(const frame_t *f) {
     for (uint8_t i = 0; i < f->len; i++) {
         if (f->data[i]) return true;
@@ -951,8 +961,9 @@ static void run_jobs(uint32_t now) {
         step_push(OP_BATCHARGE, 0);
         return;
     }
-    if (g.sleep_req && g.tq_n == 0) { // spec A.6: only when nothing is queued
+    if (g.sleep_req && !tq_waiting()) { // spec A.6: only when nothing is queued
         g.sleep_req = false;
+        g.tq_n      = 0;
         g.sleeping  = true;
         step_push(OP_DISCONN, 0);
         step_push(OP_DEEPSLEEP, 0); // GAP: sent even if DISCONN failed
@@ -1092,7 +1103,7 @@ void radio_wake(void) {
 
 bool radio_tx_idle(void) {
     if (!initialised) return true;
-    if (g.tq_n || g.sq_n || cmd.active || g.sleep_req) return false;
+    if (tq_waiting() || g.sq_n || cmd.active || g.sleep_req) return false;
     return g.phase == PH_RUN || g.phase == PH_ASLEEP || g.phase == PH_RETRY_WAIT;
 }
 
