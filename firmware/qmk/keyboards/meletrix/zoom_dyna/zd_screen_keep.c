@@ -257,7 +257,9 @@ static void load(void) {
     if (flash_ok) {
         memcpy(weather, k.weather, WEATHER_LEN);
         memcpy(flash_time, k.time, sizeof(flash_time));
-        weather_ok = true;
+        for (uint8_t i = 0; i < WEATHER_LEN; i++) { // all zero = saved for the time alone, no weather had come yet
+            if (weather[i]) weather_ok = true;
+        }
     }
     // A processor reset without a power loss: the ERTC counted through it, so its anchor gives the real time (to LICK
     // accuracy). Only after a power loss is the flash copy, up to 3 minutes old and not counting the outage, the best guess.
