@@ -150,7 +150,7 @@ static uint8_t sum(const uint8_t *b, uint16_t n) {
     return s;
 }
 
-static void rebuild(void) {
+static void build_all(void) {
     for (uint8_t i = 0; i < N; i++) {
         td_actions[i] = (tap_dance_action_t){.fn = {NULL, td_finished, td_reset, NULL}, .user_data = (void *)(uintptr_t)i};
     }
@@ -173,7 +173,7 @@ void zd_extras_load(void) {
     } else if (b[0] == 'X' && b[1] == 1) {
         zd_blocks_bad |= ZD_BAD_EXTRAS;
     }
-    rebuild();
+    build_all();
 }
 
 void zd_extras_save(void) {
@@ -218,8 +218,13 @@ bool zd_extras_set(uint8_t sub, const uint8_t *in) {
     if (t == ZD_X_COMBO && ((in[0] && (in[0] < 4 || in[0] > 231)) || (in[1] && (in[1] < 4 || in[1] > 231)))) return false;
     if (t == ZD_X_OVERRIDE && ((in[1] && (in[1] < 4 || in[1] > 231)) || (in[0] & 0xE0))) return false;
     if (memcmp(e, in, size) == 0) return true; // nothing changes: keys that are held stay as they are
+    bool overrides = t == ZD_X_OVERRIDE && key_override_is_enabled();
     if (t == ZD_X_COMBO) combos_let_go();
+    if (overrides) key_override_off(); // lets go of a replacement that is held, while its entry is still the old one
     memcpy(e, in, size);
-    rebuild();
+    // Only the table that changed: writing the combos anew forgets which one is held. Tap dances read td_raw as they go.
+    if (t == ZD_X_COMBO) combos_build();
+    if (t == ZD_X_OVERRIDE) overrides_build();
+    if (overrides) key_override_on();
     return true;
 }

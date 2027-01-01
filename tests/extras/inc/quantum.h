@@ -17,6 +17,10 @@ typedef struct { uint8_t count; bool pressed; } tap_dance_state_t;
 typedef struct { struct { void (*a)(void); void (*f)(tap_dance_state_t *, void *); void (*r)(tap_dance_state_t *, void *); void (*l)(void); } fn; void *user_data; } tap_dance_action_t;
 typedef struct { uint8_t mods, trigger; uint16_t replacement; } key_override_t;
 #define ko_make_basic(m, t, r) ((key_override_t){(m), (t), (r)})
+bool                  key_override_is_enabled(void);
+void                  key_override_on(void);
+void                  key_override_off(void);
+const key_override_t *key_override_get(uint16_t i);
 extern uint32_t layer_state;
 static inline uint8_t get_highest_layer(uint32_t s) { return s ? 1 : 0; }
 void register_code16(uint16_t k);
