@@ -78,3 +78,53 @@ def test_time_sync_uses_the_open_link():
     r.sync_time(now)
     assert seen == [now]
     r.close()
+
+
+def test_a_connection_that_was_not_finished_is_closed():
+    """The screen takes one connection only: one left open by a failed handshake kept every later try away."""
+    import pytest
+    from openzoom_app import oza
+    closed = []
+
+    class Half(Fake):
+        async def negotiate(self):
+            raise B.LinkError("no answer")
+
+        async def close(self):
+            closed.append(1)
+    radio = F.Radio(Half)
+    with pytest.raises(oza.OzaError):
+        radio.send(screenfeed.value_frames({0: 1}))
+    assert closed == [1] and radio.link is None
+
+
+def test_an_answer_to_another_question_is_asked_for_again(monkeypatch):
+    from openzoom_app import via as V
+    answers = []
+
+    def call(cmd, payload, timeout=3.0):
+        answers.append(payload)
+        d = bytearray(payload[1:])
+        if len(answers) == 1:
+            d[2] = 9                                        # the answer for another key, late
+        d[4:6] = b"\x00\x04"
+        return 0, bytes(d)
+    monkeypatch.setattr(F.radio, "call", call)
+    assert V.Via(F.ViaOverRadio()).get_keycode(1, 2, 3) == 4 and len(answers) == 2
+
+
+def test_threads_that_start_together_share_one_loop(monkeypatch):
+    import asyncio
+    import threading
+    import time
+    made, real = [], asyncio.new_event_loop
+
+    def slow():
+        time.sleep(0.05)
+        made.append(real())
+        return made[-1]
+    monkeypatch.setattr(asyncio, "new_event_loop", slow)
+    radio = F.Radio(Fake)
+    ts = [threading.Thread(target=lambda: radio.send(screenfeed.value_frames({0: 1}))) for _ in range(4)]
+    [t.start() for t in ts], [t.join(10) for t in ts]
+    assert len(made) == 1

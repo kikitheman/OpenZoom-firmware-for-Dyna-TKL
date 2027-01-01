@@ -12,7 +12,7 @@ import threading
 import time
 
 from . import ble_link as B, ble_provision as P, hid, oza, screenextras, screenfeed, screentheme as T, settings
-from .via import TransportError
+from .via import TransportError, foreign
 from .weather import screen_frame
 
 RETRY_S = 10.0          # between connection attempts
@@ -73,6 +73,7 @@ class Radio:
         self.link = None
         self._loop = None
         self._lock = None
+        self._starting = threading.Lock()
         self._next_try = self._refreshed = self._timed = -1e9
         self._streaming = None
         self._missed = 0
@@ -85,10 +86,11 @@ class Radio:
         return B.BleLink(B.BleakTransport(B.DEFAULT_NAME, None), key)
 
     def _submit(self, coro):
-        if self._loop is None:
-            self._loop = asyncio.new_event_loop()
-            self._lock = asyncio.Lock()
-            threading.Thread(target=self._loop.run_forever, daemon=True, name="openzoom-radio").start()
+        with self._starting:                         # the live feed, the spectrum and the settings begin on threads of their own
+            if self._loop is None:
+                self._lock, loop = asyncio.Lock(), asyncio.new_event_loop()
+                threading.Thread(target=loop.run_forever, daemon=True, name="openzoom-radio").start()
+                self._loop = loop
         return asyncio.run_coroutine_threadsafe(coro, self._loop)
 
     async def _drop(self):
@@ -107,8 +109,15 @@ class Radio:
                         raise oza.OzaError("Screen not reachable over Bluetooth, trying again shortly.")
                     self._next_try = time.monotonic() + RETRY_S
                     link = self._make()
-                    await link.connect()
-                    await link.negotiate()
+                    try:
+                        await link.connect()
+                        await link.negotiate()
+                    except BaseException:                   # the screen takes one connection only: a half-made one would keep the next away
+                        try:
+                            await link.close()
+                        except Exception:
+                            pass
+                        raise
                     self.link, self._timed = link, -1e9
                 if time.monotonic() - self._timed > WEATHER_S:
                     await self.link.set_time()
@@ -218,7 +227,10 @@ class ViaOverRadio:
         for again in (True, True, False):       # these reports may be repeated (the cable code does the same)
             try:
                 status, reply = radio.call(VIA_CMD, b"\0" + bytes(data))
-                break
+                if status or len(reply) != 32 or not foreign(bytes(data), bytes(reply)):
+                    break
+                if not again:                       # a late answer to an earlier question, three times
+                    raise TransportError("The keyboard's answers over Bluetooth do not fit the questions.")
             except oza.OzaError as e:
                 if not again:
                     raise TransportError(str(e))

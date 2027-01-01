@@ -328,6 +328,8 @@ class BleLink:
 
     async def request(self, cmd: int, payload: bytes = b"", timeout: float = 3.0):
         """Sends cmd + payload, waits for the result A0 | cmd | status | data. -> (status, data)."""
+        while not self._messages.empty():                 # an answer that came after its question was given up is not the one to this
+            self._messages.get_nowait()
         await self.send_message(bytes([cmd]) + payload)
         while True:
             m = await self.next_message(timeout)

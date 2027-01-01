@@ -268,3 +268,19 @@ def test_probe_flow_against_the_c_device(device_exe, monkeypatch, tmp_path, caps
     assert "key id" in out and "chunk 244" in out and "bytes/s" in out and "summary:" in out
     assert "asking for interval 7.5 ms" in out and "asking for data length 251" in out
     assert KEY.hex() not in out
+
+
+def test_a_late_answer_is_not_taken_for_the_next_question():
+    """An answer that came after its question had been given up stayed in the queue, and from then on every answer belonged to the question before."""
+    import asyncio
+
+    async def run():
+        link = B.BleLink(B.BleakTransport(), bytes(32))
+        link._bind()
+
+        async def send(m):
+            link._messages.put_nowait(bytes((B.RES, m[0], 0)) + m[1:])
+        link.send_message = send
+        link._messages.put_nowait(bytes((B.RES, 0x7D, 0)) + b"old")
+        return [await link.request(0x7D, q) for q in (b"one", b"two")]
+    assert asyncio.run(run()) == [(0, b"one"), (0, b"two")]
