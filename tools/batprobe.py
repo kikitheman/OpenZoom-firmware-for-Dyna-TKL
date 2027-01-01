@@ -25,7 +25,7 @@ def run(via, which, percent, channel, wait=time.sleep):
     via.custom_set(channel, VALUE_ID, which, percent)
     for _ in range(20):
         wait(0.1)
-        state = via.custom_get(channel, VALUE_ID)[4]
+        state = via.custom_get(channel, VALUE_ID)[3]
         if state != 1:
             break
     return STATES.get(state, "state %d" % state)

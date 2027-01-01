@@ -269,3 +269,31 @@ def test_an_edit_made_while_the_last_one_is_saved_waits(app):
     assert {"tool", "socd"} <= {n for n, _ in k.unsaved()}
     k.keep()
     assert wait(lambda: not k.unsaved() and kb.tool_get()["dim_s"] == 47 and kb.socd_get()["mode"] == 2)
+
+
+def test_a_late_answer_for_the_city_typed_before_is_dropped(monkeypatch):
+    pytest.importorskip("PySide6")
+    import threading
+    import types
+    from openzoom_app import weather as W
+    from openzoom_qt import backend as B
+    first, shown = threading.Event(), []
+
+    def lookup(city):
+        if city == "Be":
+            first.wait(5)
+        return dict(name=city, icon=1)
+    monkeypatch.setattr(W, "lookup", lookup)
+    monkeypatch.setattr(B, "settings", types.SimpleNamespace(update=lambda **k: None, get=lambda k: "C"))
+    me = types.SimpleNamespace(weatherResult=types.SimpleNamespace(emit=lambda *a: shown.append(a[1])), _summary=lambda d: d["name"])
+    for city in ("Be", "Bern"):
+        before = set(threading.enumerate())
+        B.Backend.lookupWeather(me, city)
+        if city == "Be":
+            slow = (set(threading.enumerate()) - before).pop()
+    for t in threading.enumerate():
+        if t.name == "oz-qt-weather" and t is not slow:
+            t.join(5)
+    first.set()
+    slow.join(5)
+    assert shown == ["Bern"] and me._weather["name"] == "Bern"

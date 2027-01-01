@@ -206,6 +206,7 @@ static void train(void) { // the 256 shapes blocks have most often, weighted by 
         uint8_t o[16][3]; int e, a[3], b[3]; block_of(src[f], s, k, o); pair p = fit_pair(o, &e, pt[n]); rgb(p.a, a); rgb(p.b, b); float d = 0; for (int c = 0; c < 3; c++) d += WT[c] * (float)((a[c] - b[c]) * (a[c] - b[c]));
         if (d < 100) continue;
         wt[n++] = fminf(sqrtf(d), 200); }
+    if (!n) { free(pt); free(wt); return; } // nothing but flat colour: no shape is ever needed
     float (*c)[16] = malloc(sizeof(float) * NC * 16); for (int i = 0; i < NC; i++) { r = r * 1103515245u + 12345u; int q = (int)((r >> 8) % (unsigned)n); for (int j = 0; j < 16; j++) c[i][j] = pt[q][j]; }
     int *own = malloc((size_t)n * 4);
     for (int round = 0; round < 24; round++) {

@@ -295,7 +295,8 @@ if __name__ == '__main__':
                     stop.set(); k32.CancelIoEx(W.HANDLE(h), None)
                     sys.exit(msg + '\nThe module stays in its boot loader and the keyboard stays silent. Run the same '
                              'restore again: disconnect the screen cable, start the command, reconnect the cable.')
-                bail(msg)
+                ask(5); stop.set(); k32.CancelIoEx(W.HANDLE(h), None)
+                sys.exit(msg)
             def wait_open(busy_step, what):
                 end = time.time() + 3
                 while time.time() < end:

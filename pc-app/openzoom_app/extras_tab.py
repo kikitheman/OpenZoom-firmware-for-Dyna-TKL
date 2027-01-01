@@ -38,6 +38,7 @@ class ExtrasPanel(ttk.Frame):
         segtabs.attach(nb)
         self._entries = []
         self._loading = False
+        self._have = False  # the keyboard's own rows are in the fields; before that, saving would erase them
         self._job = None
         for table, title, note, cols, width in SECTIONS:
             page = ttk.Frame(nb, padding=8)
@@ -76,6 +77,7 @@ class ExtrasPanel(ttk.Frame):
         return self.kbd.via
 
     def set_connected(self, on):
+        self._have = False
         for w in self._widgets:
             try:
                 w.config(state="normal" if on else "disabled")
@@ -85,7 +87,7 @@ class ExtrasPanel(ttk.Frame):
             self.reload(quiet=True)
 
     def _edited(self, *_):
-        if self._loading or not settings.get("auto_save") or self.via is None:
+        if self._loading or not self._have or not settings.get("auto_save") or self.via is None:
             return
         if self._job is not None:
             self.after_cancel(self._job)
@@ -117,11 +119,15 @@ class ExtrasPanel(ttk.Frame):
                     var.set(text)
         finally:
             self._loading = False
+        self._have = True
         self.msg.config(text="")
 
     def save(self, auto=False):
         self._job = None
         if self.via is None:
+            return
+        if not self._have:
+            self.msg.config(text="Not saved: the keyboard's advanced keys were not read yet. Press Reload from keyboard.")
             return
         out = []
         for t, title, *_ in SECTIONS:

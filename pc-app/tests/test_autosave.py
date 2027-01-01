@@ -73,3 +73,20 @@ def test_auto_save_with_a_half_typed_row_saves_nothing(panel, monkeypatch):
     _wait(root, 1500)
     assert kbd.via.saved == 0
     assert "Not saved" in p.msg.cget("text")
+
+
+def test_nothing_is_saved_before_the_rows_were_read(panel, monkeypatch):
+    """A failed read leaves the fields blank; one edit then used to write all 24 rows and erase what the keyboard had."""
+    root, p, kbd = panel
+    monkeypatch.setattr(extras_tab.settings, "get", lambda k: True)
+
+    def fail(table, index):
+        raise V.ViaError("no answer")
+    monkeypatch.setattr(kbd.via, "extras_get", fail)
+    p.set_connected(True)
+    _wait(root, 200)
+    for field, text in zip(p.fields[1][0], ("J", "K", "ESC")):
+        field.set(text)
+    _wait(root, 1500)
+    p.save()
+    assert kbd.via.sets == [] and kbd.via.saved == 0

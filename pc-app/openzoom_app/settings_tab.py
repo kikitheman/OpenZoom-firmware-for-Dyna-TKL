@@ -627,10 +627,20 @@ class KeyboardSection(ttk.Frame):
             self._bg(lambda: U.dfu_present(dfu), lambda p, e: go_dfu(tag, dfu, binp, bool(p)))
 
         def go_dfu(tag, dfu, binp, already):
-            if not already:
+            if already:  # flash mode looks the same on every board
+                if not messagebox.askyesno(
+                        "Update firmware", "A keyboard is already in flash mode, and the app cannot tell which board it is. The releases are for the "
+                        "stock Zoom TKL Dyna only, not the Hall Effect board.\n\nIs it the stock board?", icon="warning"):
+                    self.set_status("Idle", "Flash cancelled; nothing was changed")
+                    return
+            else:
                 if not self.via:
                     messagebox.showerror("Update firmware", "Connect the keyboard with the USB cable first "
                                          "(or put it in flash mode yourself), then try again.")
+                    return
+                if self.kbd.tool.get("charge_weak") is not None:
+                    messagebox.showerror("Update firmware", "This keyboard has the Hall Effect board. The releases have no firmware for it yet, "
+                                         "so nothing was changed.")
                     return
                 if self._do(lambda: (self.via.enter_dfu(), True)[1], "Entering flash mode") is None:
                     return

@@ -105,7 +105,7 @@ type "%LOG%"
 findstr /c:"Download done" /c:"File downloaded successfully" "%LOG%" >nul
 if errorlevel 1 (
   echo.
-  echo   ERROR: flashing did not finish (dfu-util exit code %RC%).
+  echo   ERROR: flashing did not finish, dfu-util exit code %RC%.
   echo   Keep the keyboard plugged in, enter DFU mode again and re-run this tool.
   echo   Your backup is in the "backups" folder.
   goto :fail

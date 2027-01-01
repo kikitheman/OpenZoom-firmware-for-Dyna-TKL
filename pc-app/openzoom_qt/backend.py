@@ -233,19 +233,24 @@ class Backend(QObject):
         city = city.strip()
         settings.update(weather_city=city)
         self._weather = None
+        self._weather_want = city
         def work():
             from openzoom_app import weather as W
             try:
                 d = W.lookup(city)
+                if city != self._weather_want:       # another city was typed meanwhile: its answer counts, in whatever order they arrive
+                    return
                 self._weather = d
                 self._weather_at = __import__("time").monotonic()
                 self._weather_city = city
                 u = settings.get("weather_units")
                 self.weatherResult.emit(True, self._summary(d), int(d["icon"]))
             except W.WeatherError as e:
-                self.weatherResult.emit(False, str(e), 0)
+                if city == self._weather_want:
+                    self.weatherResult.emit(False, str(e), 0)
             except Exception as e:
-                self.weatherResult.emit(False, "Unexpected error: %r" % (e,), 0)
+                if city == self._weather_want:
+                    self.weatherResult.emit(False, "Unexpected error: %r" % (e,), 0)
         threading.Thread(target=work, daemon=True, name="oz-qt-weather").start()
 
     @staticmethod

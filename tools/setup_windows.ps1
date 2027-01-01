@@ -34,6 +34,7 @@ if (-not (Have python) -or -not (Have git)) {
 Step "Python packages for the app and tools"
 python -m pip install --upgrade pip
 python -m pip install $Packages.Split(" ")
+python -m pip install -r "$PSScriptRoot\..\pc-app\requirements-qt.txt"
 
 if ($AppOnly) {
     Write-Host "`nDone (app only). Run the app tests:  cd pc-app; python -m pytest -q" -ForegroundColor Green
