@@ -216,7 +216,6 @@ class UpdateBridge(QObject):
         saved = []
         # flash mode looks the same on every board; without a keyboard seen since the start, the user is asked once more
         unseen = getattr(kbd, "first", None) is None and not getattr(self, "_board_said", False)
-        self._board_said = True
 
         def job():
             present = U.dfu_present(dfu)
@@ -249,6 +248,7 @@ class UpdateBridge(QObject):
                 self._set("kb", stage="failed", text=str(err))
                 return
             if r == "confirm":
+                self._board_said = True
                 self._set("kb", stage="ready", text="A keyboard is already in flash mode, and the app cannot tell which board it is. The releases are for "
                           "the stock Zoom TKL Dyna only, not the Hall Effect board. Press Flash again if it is the stock board.")
                 return

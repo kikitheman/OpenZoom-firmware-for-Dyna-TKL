@@ -449,3 +449,20 @@ def test_no_command_returns_the_key(dev, tmp_path):
                     replies.append(r)
     assert replies and all(len(r) == 9 for r in replies)
     assert all(key[:4] not in r and key[-4:] not in r for r in replies)
+
+
+def test_a_lost_answer_does_not_end_the_pairing(dev, tmp_path):
+    """The screen saves the key while this PC asks: one answer that got lost there left the PC with the old key and the screen with the new one."""
+    store = make_store(tmp_path)
+    real = FakeLink(dev)
+    lose = []
+
+    class Link:
+        def request(self, *a, **k):
+            return None if lose and lose.pop() else real.request(*a, **k)
+    pv = V.Provisioner(Link(), store, sleep=lambda s: None)
+    dev.presence(1)
+    kid = pv.begin()
+    dev.presence(1)
+    lose[:] = [True, True]
+    assert pv.wait_commit(timeout=5) == kid and store.active_id() == kid

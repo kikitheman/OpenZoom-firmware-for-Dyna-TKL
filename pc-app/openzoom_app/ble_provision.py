@@ -292,7 +292,13 @@ class Provisioner:
         kid = key_id(pend)
         end = self._clock() + timeout
         while True:
-            r = self.status()
+            try:
+                r = self.status()
+            except ProvisionError:                   # one lost answer: the screen may hold the new key all the same, so go on asking
+                if self._clock() >= end:
+                    raise
+                self._sleep(poll)
+                continue
             if r.fault:
                 self.store.discard_pending()
                 raise ProvisionError("The screen's key store reports a fault; the key was not saved.")

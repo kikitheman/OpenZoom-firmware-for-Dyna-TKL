@@ -90,6 +90,8 @@ class LoopbackMeter:
     input device, which on Linux is the monitor source if the system is set up that way. Not hardware-tested.
     """
 
+    RETRY_S = 1.0
+
     def __init__(self):
         self._sd = None
         self._stream = None
@@ -126,14 +128,34 @@ class LoopbackMeter:
         while not self._stop.is_set():
             try:
                 samples = list(src.read())
-            except Exception:
-                break
+            except Exception:                        # the PC plays through another device now: dark, then open that one
+                src = self._open_again(src)
+                continue
             if getattr(src, "paced", False) is False:
                 self._stop.wait(0.05)
             if samples:
                 lvl = level_from_samples(samples)
                 with self._lock:
                     self._level = lvl
+
+    def _open_again(self, src):
+        from . import spectrum
+        with self._lock:
+            self._level = 0
+        try:
+            src.stop()
+        except Exception:
+            pass
+        while not self._stop.wait(self.RETRY_S):
+            try:
+                new = spectrum.open_source()
+            except Exception:
+                continue
+            self._src = new
+            if self._stop.is_set():                  # stop() may have looked before it was there
+                new.stop()
+            return new
+        return src
 
     def stop(self):
         ev = getattr(self, "_stop", None)

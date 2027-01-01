@@ -36,3 +36,21 @@ def test_very_long_clip_is_thinned_but_keeps_its_length(tmp_path, monkeypatch):
     assert g.load(str(p))
     assert g.frameCount <= 400
     assert sum(g.delayAt(i) for i in range(g.frameCount)) == pytest.approx(36000, rel=0.03)
+
+
+def test_cancel_before_the_bluetooth_upload_has_begun(tmp_path, monkeypatch):
+    """Cancel while the cable was tried or the frames were made: the upload over Bluetooth began all the same."""
+    from PIL import Image
+    from openzoom_qt import gifbridge as G
+    b, ended = _bridge(tmp_path, monkeypatch), []
+    b.src = type("S", (), {"frames_for": lambda s, m: [Image.new("RGB", (320, 172))]})()
+    monkeypatch.setattr(b, "_usb_upload", lambda *a: b.cancel() or False)
+
+    async def scan(*a, **k):
+        raise AssertionError("it looked for the screen")
+    monkeypatch.setattr("openzoom_app.ble.find_device", scan)
+    monkeypatch.setitem(__import__("sys").modules, "bleak", __import__("types").SimpleNamespace(BleakClient=None))
+    b.finished.connect(lambda ok, m: ended.append((ok, m)))
+    b._cancel.clear()
+    b._run(G.MODES[0], 20, True)
+    assert ended == [(False, "Cancelled")]

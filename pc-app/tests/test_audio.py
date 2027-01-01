@@ -150,3 +150,31 @@ def test_protocol_constants_match_firmware_header():
     assert int(re.search(r"#define ZD_AUDIO_HID_ID (0x[0-9A-Fa-f]+)", text).group(1), 16) == A.HID_ID
     assert int(re.search(r"#define ZD_AUDIO_PROTOCOL (\d+)", text).group(1)) == A.PROTOCOL
     assert int(re.search(r"#define ZD_AUDIO_TIMEOUT_MS (\d+)", text).group(1)) == 1000
+
+
+def test_meter_goes_on_with_the_new_output_device(monkeypatch):
+    """Headphones plugged in: the capture ends. The lights stayed at the last level, and followed nothing any more."""
+    from openzoom_app import spectrum
+    class Src:
+        paced = False
+        def __init__(self, v, reads): self.v, self.left = v, reads
+        def read(self):
+            self.left -= 1
+            if self.left < 0:
+                raise RuntimeError("the output device changed")
+            return [self.v] * 64
+        def stop(self): pass
+    made = [Src(0.9, 2), Src(0.01, 10 ** 6)]
+    monkeypatch.setattr(A, "_is_windows", lambda: True)
+    monkeypatch.setattr(A.LoopbackMeter, "RETRY_S", 0.01, raising=False)
+    monkeypatch.setattr(spectrum, "open_source", lambda: made.pop(0))
+    want, m = A.level_from_samples([0.01]), A.LoopbackMeter()
+    m.start()
+    for _ in range(300):
+        if m.level() == want:
+            break
+        time.sleep(0.01)
+    assert m.level() == want
+    m.stop()
+    m._thread.join(5)
+    assert not m._thread.is_alive()

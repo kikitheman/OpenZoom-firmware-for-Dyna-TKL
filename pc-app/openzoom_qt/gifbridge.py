@@ -252,6 +252,8 @@ class GifBridge(QObject):
                 self.status.emit("Uploading over Bluetooth")
                 blob = P.build_image_blob([to_rgb565(f) for f in self.src.frames_for(mode)], P.speed_to_delay(speed), 2)
                 self._uploader = Uploader(self._log, lambda f: self.progressChanged.emit(f))
+                if self._cancel.is_set():            # pressed while the cable was tried or the frames were made
+                    self._uploader.cancel()
                 asyncio.run(self._uploader.upload(blob))
         except Cancelled:
             ok, msg = False, "Cancelled"

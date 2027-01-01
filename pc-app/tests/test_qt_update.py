@@ -362,3 +362,22 @@ def test_the_app_download_and_the_beta_switch(app, window, monkeypatch, tmp_path
     backend.set("beta_releases", False)
     assert pump(app, lambda: not ub.busy and ub.appStage == "idle") and ub._app_rel is None
     assert not warnings
+
+
+def test_the_board_is_asked_for_also_after_a_try_without_a_keyboard(app, ub, monkeypatch):
+    """Flash without a keyboard said "connect it or put it in flash mode yourself"; the next try then flashed whatever board that was, unasked."""
+    flashed, there = [], []
+    monkeypatch.setattr(U, "prepare", lambda *a: ("d", "b", "cd" * 32))
+    monkeypatch.setattr(U, "dfu_present", lambda d: bool(there))
+    monkeypatch.setattr(U, "wait_dfu", lambda d, s=25: True)
+    monkeypatch.setattr(U, "flash", lambda d, b: flashed.append(1) or (True, "done"))
+    ub.kbd.via = None
+    for _ in range(2):
+        ub.kbCheck(); pump(app, lambda: ub.kbStage == "found")
+        ub.kbDownload(); pump(app, lambda: ub.kbStage == "ready")
+        ub.kbFlash()
+        pump(app, lambda: not ub.busy)
+        there.append(1)
+    assert ub.kbStage == "ready" and "cannot tell which board" in ub.kbText and flashed == []
+    ub.kbFlash()
+    assert pump(app, lambda: ub.kbStage == "done") and flashed == [1]
