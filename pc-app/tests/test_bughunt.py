@@ -185,3 +185,35 @@ def test_unsaved_drafts_survive_a_reconnect(app):
     kb.rgb["hue"] = 55                            # changed on the keyboard itself meanwhile: that counts
     connect()
     assert k.rgb["hue"] == 55 and "rgb" not in names()
+
+
+def test_key_pair_mode_and_switch_are_saved_and_shown_again(app):
+    from openzoom_qt.kbdbridge import KeyboardBridge
+
+    def wait(cond):
+        for _ in range(200):
+            app.processEvents()
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    kb = FakeVia()
+    k = KeyboardBridge()
+    k.open_fn = lambda: (kb.t, kb)
+
+    def connect():
+        k.connect()
+        assert wait(lambda: k.connected and not k._busy and k.socd_ok)
+
+    connect()
+    pairs = [["A", "D"], ["W", "S"], ["(none)", "(none)"], ["(none)", "(none)"]]
+    for number, mode in enumerate(k.socdModes, 1):
+        for on in (True, False):
+            k.socdEdit(on, mode, pairs)
+            assert "socd" in {n for n, _ in k.unsaved()}
+            k.keep()
+            assert wait(lambda: k.socd_draft is None)
+            assert (kb.socd_get()["mode"], kb.socd_get()["enabled"]) == (number, on) and kb.saved[-1] == "tool"
+            connect()
+            assert k.socdState() == {"enabled": on, "mode": mode, "pairs": pairs} and not k.unsaved()

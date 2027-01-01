@@ -72,7 +72,35 @@ static void gui_in_game(void) {
     win_blocked = false;
 }
 
+// What the app saves (every mode, on and off) is there after the keyboard was switched off, and is what cleaning then does.
+static void saved_mode_and_switch(void) {
+    const uint8_t pair[] = {KC_A, KC_D};
+    // per mode: what the PC sees of A and D with A pressed first and then D
+    static const bool want[4][2] = {[ZD_SOCD_LAST] = {false, true}, [ZD_SOCD_NEUTRAL] = {false, false}, [ZD_SOCD_FIRST] = {true, false}};
+    memset(fake_eeprom, 0, sizeof fake_eeprom);
+    restart();
+    for (int round = 0; round < 2; round++) { // the second round changes settings that were saved before
+        for (uint8_t m = ZD_SOCD_LAST; m <= ZD_SOCD_FIRST; m++) {
+            for (int on = 1; on >= 0; on--) {
+                const uint8_t set[] = {m, (uint8_t)on};
+                uint8_t       got[2];
+                assert(zd_socd_set(1, pair) && zd_socd_set(0, set));
+                zd_socd_save();
+                restart();
+                assert(zd_socd_get(0, got) && got[0] == m && got[1] == on && zd_socd_active() == on);
+                key(KC_A, true), key(KC_D, true);
+                assert(down[KC_A] == (on ? want[m][0] : true) && down[KC_D] == (on ? want[m][1] : true));
+                key(KC_A, false), key(KC_D, false);
+                assert(!down[KC_A] && !down[KC_D]);
+            }
+        }
+    }
+    memset(fake_eeprom, 0, sizeof fake_eeprom);
+    restart();
+}
+
 int main(void) {
+    saved_mode_and_switch();
     gui_in_game();
     never_set_up();
     const uint8_t pair[] = {KC_A, KC_D}, on[] = {ZD_SOCD_NEUTRAL, 1};
