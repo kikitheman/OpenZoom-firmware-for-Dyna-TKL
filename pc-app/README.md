@@ -115,7 +115,9 @@ Optional **sensor helper** (`sensors_helper/OpenZoomSensors.cs`, built with `sen
 v0.9.6, notices in `sensors_helper/THIRD-PARTY-NOTICES.txt`): "Set up full sensors" in Settings installs it once into
 `Program Files\OpenZoom\Sensors` and registers the scheduled task `OpenZoom Sensors` (one UAC prompt). The task runs it elevated,
 windowless, and it answers the app over UDP on 127.0.0.1:47613 only. The app itself never runs elevated. If the installed helper
-differs from the bundled one, it is not used and the button becomes "Update" (one prompt). Without administrator rights the app
+differs from the bundled one, it is not used and the button becomes "Update" (one prompt). Set up from a standard Windows
+account (with an administrator's password in the prompt), the task runs as the system and signed-in users may start it.
+Without any administrator password the app
 shows a message and only CPU temperature and fan speed are missing. "Remove" uninstalls the task and files.
 
 ## Frames and speed
