@@ -14,7 +14,7 @@ class Signal:
 
 
 class Bridge:
-    via, SOCD_KEYS = object(), [(4, "A"), (7, "D"), (8, "P4")]
+    via, socd_draft, SOCD_KEYS = object(), None, [(4, "A"), (7, "D"), (8, "P4")]
 
     def __init__(self):
         self.message, self.socdChanged, self.saved = Signal(), Signal(), []

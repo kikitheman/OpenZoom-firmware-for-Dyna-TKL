@@ -219,7 +219,7 @@ Started at `b8be3f2`. No keyboard was connected: nothing below was tried on real
 | C13 | Low, developer tool | `tools/winhid.py:293` | Any problem in the screen's write test or restore before something was written: endless recursion in place of the message, and the screen stayed in its boot loader | it leaves the boot loader and says why | read |
 | C14 | Low, test tool | `tools/batprobe.py:28` | Always said "nothing sent": it read the byte next to the answer | the right byte | test |
 | C15 | Low | `tools/film/pack.c:209` | A film of flat colours only: division by zero | no shapes are made then | test |
-| C16 | Low | `tools/setup_windows.ps1:40` | The packages of the app's window (PySide6) were not installed | they are | read |
+| C16 | Low | `tools/setup_windows.ps1:37` | The packages of the app's window (PySide6) were not installed | they are | read |
 | C17 | Low | `FW/zd_screen_keep.c:260` | After a restart the screen showed 0 degrees though no weather was ever received | nothing is shown | test `tests/keep` |
 | C18 | Low | `theme.h:575`, `parts.h:112`, `APP/openzoom_app/parts.py` | Shrunk text at the right edge left a rest; the battery part showed "charging" or "low" in the wrong states | as named | tests |
 | C19 | Low | `firmware/screen/app/screen.ld` | The plain build without Bluetooth did not link | theme code that may be slow stays in flash | build |
