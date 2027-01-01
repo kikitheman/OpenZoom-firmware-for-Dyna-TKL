@@ -14,7 +14,7 @@ WPM_ENABLE = yes              # words per minute for the OpenZoom screen firmwar
 
 # Screen module (USART5) and wireless radio module (USART2).
 UART_DRIVER_REQUIRED = yes
-SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_hid.c zd_screen_keep.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c zd_keys.c zd_socd.c zd_game.c zd_steer.c zd_xpad.c zd_batlog.c zd_smart.c zd_health.c zd_retro.c zd_cat.c zd_taphold.c zd_extras.c zd_appmap.c zd_layerlight.c zd_themelight.c zd_autocorrect.c zd_provision.c zd_btvia.c zd_lamps.c zd_held.c
+SRC += zd_rgb_flush.c zd_screen_clean.c zd_screen_hid.c zd_screen_keep.c wireless.c wireless_radio.c zd_sleep.c zd_trace.c zd_keys.c zd_socd.c zd_game.c zd_steer.c zd_xpad.c zd_batlog.c zd_smart.c zd_health.c zd_retro.c zd_cat.c zd_taphold.c zd_extras.c zd_appmap.c zd_layerlight.c zd_themelight.c zd_autocorrect.c zd_provision.c zd_btvia.c zd_lamps.c zd_held.c zd_proglight.c
 
 # Web configurator Tool page: run-time debounce and USB polling rate.
 DEBOUNCE_TYPE = custom

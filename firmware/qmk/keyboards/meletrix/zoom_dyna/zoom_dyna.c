@@ -13,6 +13,7 @@
 #include "zd_tune.h"
 #include "zd_keys.h"
 #include "zd_socd.h"
+#include "zd_proglight.h"
 #include "zd_extras.h"
 #include "zd_appmap.h"
 #include "zd_layerlight.h"
@@ -452,7 +453,10 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         if (record->event.pressed) keycode == ZD_CAT ? zd_cat_lock(true) : zd_retro_key();
         return false;
     }
-    if (record->event.pressed && (IS_RGB_MATRIX_KEYCODE(keycode) || IS_UNDERGLOW_KEYCODE(keycode))) zd_layerlight_own(false); // these keys change and save the user's own lighting
+    if (record->event.pressed && (IS_RGB_MATRIX_KEYCODE(keycode) || IS_UNDERGLOW_KEYCODE(keycode))) { // these keys change and save the user's own lighting
+        zd_layerlight_own(false);
+        zd_proglight_key();
+    }
     if (!zd_steer_process(keycode, record->event.pressed) || !zd_socd_process(keycode, record->event.pressed)) {
         if (record->event.pressed) key_wakes();
         return false;

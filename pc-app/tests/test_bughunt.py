@@ -217,3 +217,27 @@ def test_key_pair_mode_and_switch_are_saved_and_shown_again(app):
             assert (kb.socd_get()["mode"], kb.socd_get()["enabled"]) == (number, on) and kb.saved[-1] == "tool"
             connect()
             assert k.socdState() == {"enabled": on, "mode": mode, "pairs": pairs} and not k.unsaved()
+
+
+def test_lighting_key_during_a_programs_lighting_works_on_your_own():
+    kb, front = Kb(), ["game.exe"]
+    profiles(kb)
+    engine = AP.Engine(lambda: (kb, kb.km), foreground=lambda: front[0])
+    engine.tick()
+    assert kb.rgb["hue"] == 200 and kb.lent["hue"] == 10
+    engine.own_light_changed("sat", 99)                 # a slider in the app meanwhile
+    engine.tick()
+    assert kb.lent["sat"] == 99
+    kb.press_light_key(8)
+    assert kb.stored_rgb["hue"] == 18                    # not the program's 200 + 8
+    engine.tick()
+    assert kb.rgb["hue"] == 18 and engine.light_saved is None and settings.load().get("app_light_saved") is None
+    front[0] = "explorer.exe"
+    engine.tick()
+    assert kb.rgb["hue"] == 18                           # the old value does not come back over it
+    front[0] = "game.exe"
+    engine.tick()
+    assert kb.rgb["hue"] == 200 and kb.lent["hue"] == 18
+    front[0] = "explorer.exe"
+    engine.tick()
+    assert kb.rgb["hue"] == 18 and kb.lent is None

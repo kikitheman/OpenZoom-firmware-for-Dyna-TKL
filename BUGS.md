@@ -27,7 +27,7 @@ Paths: `FW` = `firmware/qmk/keyboards/meletrix/zoom_dyna`, `APP` = `pc-app`.
 | B15 | **not fixed**: run `python tools/sign_release.py keygen` on your PC (docs/signing.md) | |
 | B16 | the key counter waits only for a time just ahead | none |
 
-Still open: a lighting key **on the keyboard** pressed while a program's lighting is on saves the program's colour. The keyboard cannot tell that the colour is temporary.
+Fixed since: a lighting key **on the keyboard** pressed while a program's lighting is on saved the program's colour. The app now hands the keyboard your own values, which the key brings back before it acts (`zd_proglight.c`, `tests/proglight/`). Needs the new keyboard firmware and app; not tried on the real keyboard.
 
 The carried-over items near the end were not changed.
 

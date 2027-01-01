@@ -9,6 +9,10 @@ class FakeVia:
         self.rgb = {"effect": 3, "hue": 10, "sat": 200, "brightness": 128, "speed": 90}   # the keyboard's own lighting
         self.rgb_calls, self.saved = [], False
 
+    lent = False
+    def light_lend(self, own): self.lent = bool(own); return True
+    def light_lent(self): return self.lent
+
     def rgb_get(self):
         return dict(self.rgb)
 

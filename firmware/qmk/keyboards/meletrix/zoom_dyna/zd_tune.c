@@ -26,6 +26,7 @@
 #include "zd_health.h"
 #include "zd_smart.h"
 #include "zd_blocks.h"
+#include "zd_proglight.h"
 #include "zoom_dyna.h"
 #include "eeprom.h"
 #include "bootloader.h"
@@ -54,6 +55,7 @@
 #define LAMPS_VALUE_ID 14 // OpenZoom: the three lamps above the arrow keys show what the app does, see zd_lamps.h
 #define AUTOCORRECT_VALUE_ID 15 // OpenZoom: auto-correct, see zd_autocorrect.h
 #define BLOCKS_VALUE_ID 16 // OpenZoom: settings blocks found damaged at start (read only), see zd_blocks.h
+#define PROGLIGHT_VALUE_ID 17 // OpenZoom: a program's lighting profile is on, see zd_proglight.h
 #define SOCD_VALUE_ID 5 // OpenZoom: SOCD cleaning, see zd_socd.h
 
 typedef struct {
@@ -200,6 +202,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         }
         if (data[2] == BLOCKS_VALUE_ID && data[0] == id_custom_get_value) {
             data[4] = zd_blocks_bad;
+            return;
+        }
+        if (data[2] == PROGLIGHT_VALUE_ID) {
+            if (data[0] == id_custom_set_value ? zd_proglight_set(data[3], &data[4]) : zd_proglight_get(data[3], &data[4])) return;
+            data[0] = id_unhandled;
             return;
         }
         if (data[2] == EXTRAS_VALUE_ID) {

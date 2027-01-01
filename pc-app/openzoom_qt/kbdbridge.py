@@ -230,6 +230,8 @@ class KeyboardBridge(QObject):
                     enc = {}
                 r["enc"] = enc
                 r["lopts"] = via.layout_options()
+                if self.profile_light:
+                    self.profile_light.check_light_keys(via)
                 r["rgb"] = via.rgb_get()
                 r["tool"] = via.tool_get()
                 r["damaged"] = getattr(via, "damaged_blocks", list)()
@@ -525,6 +527,8 @@ class KeyboardBridge(QObject):
         profiles = self.profile_light
 
         def work():
+            if profiles:
+                profiles.check_light_keys(via)     # a lighting key may have ended the program's lighting
             if profiles and profiles.light_saved:  # a program's lighting is on: the user's own goes on the keyboard to be saved
                 own = profiles.light_saved
                 via.rgb_set("effect", own["effect"])

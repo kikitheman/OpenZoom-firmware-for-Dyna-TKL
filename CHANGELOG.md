@@ -11,6 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Fixed
+- **Keyboard and app:** a lighting key pressed while a program's lighting is on changes and saves your own lighting, not the program's. [built]
 - **Keyboard:** a long macro waits for a radio link that is still connecting instead of losing its first keys. [built]
 - **Keyboard:** Ctrl, Shift, Alt and Windows held while the cable or host changes are given to the new host. [built]
 - **App:** lighting and keyboard settings that are not saved yet stay when the keyboard reconnects.

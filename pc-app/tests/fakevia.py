@@ -53,7 +53,18 @@ class FakeVia:
         else:
             self.rgb[key] = vals[0]
         self.log.append(("rgb", key, vals))
-    def rgb_save(self): self.saved.append("rgb")
+    def rgb_save(self):
+        self.saved.append("rgb")
+        self.stored_rgb = dict(self.rgb)
+    lent = None
+    def light_lend(self, own): self.lent = dict(own) if own else None; return True
+    def light_lent(self): return self.lent is not None
+    def press_light_key(self, step):                  # as zd_proglight.c: the user's own comes back, then the key changes and saves it
+        if self.lent:
+            self.rgb.update(self.lent)
+            self.lent = None
+        self.rgb["hue"] = (self.rgb["hue"] + step) % 256
+        self.stored_rgb = dict(self.rgb)
     def layerlight_get(self): return [dict(d) for d in self.ll]
     def layerlight_set(self, n, d): self.ll[n - 1] = dict(d); self.log.append(("ll", n, d))
     def themelight_get(self): return getattr(self, "_tl", (0, 0))

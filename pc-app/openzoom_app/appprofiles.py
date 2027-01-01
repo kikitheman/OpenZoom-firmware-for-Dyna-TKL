@@ -147,6 +147,7 @@ class Engine:
         # the keyboard's own lighting, kept while a program's lighting is on; also on disk, for an app that was ended in between
         self.light_saved = _good_light(settings.load().get("app_light_saved"))
         self.light_applied = None  # what the lighting was last set to (None = the keyboard's own, or unknown)
+        self._lent_stale = False   # the keyboard's copy of light_saved is behind
         self.current = ""
         self.cfg = load()
         self.errors = []
@@ -169,6 +170,10 @@ class Engine:
         """Put the program's lighting on the keyboard (not saved to its memory) and the keyboard's own back when the program leaves.
         desired: a clean_light dict with on=True, or None."""
         key = tuple(sorted(desired.items())) if desired else None
+        try:
+            self.check_light_keys(via)
+        except Exception:
+            return
         if key == self.light_applied and (desired or self.light_saved is None):
             return
         try:
@@ -176,6 +181,8 @@ class Engine:
                 if self.light_saved is None:
                     self.light_saved = via.rgb_get()
                     settings.update(app_light_saved=self.light_saved)
+                via.light_lend(self.light_saved)        # first: a lighting key must find the user's own from the start
+                self._lent_stale = False
                 via.rgb_set("effect", desired["effect"])
                 via.rgb_set("color", desired["hue"], desired["sat"])
                 via.rgb_set("brightness", desired["brightness"])
@@ -184,16 +191,30 @@ class Engine:
                 via.rgb_set("effect", s["effect"])
                 via.rgb_set("color", s["hue"], s["sat"])
                 via.rgb_set("brightness", s["brightness"])
+                via.light_lend(None)
                 self.light_saved = None
                 settings.update(app_light_saved=None)
             self.light_applied = key
         except Exception:
             self.light_applied = None        # try again at the next poll
 
+    def check_light_keys(self, via):
+        """A lighting key pressed on the keyboard ended the program's lighting there: what it shows now is the user's own."""
+        if self.light_saved is None:
+            return
+        lent = via.light_lent()
+        if lent is False:
+            self.light_saved = None                  # light_applied stays: not lit again before the program changes
+            settings.update(app_light_saved=None)
+        elif lent and self._lent_stale:
+            via.light_lend(self.light_saved)
+            self._lent_stale = False
+
     def own_light_changed(self, key, value):
         """The user set their own lighting while a program's is on: that is what comes back afterwards."""
         if self.light_saved is not None:
             self.light_saved = dict(self.light_saved, **{key: value})
+            self._lent_stale = True                  # the keyboard gets the new values at the next look
             settings.update(app_light_saved=self.light_saved)
 
     def reload(self):

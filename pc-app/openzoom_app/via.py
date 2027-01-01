@@ -42,6 +42,7 @@ THEME_EFFECT = 12  # ZD_THEME, below in EFFECTS
 APPMAP_VALUE_ID = 7  # zd_tune.c APPMAP_VALUE_ID: per-program key replacements in RAM (zd_appmap.h)
 GAME_VALUE_ID = 10  # zd_tune.c GAME_VALUE_ID: game mode, SOCD and steering for the game in front (zd_game.h)
 BLOCKS_VALUE_ID = 16      # settings blocks found damaged at start, see zd_blocks.h
+PROGLIGHT_VALUE_ID = 17  # OpenZoom: a program's lighting profile is on, see zd_proglight.h
 GAME_OPTIONS = {"win": 1, "plain": 2, "awake": 4}
 STEER_VALUE_ID = 11  # zd_tune.c STEER_VALUE_ID: smooth steering (zd_steer.h)
 # zd_steer_core.h ZS_...: keys, times in 10 ms steps, percent
@@ -299,6 +300,23 @@ class Via:
 
     def rgb_save(self):
         self.custom_save(CH_RGB)
+
+    def light_lend(self, own):
+        """own: the user's lighting while a program's goes on the keyboard, None: that is over. A lighting key on the keyboard
+        then works on `own` (zd_proglight.c). -> False: this firmware cannot."""
+        vals = (1, own["effect"], own["hue"], own["sat"], own["brightness"]) if own else (0, 0, 0, 0, 0)
+        try:
+            self.custom_set(CH_TOOL, PROGLIGHT_VALUE_ID, 0, *vals)
+        except ViaError:
+            return False
+        return True
+
+    def light_lent(self):
+        """-> True / False: the keyboard still shows a program's lighting / does not; None: this firmware cannot tell."""
+        try:
+            return bool(self.custom_get(CH_TOOL, PROGLIGHT_VALUE_ID, 0)[4])
+        except ViaError:
+            return None
 
     # Tool page (zd_tune.c)
     def tool_get(self):
