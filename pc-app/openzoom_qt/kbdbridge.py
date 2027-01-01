@@ -1208,12 +1208,16 @@ class KeyboardBridge(QObject):
         except (KeyError, ValueError) as e:
             self.message.emit(str(e) if isinstance(e, ValueError) else "Choose keys from the list.", False)
             return
+        draft = self.socd_draft
+
         def work():
             via.socd_set(m, bool(enabled), codes)
             via.tool_save()
 
         def done(_):
-            self.socd, self.socd_draft = {"mode": m, "enabled": bool(enabled), "pairs": codes}, None
+            self.socd = {"mode": m, "enabled": bool(enabled), "pairs": codes}
+            if self.socd_draft == draft:                      # else it was edited meanwhile: that waits for the next save
+                self.socd_draft = None
             self.socdChanged.emit()
             self.message.emit("Key pairs saved.", True)
         self._run(work, done, "Saving the key pairs")
@@ -1483,8 +1487,11 @@ class KeyboardBridge(QObject):
             via.tool_save()
             return via.tool_get()
 
+        draft = dict(self.tool_draft)
+
         def done(t):
-            self.tool, self.tool_draft = t, {}
+            self.tool = t                                 # what was edited while this was on its way waits for the next save
+            self.tool_draft = {k: x for k, x in self.tool_draft.items() if k not in draft or draft[k] != x}
             self.toolChanged.emit()
             self.message.emit("Keyboard settings saved.", True)
         self._run(work, done, "Saving the keyboard settings")

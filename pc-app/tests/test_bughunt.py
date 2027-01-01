@@ -241,3 +241,31 @@ def test_lighting_key_during_a_programs_lighting_works_on_your_own():
     front[0] = "explorer.exe"
     engine.tick()
     assert kb.rgb["hue"] == 18 and kb.lent is None
+
+
+def test_an_edit_made_while_the_last_one_is_saved_waits(app):
+    from openzoom_qt.kbdbridge import KeyboardBridge
+
+    def wait(cond):
+        for _ in range(200):
+            app.processEvents()
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+    kb = FakeVia()
+    k = KeyboardBridge()
+    k.open_fn = lambda: (kb.t, kb)
+    k.connect()
+    assert wait(lambda: k.connected and not k._busy and k.socd_ok)
+    pairs = [["A", "D"], ["(none)", "(none)"], ["(none)", "(none)"], ["(none)", "(none)"]]
+    k.toolEdit("dim", 31)
+    k.socdEdit(True, k.socdModes[0], pairs)
+    k.keep()
+    k.toolEdit("dim", 47)                         # the slider moves on before the keyboard has answered
+    k.socdEdit(True, k.socdModes[1], pairs)
+    assert wait(lambda: k.socd["enabled"] and k.tool["dim_s"] == 31)
+    assert k.toolState()["dim"] == 47 and k.socdState()["mode"] == k.socdModes[1]
+    assert {"tool", "socd"} <= {n for n, _ in k.unsaved()}
+    k.keep()
+    assert wait(lambda: not k.unsaved() and kb.tool_get()["dim_s"] == 47 and kb.socd_get()["mode"] == 2)
