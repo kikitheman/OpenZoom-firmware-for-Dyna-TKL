@@ -15,7 +15,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **Keyboard:** a long macro waits for a radio link that is still connecting instead of losing its first keys. [built]
 - **Keyboard:** Ctrl, Shift, Alt and Windows held while the cable or host changes are given to the new host. [built]
 - **App:** lighting and keyboard settings that are not saved yet stay when the keyboard reconnects.
-- **App:** the sensor helper also runs on battery, a failed reinstall leaves the old one working, and a standard Windows account is told that it cannot be set up. [built; run on a Windows build machine, not on battery or a standard account]
+- **App:** the sensor helper also runs on battery, a failed reinstall leaves the old one working, and it works from a standard Windows account (an administrator's password once, at set-up). [built; run on a Windows build machine, not on battery]
 
 ## v1.1.2-beta.1 (beta, for testing)
 
