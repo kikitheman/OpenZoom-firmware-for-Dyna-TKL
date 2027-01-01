@@ -7,7 +7,7 @@ Labels: **[measured]** on the owner's keyboard, **[simulated]** on the PC (the b
 
 - **The menu is one screen that lists every page.** Choose one and it opens. No settings in it: those stay in the app and on their keys.
 - **Two layouts are built, the List and the Knob.** The user picks one in the app: Screen > Pages > Look and page menu. The List is the start value.
-- The look: the page itself out of focus behind it, a glass bar or ring, thin line signs, Barlow letters, movement like a soft spring.
+- The look: the page itself out of focus behind it, in the theme's colours (the status page's background and its strongest colour; `mn_colours`), a glass bar or ring, thin line signs, Barlow letters, movement like a soft spring.
 - The panel's "refresh done" signal (TE) is **wired and arrives: 47.0 refreshes a second** [measured on 2026-12-24; since 1.1 it is 60 on the cable]; the menu waits for it.
 - **Signs:** thin lines, lines in colour, lines on glass, names only, or the first coloured tiles. The user picks in the app; lines are the start value. The owner found the tiles too much like a cartoon.
 
@@ -211,4 +211,4 @@ By eye on the keyboard: the uploading page during a real upload, tearing, typing
 
 ## Ideas, not part of this
 
-Faster steps when the knob turns fast; page names written in the theme; the menu in the theme's colours.
+Faster steps when the knob turns fast; page names written in the theme.

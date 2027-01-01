@@ -1,4 +1,5 @@
 """Tests never reach the network or the plugged-in keyboard on their own and never touch the user's real settings."""
+import gc
 import os
 import sys
 
@@ -20,6 +21,12 @@ if sys.platform == "win32":
     hid_win.find_raw_path = _no_keyboard
 from openzoom_app import ble_feed  # noqa: E402
 ble_feed.fallback = lambda: False       # nor the screen radio (each test also sets this below)
+
+
+def pytest_unconfigure(config):
+    """After the last test: the interpreter's final collection is left out. It takes the Qt objects the tests made apart in an order of its own,
+    and PySide then disconnects signals of objects that are gone: the run ended in a segmentation fault (exit 139) with every test passed."""
+    gc.freeze()
 
 
 def end_window(engine):

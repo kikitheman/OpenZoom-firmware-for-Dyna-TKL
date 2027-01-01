@@ -1186,8 +1186,41 @@ TH_CODE static void th_para(const uint8_t *w) {
     }
 }
 
+#ifdef TH_LOOKS
+#ifdef TH_FAR_CODE // the first 192 KB of the screen's flash are full
+#define TH_COLD TH_FAR_CODE
+#else
+#define TH_COLD TH_CODE
+#endif
+// The banner in the looks Glass and Calm: a card with round ends and a light upper edge, as the panels of those pages, with their letters.
+TH_COLD static void th_toast_card(const char *text) {
+    static const uint8_t inset[10] TH_DATA = {10, 7, 5, 4, 3, 2, 1, 1, 0, 0}; // of the rows at a corner
+    uint32_t glass = th_look == 1u;
+    uint16_t back = glass ? TH_RGB(16, 24, 28) : TH_RGB(18, 21, 22), card = glass ? TH_RGB(40, 51, 60) : TH_RGB(28, 33, 35),
+             edge = glass ? TH_RGB(116, 132, 142) : TH_RGB(58, 68, 70);
+    TH_FILL(0, 128, TH_W, 44, back);
+    for (uint32_t row = 0; row < 38u; row++) {
+        uint32_t end = row < 19u ? row : 37u - row, in = 6u + (end < 10u ? inset[end] : 0u);
+        TH_FILL(in, 131u + row, TH_W - 2u * in, 1, row ? card : edge);
+    }
+    const uint8_t *sys = th_sys;
+    th_face        face;
+    th_sys = th_lookfont;
+    th_face_for(&face, TH_SYS_BODY, 1, 0, text);
+    uint32_t tw = th_text_width(&face, text), h = th_text_height(&face);
+    th_print(tw < TH_W ? (TH_W - tw) / 2u : 0u, 131u + (h < 38u ? (38u - h) / 2u : 0u), TH_SYS_BODY, 1, 0, text, 0xFFFF, card);
+    th_sys = sys;
+}
+#endif
+
 // A banner over the bottom of the screen (toasts): the text in the middle.
 TH_CODE __attribute__((unused)) static void th_toast(const char *text) {
+#ifdef TH_LOOKS
+    if (th_look && LK_OK()) {
+        th_toast_card(text);
+        return;
+    }
+#endif
     th_face face;
     th_face_for(&face, TH_SYS_BODY, 1, 0, text);
     uint32_t tw = th_text_width(&face, text);

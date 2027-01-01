@@ -56,7 +56,9 @@ TH_INLINE int32_t lk_sd(int32_t qx, int32_t qy, int32_t r) {
 
 // A picture out of focus: 21 x 12 colours, 16 pixels apart, each the mean of what lies around it; stronger in colour and darker, so that white words stand out.
 // One that is nearly black gets a breath of blue from the top left. Three bytes each, column by column.
-TH_CODE static void lk_blur(volatile uint32_t *to, uint32_t plain) {
+// deep is added everywhere, light fades in from the top left where the picture is dark: a page of glass has the blue below, the page menu the theme's colours.
+static const uint8_t lk_deep[3] TH_DATA = {7, 9, 12}, lk_light[3] TH_DATA = {34, 52, 66};
+TH_CODE static void lk_blur(volatile uint32_t *to, uint32_t plain, const uint8_t *deep, const uint8_t *light) {
     uint8_t g[LK_GX][LK_GY][3];
     for (uint32_t j = 0; j < LK_GX; j++) {
         for (uint32_t k = 0; k < LK_GY; k++) {
@@ -92,7 +94,6 @@ TH_CODE static void lk_blur(volatile uint32_t *to, uint32_t plain) {
             int32_t c[3] = {g[j][k][0], g[j][k][1], g[j][k][2]}, l = (c[0] * 77 + c[1] * 150 + c[2] * 29) >> 8;
             int32_t far = (int32_t)(j * j * 6u + (k + 2u) * (k + 2u) * 13u), glow = far < 2560 ? (2560 - far) / 10 : 0; // 0 to 251
             glow        = l < 60 ? glow * (60 - l) / 60 : 0;
-            static const uint8_t deep[3] TH_DATA = {7, 9, 12}, light[3] TH_DATA = {34, 52, 66};
             for (uint32_t i = 0; i < 3u; i++) {
                 int32_t v = ((l + (c[i] - l) * 346 / 256) * 143 >> 8) + deep[i] + (light[i] * glow >> 8);
                 word |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << (8u * (n & 3u));
@@ -140,7 +141,7 @@ TH_CODE static void lk_grid(void) {
 #endif
     th_motion_off = off;
     th_state_now  = now;
-    lk_blur((volatile uint32_t *)LK_GRID, 0);
+    lk_blur((volatile uint32_t *)LK_GRID, 0, lk_deep, lk_light);
     LK_HOME_END();
     lk_grid_ok = 1;
     lk_grid_n++;

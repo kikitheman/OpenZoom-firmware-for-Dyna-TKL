@@ -188,6 +188,16 @@ The Windows-only and QML files still could not be run, so this pass is by readin
 | Apps 1.1.0 and 1.1.1 count pre-releases when looking for updates | **No change possible** in released apps. Beta files have their own names, so those apps find nothing to install from a beta; while a beta is the newest release they report that instead of offering the last stable one. | read (`release.yml`, `make_release_package.sh`, v1.1.1 sources) |
 | "SOCD fails most of the time" | The owner reports that key pairs work; what failed before was saving the mode and switching them on or off. Every mode, on and off, is now saved, kept over a keyboard restart and shown again in the app. The old cause was not pinned down, and this was not tried on the real keyboard. | `tests/socd/test_socd_keys.c`, `test_bughunt.py` |
 
+## Later pass: screen menu, Bluetooth pairing, the tests
+
+All fixed. Found by reading the code and with tests on the PC; none was tried on a keyboard.
+
+- **Pairing command without the key chord (defence in depth).** `zd_prov_core.h` `zd_prov_gate` looked at the first frame of a transfer only, while `zd_screen_hid.c` passed on all of it, and the screen reads a stream of frames. A program on the PC could put a presence frame (0x69) behind a harmless one, or inside one cut short, and pair its own key or remove the owner's. Now a transfer is one whole frame, and one with a presence frame inside is dropped. Such a program could probably also replace the screen's firmware over the cable (not checked), so this closes the easier way only.
+- **Key store failure.** `ble_radio.h` `ble_pair_task` left the command waiting for ever: the app got no reply and the screen did not sleep.
+- **Stale page menu.** `menu.h` `mn_task`: an open menu kept the old page list after the app changed the pages.
+- **Crash when the tests ended** (exit 139 with every test passed, any file that opens the app window): Python's last garbage collection met PySide objects already gone. `pc-app/tests/conftest.py` leaves that collection out. The real app was not seen to do it.
+- **Test that failed once** (`test_qt_smart.py::test_smart_tabs`): 20 runs on a loaded machine, no failure. Not explained, not changed.
+
 ## Phase 1: map
 
 ### Commands (32-byte raw HID reports)
@@ -286,7 +296,7 @@ Outcome: **bug** = one of the above; **holds (run)** = tested; **holds (read)** 
 ## Not checked, and why
 - Real hardware: none connected. Timing, USB suspend, radio module behaviour and power loss cannot be faked well.
 - The radio module's own firmware and the 2.4 GHz receiver: closed.
-- Screen firmware beyond the upload and decoder: menus, Bluetooth stack, pairing and key storage were not reviewed line by line.
+- Screen firmware: the Bluetooth stack itself (ROM) was not reviewed. Menus, pairing and key storage were looked at later (below).
 - Windows-only code (keyboard hook, tray, Bluetooth, DPI, sensor helper) could not run here.
 - QML layout, high DPI, several monitors, non-English paths, comma decimals.
 - Keyboard packet handlers for the settings channels were read, not fuzzed: they need the whole QMK environment.

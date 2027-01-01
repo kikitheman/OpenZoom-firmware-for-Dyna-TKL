@@ -10,7 +10,14 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+### Changed
+- **Screen:** the page menu's background takes the colours of the screen theme. [built; seen only as pictures made on the PC]
+- **Screen:** the banners (layer, battery low, timer, messages from the PC) have the style of the Glass and Calm pages when one of those looks is on. [built; seen only as pictures made on the PC]
+
 ### Fixed
+- **Keyboard:** a program on the PC can no longer slip the Bluetooth pairing command past the key chord inside another screen command. [built; not tried on a keyboard]
+- **Screen:** if the Bluetooth key store fails, the app gets an answer and the screen can sleep again. [built]
+- **Screen:** an open page menu is drawn again when the app changes the pages. [built]
 - **Keyboard and app:** a lighting key pressed while a program's lighting is on changes and saves your own lighting, not the program's. [built]
 - **Keyboard:** a long macro waits for a radio link that is still connecting instead of losing its first keys. [built]
 - **Keyboard:** Ctrl, Shift, Alt and Windows held while the cable or host changes are given to the new host. [built]

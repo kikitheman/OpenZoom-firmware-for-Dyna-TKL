@@ -209,17 +209,63 @@ TH_CODE static void mn_forget(void) {
     mn_to(SN_OFF, 0);
 }
 
-// The page out of focus (lk_blur), into MN_GRID. A page of glass lies on the status page out of focus already: the menu goes on with that ground.
-TH_CODE static void mn_blur(void) {
-    volatile uint32_t *to = (volatile uint32_t *)MN_GRID;
-    mn_have_blur          = 1;
-    if (!mn_plain && lk_on == 1u) {
-        for (uint32_t i = 0; i < MN_GX * MN_GY * 3u / 4u; i++) {
-            to[i] = ((const volatile uint32_t *)LK_GRID)[i];
-        }
-        return;
+// A colour of the theme (RGB565) for the ground: its hue, no brighter than most. A real colour is also lifted up to it; a grey one never.
+// -> how far it is from grey, 0 to 255
+TH_COLD static uint32_t mn_shade(uint32_t c, uint32_t most, uint8_t out[3]) {
+    uint32_t v[3] = {(c >> 11) * 255u / 31u, (c >> 5 & 63u) * 255u / 63u, (c & 31u) * 255u / 31u};
+    uint32_t top = v[0], low = v[0];
+    for (uint32_t i = 1; i < 3u; i++) {
+        top = v[i] > top ? v[i] : top;
+        low = v[i] < low ? v[i] : low;
     }
-    lk_blur(to, mn_plain);
+    uint32_t up = top && (top - low >= 40u || top > most) ? most : top;
+    for (uint32_t i = 0; i < 3u; i++) {
+        out[i] = (uint8_t)(top ? v[i] * up / top : 0u);
+    }
+    return top - low;
+}
+
+// The theme's two colours, from its status page: deep = what that page lies on, light = the strongest colour of what stands on it (the larger
+// the letters, the more it counts). A theme without any colour gets a grey light.
+TH_COLD static void mn_colours(uint8_t deep[3], uint8_t light[3]) {
+    uint32_t base = th_bg, accent = 0, best = 0, end = th_pages > 1u ? th_page_at[1] - 1u : th_count;
+    uint8_t  t[3];
+    for (uint32_t i = 0; i < end; i++) {
+        const uint8_t *w = th_widget_at((uint8_t)i);
+        uint32_t       k = w[0], fg = th_u16(w + 12);
+        if (k == TW_BACKDROP) {
+            uint32_t kind = th_u16(w + 20), other = th_u16(w + 14);
+            if (kind < TB_PICTURE) { // two colours: the one that has more of it
+                base = mn_shade(other, 255u, t) > mn_shade(fg, 255u, t) ? other : fg;
+            }
+        } else if ((k >= TW_TEXT && k <= TW_RECT) || k == TW_VALUE || k == TW_BAR || k == TW_STRING || k == TW_WEEK || k == TW_TIMER ||
+                   k == TW_LOCK) { // the others keep something else in that place
+            uint32_t score = mn_shade(fg, 255u, t) * (w[2] ? w[2] : 1u);
+            if (score > best) {
+                best   = score;
+                accent = fg;
+            }
+        }
+    }
+    uint32_t hue = mn_shade(base, 40u, deep);
+    for (uint32_t i = 0; i < 3u; i++) {
+        deep[i] = (uint8_t)(deep[i] + 5u);
+    }
+    if (best >= 40u) {
+        mn_shade(accent, 104u, light);
+    } else if (hue >= 40u) {
+        mn_shade(base, 104u, light);
+    } else {
+        light[0] = light[1] = 52, light[2] = 58;
+    }
+}
+
+// The page out of focus (lk_blur) in the theme's colours, into MN_GRID.
+TH_CODE static void mn_blur(void) {
+    uint8_t deep[3], light[3];
+    mn_have_blur = 1;
+    mn_colours(deep, light);
+    lk_blur((volatile uint32_t *)MN_GRID, mn_plain, deep, light);
 }
 
 // ---------------------------------------------------------------- what lies on a frame
@@ -966,6 +1012,7 @@ TH_CODE static int mn_task(int new_page) {
         mn_sel        = mn_sel > last ? (uint8_t)last : mn_sel;
         mn_from       = mn_from > last ? 0 : mn_from;
         mn_to_page    = mn_to_page > last ? 0 : mn_to_page;
+        mn_said       = ~mn_hash(); // an open menu is painted again: the pages themselves may have changed
     }
     if (mn_state == MN_OPEN) {
         if (!mn_plain && !mn_have_home) {

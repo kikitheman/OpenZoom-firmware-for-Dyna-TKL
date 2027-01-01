@@ -959,8 +959,15 @@ static void clk_normal(void); // screen.c
 // A pairing frame from the keyboard, the timeouts, and what follows from a changed key.
 static void ble_pair_task(void) {
     oprx_tick(&ble_pv, ms_now);
-    if (!pv_cmd || up.active || !ble_keys_ok) {
+    if (!pv_cmd || up.active) {
         return;
+    }
+    if (!ble_keys_ok) { // the PC's questions are still answered (the reply says the store failed); a chord opens nothing on it
+        ble_keys.fault = 1;
+        if (pv_cmd == OPRX_PRESENCE) {
+            pv_cmd = 0;
+            return;
+        }
     }
     clk_normal(); // the flash is written at 48 MHz only
     uint8_t  f[4 + OPRX_REPLY + 1] = {0xA5, OPRX_CMD, 0, 0};

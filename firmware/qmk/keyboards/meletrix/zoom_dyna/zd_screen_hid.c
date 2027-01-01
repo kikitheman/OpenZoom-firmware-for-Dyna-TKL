@@ -99,6 +99,9 @@ static bool host_fragment(const uint8_t *data) {
             tx[payload_len + 4] = zd_screen_checksum(&tx[1], payload_len + 3);
             total               = payload_len + 5;
         }
+        if (payload_len + 5u < total) {
+            total = payload_len + 5; // one frame a transfer: the screen would read what follows it as another
+        }
         if (!zd_prov_host_frame(tx, total)) { // key provisioning: keyboard-only frames and the physical-presence window (zd_provision.c)
             zd_prov_wipe(tx, total);
             tx[0] = 0;
