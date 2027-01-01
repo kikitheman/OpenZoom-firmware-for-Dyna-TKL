@@ -96,3 +96,29 @@ def test_system_page_colour_sets():
         assert len(cols) == len(D.KEYS) and all(len(c) == 7 and c[0] == "#" and int(c[1:], 16) >= 0 for c in cols), name
         assert D.which(dict(zip(D.KEYS, cols))) == name
     assert D.which({"sys_bg": "#123456"}) == "Custom"
+
+
+def test_another_adapter_is_no_burst(monkeypatch):
+    """A VPN that ends: the counter of the real adapter is far ahead of the VPN's, and the difference was shown as the speed."""
+    now = {"name": "VPN", "io": (1_000_000, 0)}
+    monkeypatch.setattr(S, "main_adapter", lambda *a, **k: now["name"])
+    monkeypatch.setattr(S, "main_adapter_io", lambda ps: now["io"])
+    monkeypatch.setattr(S, "_psutil", lambda: object())
+
+    class PS:
+        @staticmethod
+        def cpu_percent(interval=None): raise OSError
+    t = [0.0]
+    col = screenfeed.Collector(ps=PS(), ping=False, main_adapter=True, clock=lambda: t[0], gpu_counter=False, smi=lambda: "")
+
+    class Only(S.Sources):
+        helper = hwmon = thermal_zone = nvidia_smi = gpu_adapters = psutil_temps = psutil_fans = staticmethod(lambda: None)
+    mon, seen = S.Monitor(Only(), download_only=True), []
+    for name, rx in (("VPN", 1_000_000), ("VPN", 2_000_000), ("Ethernet", 50_000_000_000), ("Ethernet", 50_001_000_000)):
+        now.update(name=name, io=(rx, 0))
+        seen.append((col.values()[T.SLOTS["net_down"]], mon.sample()["net"].value))
+        t[0] += 1.0
+        import time
+        time.sleep(0.002)
+    assert [a for a, _ in seen] == [None, 10, None, 10]
+    assert [b is None for _, b in seen] == [True, False, True, False]

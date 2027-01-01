@@ -380,7 +380,7 @@ class Monitor:
     def __init__(self, sources=None, download_only=False):
         self.src = sources or Sources()
         self.download_only = download_only      # the network metric is the download speed of the main adapter (Qt interface)
-        self._net_prev = None
+        self._net_prev = self._net_name = None
         self._skip_until = {}  # source name -> time before which a source that found nothing is not asked again
 
     def _slow(self, name, fn, retry_s=60.0):
@@ -462,6 +462,10 @@ class Monitor:
             cur = (getattr(self.src, "net_counters_main", None) or self.src.net_counters)() if self.download_only else self.src.net_counters()
         except Exception:
             cur = None
+        if cur is not None and self.download_only and isinstance(self.src, Sources):
+            name = main_adapter()
+            if name != self._net_name:          # another adapter (a VPN, Wi-Fi to cable) counts from somewhere else
+                self._net_prev, self._net_name = None, name
         if cur is not None:
             rate = (net_down_per_s if self.download_only else net_bytes_per_s)(self._net_prev, cur)
             self._net_prev = cur

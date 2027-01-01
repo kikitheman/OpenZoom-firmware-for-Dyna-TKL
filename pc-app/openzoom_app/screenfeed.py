@@ -46,10 +46,16 @@ def string_frame(slot: int, text: str) -> bytes:
 def parse_nvidia_smi(text: str):
     """The csv line of `nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,clocks.sm,power.draw
     --format=csv,noheader,nounits` -> dict or None."""
+    def number(x):
+        try:
+            return float(x)
+        except ValueError:                             # "[N/A]": many laptop cards do not tell their power
+            return None
     try:
-        row = text.strip().splitlines()[0].split(",")
-        util, used, total, clock, power = [float(x) for x in row[:5]]
+        util, used, total, clock, power = [number(x) for x in text.strip().splitlines()[0].split(",")[:5]]
     except (IndexError, ValueError):
+        return None
+    if util is None and total is None:
         return None
     return {"util": util, "mem_used": used, "mem_total": total, "clock": clock, "power": power}
 
@@ -147,7 +153,7 @@ class Collector:
         self.host = host
         self.main_adapter = main_adapter       # net_down / net_up come from the adapter the internet goes through (Qt interface)
         self.disk_path = disk_path
-        self._net = self._disk = None
+        self._net = self._net_name = self._disk = None
         self._gpu_counter = None
         self.extras = []                 # screenextras sources: poll(), values(), strings()
         self._gpu = (-1e9, None)
@@ -198,6 +204,9 @@ class Collector:
                 if self.main_adapter:
                     from . import sysinfo
                     cur = tuple(sysinfo.main_adapter_io(ps))
+                    name = sysinfo.main_adapter(ps)
+                    if name != self._net_name:         # another adapter (a VPN, Wi-Fi to cable) counts from somewhere else
+                        self._net, self._net_name = None, name
                 else:
                     n = ps.net_io_counters()
                     cur = (n.bytes_recv, n.bytes_sent)
@@ -225,9 +234,9 @@ class Collector:
         g = self._gpu[1]
         if g:
             v[S["gpu_load"]] = g["util"]
-            v[S["vram_pct"]] = g["mem_used"] / g["mem_total"] * 100 if g["mem_total"] else None
-            v[S["vram_used"]] = g["mem_used"] / 1024 * 10
-            v[S["vram_total"]] = g["mem_total"] / 1024 * 10
+            v[S["vram_pct"]] = g["mem_used"] / g["mem_total"] * 100 if g["mem_total"] and g["mem_used"] is not None else None
+            v[S["vram_used"]] = g["mem_used"] / 1024 * 10 if g["mem_used"] is not None else None
+            v[S["vram_total"]] = g["mem_total"] / 1024 * 10 if g["mem_total"] is not None else None
             v[S["gpu_mhz"]] = g["clock"]
             v[S["power"]] = g["power"]
         if self.ping is not False and now - self._ping[0] >= PING_EVERY_S:      # ping=False: never measured (the Qt interface)
@@ -356,7 +365,7 @@ class Feeder:
         self._thread = None
         self.note = "Off."
         self.sent = 0
-        self._sleep = sleep or self._stop.wait
+        self._sleep = sleep or (lambda s: self._stop.wait(s))
         self.paused = threading.Event()      # set while an upload owns the link: nothing is sent
         self._strings, self._strings_at, self._periodic_at, self._art_at = {}, -1e9, -1e9, -1e9
         self._cover_id, self._cover_at, self._cover_kept = 0, -1e9, False
@@ -366,15 +375,24 @@ class Feeder:
         self._plain_until = -1e9                    # the screen refused a page in a look: until then it gets the classic ones
 
     def start(self):
-        if self._thread and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self.run, daemon=True, name="openzoom-feed")
+        before = self._thread
+        if before and before.is_alive():
+            if not self._stop.is_set():
+                return
+        else:
+            before = None
+        self._stop = threading.Event()               # its own: one that is still finishing after stop() must not go on, nor stop this one
+        self._thread = threading.Thread(target=self._after, args=(before,), daemon=True, name="openzoom-feed")
         self._thread.start()
 
     def stop(self):
         self._stop.set()
         self.note = "Off."
+
+    def _after(self, before):
+        if before is not None:
+            before.join()                            # one at a time reads the sensors
+        self.run()
 
     def _designed(self, get):
         return get(True) if time.monotonic() < self._plain_until else get()
@@ -441,7 +459,8 @@ class Feeder:
             return True                             # cannot tell: try as before
 
     def run(self):
-        while not self._stop.is_set():
+        stop = self._stop
+        while not stop.is_set():
             t0 = time.monotonic()
             if self.paused.is_set() or oza.UPLOAD_ACTIVE.is_set():
                 self.note = "Paused during the upload."

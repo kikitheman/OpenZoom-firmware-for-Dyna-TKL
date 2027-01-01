@@ -148,3 +148,40 @@ def test_feed_waits_while_an_upload_runs():
     finally:
         oza.UPLOAD_ACTIVE.clear()
     assert 0 < len(sent) < 5 and n["i"] == 5
+
+
+def test_switched_off_and_on_at_once_goes_on():
+    """The thread that was still measuring when the switch went off and on again counted as running, then ended: nothing was sent any more."""
+    import threading
+    measuring, go, sent = threading.Event(), threading.Event(), []
+
+    class C:
+        def values(self):
+            measuring.set()
+            go.wait(5)
+            return {0: 1}
+    f = F.Feeder(C(), sent.append, interval_s=0.05)
+    f.start()
+    assert measuring.wait(5)
+    first = f._thread
+    f.stop()
+    f.start()
+    go.set()
+    first.join(5)
+    n = len(sent)
+    for _ in range(100):
+        if len(sent) > n + 1:
+            break
+        threading.Event().wait(0.02)
+    assert len(sent) > n + 1 and not first.is_alive()
+    f.stop()
+    f._thread.join(5)
+    assert not f._thread.is_alive()
+
+
+def test_a_card_that_does_not_tell_its_power_still_shows_its_memory():
+    d = F.parse_nvidia_smi("12, 1000, 8000, 300, [N/A]\n")
+    assert d == {"util": 12, "mem_used": 1000, "mem_total": 8000, "clock": 300, "power": None}
+    col = F.Collector(ps=False, ping=False, smi=lambda: "[N/A], 1000, 8000, 300, [N/A]", gpu_counter=lambda: type("G", (), {"load": lambda s: 7})())
+    v = col.values()
+    assert v[F.T.SLOTS["vram_pct"]] == 12 and v[F.T.SLOTS["gpu_load"]] == 7 and v[F.T.SLOTS["power"]] is None
