@@ -11,7 +11,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 ## Unreleased
 
 ### Changed
-- **Screen:** the page menu's background takes the colours of the screen theme. [built; seen only as pictures made on the PC]
+- **Screen:** the page menu's background takes the colours of the screen theme, muted. [built; seen only as pictures made on the PC]
 - **Screen:** the banners (layer, battery low, timer, messages from the PC) have the style of the Glass and Calm pages when one of those looks is on. [built; seen only as pictures made on the PC]
 
 ### Fixed

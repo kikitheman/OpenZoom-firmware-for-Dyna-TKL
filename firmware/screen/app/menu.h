@@ -247,14 +247,14 @@ TH_COLD static void mn_colours(uint8_t deep[3], uint8_t light[3]) {
             }
         }
     }
-    uint32_t hue = mn_shade(base, 40u, deep);
+    uint32_t hue = mn_shade(base, 32u, deep);
     for (uint32_t i = 0; i < 3u; i++) {
         deep[i] = (uint8_t)(deep[i] + 5u);
     }
     if (best >= 40u) {
-        mn_shade(accent, 104u, light);
+        mn_shade(accent, 68u, light);
     } else if (hue >= 40u) {
-        mn_shade(base, 104u, light);
+        mn_shade(base, 68u, light);
     } else {
         light[0] = light[1] = 52, light[2] = 58;
     }
@@ -265,7 +265,7 @@ TH_CODE static void mn_blur(void) {
     uint8_t deep[3], light[3];
     mn_have_blur = 1;
     mn_colours(deep, light);
-    lk_blur((volatile uint32_t *)MN_GRID, mn_plain, deep, light);
+    lk_blur((volatile uint32_t *)MN_GRID, mn_plain, deep, light, 176, 120); // muted: the page's colours, not its full strength
 }
 
 // ---------------------------------------------------------------- what lies on a frame
