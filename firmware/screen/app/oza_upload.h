@@ -134,6 +134,7 @@ enum { UP_OK, UP_BAD_REQUEST, UP_WRONG_OFFSET, UP_FLASH_FAILED, UP_BAD_CHECKSUM,
 
 static struct {
     uint8_t  active, target; // target 0 = animation, 1 = theme
+    uint8_t  theme_gone;     // the theme's header was erased since the last stop, by this upload or by one that was given up for it
     uint32_t base, area;     // where it goes
     uint32_t total, next, erased, crc, last_off, last_len, at;
 } up;
@@ -178,7 +179,8 @@ static void link_task(void) {
 
 static void upload_stop(uint8_t back_to_page) {
     flash_protect(1);
-    if (up.active && up.target == 1) {
+    if (up.theme_gone) {
+        up.theme_gone = 0;
         theme_changed = 1; // gone or new: look again
     }
     up.active   = 0;
@@ -207,6 +209,7 @@ __attribute__((noinline)) static uint8_t upload_begin(const uint8_t *p, uint16_t
     if (target == 0) {
         oza_ok = 0;
     }
+    up.theme_gone |= target == 1;
     FL_BEGIN();
     FL_ERASE(base, SECTOR); // the old header goes first: a broken upload is never used
     uint32_t first = get32(FL_PTR(base));
@@ -215,7 +218,7 @@ __attribute__((noinline)) static uint8_t upload_begin(const uint8_t *p, uint16_t
     }
     FL_DONE();
     if (first != 0xFFFFFFFFu) {
-        flash_protect(1);
+        upload_stop(up.active ? 0 : page);
         return UP_FLASH_FAILED;
     }
     up.active   = 1;

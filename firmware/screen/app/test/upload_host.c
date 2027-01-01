@@ -181,6 +181,19 @@ static int theme_test(const uint8_t *anim, uint32_t anim_total) {
     p[5] = 2; // no such target
     put32(p + 1, 1000);
     EXPECT(command(0x60, p, 6) == UP_BAD_REQUEST);
+    p[5] = 1; // a theme upload is given up without a word (the app was closed) and a picture is sent: the erased theme is still noticed
+    EXPECT(command(0x60, p, 6) == UP_OK);
+    p[5]          = 0;
+    theme_changed = 0;
+    EXPECT(command(0x60, p, 6) == UP_OK);
+    p[1] = 1;
+    EXPECT(command(0x63, p, 2) == UP_OK && theme_changed);
+    theme_changed = 0; // and only once
+    put32(p + 1, 1000);
+    EXPECT(command(0x60, p, 6) == UP_OK);
+    p[1] = 1;
+    EXPECT(command(0x63, p, 2) == UP_OK && !theme_changed);
+    memcpy(flash + OZA_FROM, anim, anim_total);
     return 0;
 }
 

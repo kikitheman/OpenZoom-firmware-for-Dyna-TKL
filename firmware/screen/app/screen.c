@@ -1951,7 +1951,11 @@ TH_CODE static void to_rom(void) {
 
 // Main loop, display on, no upload: to 96 MHz, with the self-test the first time after the start.
 TH_CODE static void clk_task(void) {
-    if (!clk_auto || clk_mhz != 48u || up.active || !power_on || (int32_t)(ms_now - clk_at) < 0) {
+    if (clk_mhz != 48u) {
+        clk_at = ms_now; // stays near: after 25 days an old time would look like one to come, and the clock would stay at 48 MHz
+        return;
+    }
+    if (!clk_auto || up.active || !power_on || (int32_t)(ms_now - clk_at) < 0) {
         return;
     }
     if (!(test_result & 4u)) {
@@ -2785,6 +2789,13 @@ TH_CODE __attribute__((noinline)) static void app(void) {
 #ifdef OZ_MENU
         up_ready();
 #endif
+#endif
+        const uint8_t *q = (const uint8_t *)up_buf;
+        if (up_cmd == 0x60 || (up_cmd == 0x63 && (q[1] == 2 || q[1] == 3 || q[1] == 8))) {
+            clk_normal(); // from the cable or the radio: flash is erased and written at the proven clock only
+            clk_at = ms_now + 1000u;
+        }
+#ifdef BLE
         if (ble_up) { // before the cable paths below: its answer goes back over the radio
             ble_up_run();
             tick_poll();
@@ -2793,14 +2804,9 @@ TH_CODE __attribute__((noinline)) static void app(void) {
         }
 #endif
         if (up_cmd) {
-            const uint8_t *q = (const uint8_t *)up_buf;
             if (up_cmd >= 0x7A) {
                 pc_page_command(q, up_len);
                 continue;
-            }
-            if (up_cmd == 0x60 || (up_cmd == 0x63 && (q[1] == 2 || q[1] == 3 || q[1] == 8))) {
-                clk_normal(); // flash is erased and written at the proven clock only
-                clk_at = ms_now + 1000u;
             }
             upload_command();
             tick_poll(); // erasing can take part of a second: the time-outs of the link and of the upload begin when it is done
