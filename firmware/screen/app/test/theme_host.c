@@ -184,6 +184,7 @@ int main(int argc, char **argv) {
     } else if (getenv("TH_BEFORE")) { // draw another state first, then only the changes: must equal a fresh drawing
         struct th_state o;
         th_state_basic(&o, 2, 100, 2, 1, 4, 0, 9 * 3600 + 59 * 60 + 59, 2026, 1, 31, 6);
+        if (getenv("TH_STR_BEFORE")) strncpy(o.str[0], getenv("TH_STR_BEFORE"), TH_TEXT_MAX); // another string 0 first
         if (getenv("TH_BANDS_BEFORE")) { // another spectrum first
             o.ms = s.ms;
             load_bands(getenv("TH_BANDS_BEFORE"), s.ms);

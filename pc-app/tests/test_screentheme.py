@@ -754,3 +754,22 @@ def test_dark_edge_round_letters_is_the_same_on_screen_and_in_preview(c_renderer
         shot = T.render(img, st)
         assert shot == c_picture(c_renderer, tmp_path, img, st)
         assert T.EDGE_COLOUR in shot
+
+
+def test_bytes_behind_the_items_are_not_an_item(c_renderer, tmp_path):
+    """A font 12 pixels high begins with the number of the live value item. It lies right behind the last item, and was taken for one: the screen then left its
+    own system page out, as if the theme had live values itself."""
+    def own(height):
+        page = [T.Widget(T.T_TIME, 8, 8), T.Widget(T.T_PAGE), T.Widget(T.T_DATE, 8, 8)]
+        return T.Theme(widgets=page, fonts=[own_font(height)]).build()
+    img = own(12)
+    assert img[64 + 32 * 3] == T.T_VALUE
+    st = T.State(values={0: 50})
+    assert c_picture(c_renderer, tmp_path, img, st, page=2, mask=0x3F) == c_picture(c_renderer, tmp_path, own(14), st, page=2, mask=0x3F)
+
+
+def test_a_text_wider_than_the_screen_clears_inside_it(c_renderer, tmp_path):
+    """The letters are others, and less high, when the system letters lack one; what the higher ones covered is cleared, never beyond the screen."""
+    for size in range(1, 9):
+        img = T.Theme(widgets=[T.Widget(T.T_STRING, 200, 20, 0, size, slot=0)]).build()
+        c_picture(c_renderer, tmp_path, img, T.State(strings=["\x7f" * 31] + [""] * 5), before=True, extra_env={"TH_STR_BEFORE": "A"})

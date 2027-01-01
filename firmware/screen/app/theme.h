@@ -572,7 +572,7 @@ TH_CODE static void th_use(const uint8_t *img, uint32_t area) {
     th_builtin_rebuild();
 #ifdef TH_LOOKS
     for (uint8_t k = th_pages; k-- > 1u;) {
-        for (uint8_t i = th_page_at[k]; i < th_page_at[k + 1u]; i++) {
+        for (uint8_t i = th_page_at[k]; i < th_page_at[k + 1u] - 1u; i++) {
             uint8_t t = th_widget_at(i)[0];
             th_own_values = t == TW_VALUE || t == TW_BAR ? k : th_own_values; // which page it is, for the menu's names: the first one
         }
@@ -3117,8 +3117,9 @@ TH_CODE static void th_draw(const struct th_state *s, uint8_t page, int all) {
                 uint32_t b = ox > x + tw ? ox : x + tw;
                 TH_CLEAR(b, y, ox + ow - b, oh);
             }
-            if (oh > th && tw) {
-                TH_CLEAR(x, y + th, tw, oh - th);
+            if (oh > th && tw && x < TH_W) {
+                uint32_t e = x + tw > TH_W ? TH_W - x : tw; // a text may be longer than the screen is wide
+                TH_CLEAR(x, y + th, e, oh - th);
             }
         }
         if (x + tw > TH_W) {

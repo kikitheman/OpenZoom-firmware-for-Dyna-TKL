@@ -109,8 +109,8 @@ PA_CODE static uint8_t pa_value(const struct th_state *s, uint32_t trigger, int 
             return (s->valid >> 30 & 1u) && s->val[30] > 0;
         case PT_LINK:
             return s->conn < 15u ? s->conn : 15u;
-        case PT_BATTERY: // 0 enough, 1 low, 2 charging
-            return s->charge ? 2u : s->battery <= 15u;
+        case PT_BATTERY: // 0 enough or not known, 1 low, 2 charging (charge 1: only on USB power)
+            return s->charge == 2u ? 2u : !s->charge && s->battery && s->battery <= 15u;
         case PT_SKY:
             return (s->valid >> 29 & 1u) && s->val[29] > 0 && s->val[29] < 15 ? (uint8_t)s->val[29] : 0u;
         default:

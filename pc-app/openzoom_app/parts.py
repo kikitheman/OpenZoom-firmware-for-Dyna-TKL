@@ -125,7 +125,7 @@ def values(state, half=False):
     out[COUNT] = 1 if (get(30) or 0) > 0 else 0
     out[NEWS] = 0
     out[LINK] = state.conn if 0 <= state.conn < 15 else 15
-    out[BATTERY] = 2 if state.charge else 1 if state.battery <= 15 else 0
+    out[BATTERY] = 2 if state.charge == 2 else 1 if not state.charge and 0 < state.battery <= 15 else 0
     sky = get(29) or 0
     out[SKY] = sky if 0 < sky < 15 else 0
     return out

@@ -91,9 +91,16 @@ def test_damage(made):
         assert r.returncode == 0, r.stdout
 
 
+def test_battery_sign():
+    """Low only when the level is known, charging only while it charges: USB power with a full battery (charge 1) is neither."""
+    at = lambda **kw: P.values(T.State(**kw))[P.BATTERY]
+    assert [at(battery=0), at(battery=9), at(battery=16), at(battery=100, charge=1), at(battery=9, charge=1), at(battery=50, charge=2)] == [0, 1, 0, 0, 0, 2]
+
+
 @pytest.mark.parametrize("name", ["still", "film"])
 @pytest.mark.parametrize("event, state", [
     ("0:sod=36540", dict(sod=36540)), ("300:sod=74940", dict(sod=74940)), ("200:caps=1", dict(leds=2, sod=36598)), ("0:conn=2 300:battery=9", dict(conn=2, battery=9, sod=36598)),
+    ("300:battery=0", dict(battery=0, sod=36598)), ("300:battery=9 600:charge=1", dict(battery=9, charge=1, sod=36598)), ("300:charge=2", dict(charge=2, sod=36598)),
     ("300:sky=8", dict(sod=36598, values={24: 4, 30: 3, 29: 8})), ("300:sky=11 800:count=0", dict(sod=36598, values={24: 4, 30: 0, 29: 11}))])
 def test_ends_as_the_preview_shows_it(made, name, event, state, tmp_path):
     host, d = made
