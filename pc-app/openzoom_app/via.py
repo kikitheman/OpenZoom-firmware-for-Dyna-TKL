@@ -458,7 +458,7 @@ class Via:
         except ViaError:
             return None
         n = lambda at, size: int.from_bytes(r[at:at + size], "little")
-        return {"first": n(5, 4), "next": n(9, 4), "now": n(13, 4), "percent": r[17], "mv": n(18, 2), "flags": r[20], "calibrated": r[21] == 1} if r[4] == 1 else None
+        return {"first": n(5, 4), "next": n(9, 4), "now": n(13, 4), "percent": r[17], "mv": n(18, 2), "flags": r[20], "calibrated": r[21] == 1, "adjusting": r[21] == 2} if r[4] == 1 else None
 
     def batlog_read(self, first, end):
         """The raw 8-byte records first..end-1."""

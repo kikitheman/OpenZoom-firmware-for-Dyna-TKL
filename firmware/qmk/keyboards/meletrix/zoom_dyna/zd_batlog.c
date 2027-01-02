@@ -26,12 +26,13 @@ static zd_bl_rec_t last;
 static bool        have_last, waiting, broken;
 static zd_bl_rec_t next_rec;
 
-// The curve learned from a full discharge, kept in the settings: the log forgets old discharges.
+// The curve adjusted to this battery and how far the log has been taken into it, kept in the settings: the log forgets old discharges.
 #define BC_EEPROM (ZD_SMART_EEPROM_ADDR + 20)
-_Static_assert(20 + ZD_BC_BYTES <= ZD_SMART_EEPROM_BYTES, "settings block too small");
+#define BC_MARK (BC_EEPROM + ZD_BC_BYTES)
+_Static_assert(20 + ZD_BC_BYTES + 4 <= ZD_SMART_EEPROM_BYTES, "settings block too small");
 
-static zd_bc_curve_t curve;
-static bool          have_curve, learn_due;
+static zd_bc_learned_t learned;
+static bool            have_curve, learn_due;
 static zd_bc_state_t level;
 
 static zd_bl_rec_t held(uint32_t i, const void *ctx) {
@@ -41,26 +42,34 @@ static zd_bl_rec_t held(uint32_t i, const void *ctx) {
 }
 
 static void learn(void) {
-    zd_bc_curve_t c;
-    if (!log_.any || !zd_bc_learn(held, NULL, log_.next - log_.first, &c)) return;
-    uint8_t b[ZD_BC_BYTES];
-    zd_bc_pack(&c, b);
+    if (!log_.any) return;
+    zd_bc_learned_t l = learned;
+    if (!have_curve) l.curve = zd_bc_typical;
+    if (!zd_bc_learn(held, NULL, log_.next - log_.first, &l)) return;
+    uint8_t b[ZD_BC_BYTES], mark[4];
+    zd_bc_pack(&l.curve, l.full, b);
+    zd_bl_put32(mark, l.mark);
     uint32_t t0 = zd_cyc();
     eeprom_update_block(b, (void *)(uintptr_t)BC_EEPROM, ZD_BC_BYTES); // changed bytes only
+    eeprom_update_block(mark, (void *)(uintptr_t)BC_MARK, sizeof mark);
     zd_stall_since(ZD_STALL_EEPROM, t0);
-    have_curve = zd_bc_unpack(b, &curve);
+    learned.mark = l.mark;
+    have_curve   = zd_bc_unpack(b, &learned.curve, &learned.full);
 }
 
 void zd_batlog_load(void) {
     log_ = zd_bl_scan(BL_FLASH);
-    uint8_t b[ZD_BC_BYTES];
+    uint8_t b[ZD_BC_BYTES], mark[4];
     eeprom_read_block(b, (void *)(uintptr_t)BC_EEPROM, ZD_BC_BYTES);
-    have_curve = zd_bc_unpack(b, &curve);
-    learn_due  = true; // a keyboard that ran empty learns from it when it starts again
+    eeprom_read_block(mark, (void *)(uintptr_t)BC_MARK, sizeof mark);
+    have_curve   = zd_bc_unpack(b, &learned.curve, &learned.full);
+    learned.mark = have_curve ? zd_bl_u32(mark) : 0;
+    if (!have_curve) learned.full = false;
+    learn_due = true; // a keyboard that ran empty learns from it when it starts again
 }
 
 uint8_t zd_batlog_level(uint8_t module_percent, uint16_t mv, bool powered) {
-    return zd_bc_step(&level, have_curve ? &curve : &zd_bc_typical, module_percent, mv, powered);
+    return zd_bc_step(&level, have_curve ? &learned.curve : &zd_bc_typical, module_percent, mv, powered);
 }
 
 static zd_bl_rec_t sample(uint32_t now) {
@@ -148,7 +157,7 @@ bool zd_batlog_get(uint8_t sub, uint8_t *d) {
         d[14] = r.mv & 0xFF;
         d[15] = r.mv >> 8;
         d[16] = r.flags;
-        d[17] = have_curve;
+        d[17] = !have_curve ? 0 : learned.full ? 1 : 2; // 1 = a full discharge seen, 2 = adjusted by parts of one
         return true;
     }
     if (sub == 1) {

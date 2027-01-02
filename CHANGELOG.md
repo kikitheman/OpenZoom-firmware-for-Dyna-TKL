@@ -15,6 +15,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ### Changed
 - **Keyboard:** the battery level is steadier (never up on battery, never down on the cable), comes from the voltage and a usual Li-ion curve, and can be calibrated to your battery by one full discharge; the app's Battery page says when it is. [built; not tried on a keyboard]
+- **Keyboard:** the battery curve starts as a usual Li-ion one and now adjusts to your battery with every longer use without the cable, not only after a full discharge. The app says *Usual curve*, *Adjusting* or *Calibrated*. [built; tested with simulated discharges only]
 - **App (Windows):** resting the pointer on the tray icon shows the keyboard's own battery level. [built; not tried on Windows]
 - **Screen:** the page menu's background takes the colours of the screen theme, muted. [built; seen only as pictures made on the PC]
 - **Screen:** the banners (layer, battery low, timer, messages from the PC) have the style of the Glass and Calm pages when one of those looks is on. [built; seen only as pictures made on the PC]

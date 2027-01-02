@@ -22,7 +22,7 @@ Pad {
             Tx { id: f2; anchors.right: parent.right; text: value; font.weight: Font.DemiBold } }
         Fact { name: "Time left, about"; value: p.s.left || "–"; sub: p.s.left === "" ? "Known after a few hours on battery" : "" }
         Fact { name: "Use per day"; value: p.s.rate || "–"; sub: "On battery, last 14 days" }
-        Fact { name: "Level meter"; value: p.s.calibrated ? "Calibrated" : "Not yet"; sub: p.s.calibrated ? "To your battery" : "Charge to full, then use it without the cable until it is empty" } } }
+        Fact { name: "Level meter"; value: p.s.calibrated ? "Calibrated" : p.s.adjusting ? "Adjusting" : "Usual curve"; sub: p.s.calibrated ? "To your battery" : p.s.adjusting ? "Learning from your use; one full discharge is the most exact" : "It adjusts to your battery as you use it" } } }
 
     Notice { visible: p.s.note !== ""; text: p.s.note }
     Item { width: parent.width; height: 32

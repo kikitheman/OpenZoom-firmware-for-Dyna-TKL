@@ -2,6 +2,7 @@
 // PC test of the battery log's ring: gcc -Wall -Wextra -o test_batlog test_batlog.c && ./test_batlog
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "../../firmware/qmk/keyboards/meletrix/zoom_dyna/zd_batcal_core.h"
 
 static uint8_t area[ZD_BL_SECTORS * ZD_BL_SECTOR];
@@ -46,6 +47,14 @@ static uint16_t cell_mv(int left) { // left: 0 .. 100 % of the time still to com
     return (uint16_t)(left < 10 ? 3450 + 25 * left : left > 90 ? 3960 + 22 * (left - 90) : 3700 + 13 * (left - 10) / 4);
 }
 
+// Learns the whole log from the usual curve: true = a full discharge was found.
+static bool learn(uint32_t count, zd_bc_curve_t *out) {
+    zd_bc_learned_t l = {.curve = zd_bc_typical};
+    zd_bc_learn(held, NULL, count, &l);
+    *out = l.curve;
+    return l.full;
+}
+
 static void curve_tests(void) {
     uint32_t n = 0, t = 1000;
     recs[n++] = (zd_bl_rec_t){t, 4190, 100, ZD_BL_CABLE};
@@ -56,7 +65,8 @@ static void curve_tests(void) {
         if (h == 60) t += 40000; // asleep for a night: counts for nothing
     }
     zd_bc_curve_t c, d;
-    assert(zd_bc_learn(held, NULL, n, &c));
+    bool          full;
+    assert(learn(n, &c));
     for (int left = 5; left <= 95; left += 5) {
         int got = zd_bc_percent(&c, cell_mv(left));
         assert(got >= left - 3 && got <= left + 3);
@@ -64,44 +74,68 @@ static void curve_tests(void) {
     assert(zd_bc_percent(&c, 3000) == 0 && zd_bc_percent(&c, 4300) == 100);
 
     uint8_t b[ZD_BC_BYTES];
-    zd_bc_pack(&c, b);
-    assert(zd_bc_unpack(b, &d));
-    for (int k = 0; k < ZD_BC_POINTS; k++) assert(d.mv[k] <= c.mv[k] && c.mv[k] - d.mv[k] < 5);
+    zd_bc_pack(&c, true, b);
+    assert(zd_bc_unpack(b, &d, &full) && full);
+    for (int k = 0; k < ZD_BC_POINTS; k++) assert(abs(d.mv[k] - c.mv[k]) <= 2);
+    zd_bc_pack(&c, false, b);
+    assert(zd_bc_unpack(b, &d, &full) && !full);
     b[5] ^= 1;
-    assert(!zd_bc_unpack(b, &d));
+    assert(!zd_bc_unpack(b, &d, &full));
 
     // under load the level just off the charger may read below full: the record on the cable tells
     recs[0].percent = 100;
     for (uint32_t i = 1; i < 12; i++) recs[i].percent = 91, recs[i].mv = recs[i].mv > 4080 ? 4080 : recs[i].mv;
-    assert(zd_bc_learn(held, NULL, n, &d));
+    assert(learn(n, &d));
 
     // "empty" is not taken from `percent`, which comes from the curve itself
     zd_bl_rec_t saved[600];
     memcpy(saved, recs, sizeof recs);
     for (uint32_t i = 0; i < n; i++)
         if (recs[i].mv < 3500) recs[i].mv = 3500, recs[i].percent = 2;
-    assert(!zd_bc_learn(held, NULL, n, &c));
+    assert(!learn(n, &c));
     recs[n - 1].flags |= ZD_BL_EMPTY; // the module's own figure says so
-    assert(zd_bc_learn(held, NULL, n, &c));
+    assert(learn(n, &c));
     // charged where the log did not see it: the discharge ends there, and what follows is not part of it
     memcpy(recs, saved, sizeof recs);
-    assert(zd_bc_learn(held, NULL, n, &d));
+    assert(learn(n, &d));
     for (uint32_t i = n; i < n + 40; i++) recs[i] = (zd_bl_rec_t){.time = recs[n - 1].time + (i - n + 1) * 1800, .mv = 4000, .percent = 80, .flags = 4};
-    assert(zd_bc_learn(held, NULL, n + 40, &c) && !memcmp(&c, &d, sizeof c));
+    assert(learn(n + 40, &c) && !memcmp(&c, &d, sizeof c));
     // a record half written as the power went is not "on the cable with a full battery"
     memcpy(recs, saved, sizeof recs);
     recs[0] = (zd_bl_rec_t){.time = 900, .mv = 0xFFFF, .percent = 0xFF, .flags = 0xFF};
     for (uint32_t i = 1; i < n; i++)
         if (recs[i].mv > 3900) recs[i].mv = 3900, recs[i].percent = 70; // from here on: a partial discharge
-    assert(!zd_bc_learn(held, NULL, n, &c));
+    assert(!learn(n, &c));
     memcpy(recs, saved, sizeof recs);
     assert(zd_bc_percent(&zd_bc_typical, 3840) == 50 && zd_bc_percent(&zd_bc_typical, 4200) == 100 && zd_bc_percent(&zd_bc_typical, 3270) == 0);
 
-    assert(!zd_bc_learn(held, NULL, 100, &c)); // not run down to empty
-    recs[90].flags = ZD_BL_CABLE;              // charged half way: not one discharge
-    assert(!zd_bc_learn(held, NULL, n, &c));
-    recs[90].flags = ZD_BL_WIRELESS;
-    assert(!zd_bc_learn(held, NULL, 0, &c));
+    assert(!learn(100, &c)); // not run down to empty, and still going: nothing to take in yet
+    assert(!zd_bc_learn(held, NULL, 0, &(zd_bc_learned_t){.curve = zd_bc_typical}));
+
+    // part of a discharge: from full, half way, then the cable
+    zd_bc_learned_t l = {.curve = zd_bc_typical};
+    recs[100]         = (zd_bl_rec_t){recs[99].time + 60, 4000, 60, ZD_BL_CABLE};
+    assert(zd_bc_learn(held, NULL, 101, &l) && !l.full && l.mark == recs[99].time);
+    assert(!zd_bc_learn(held, NULL, 101, &l)); // the same discharge is not taken in twice
+    int moved = 0;
+    for (int k = 0; k < ZD_BC_POINTS; k++) {
+        assert(abs(l.curve.mv[k] - zd_bc_typical.mv[k]) <= ZD_BC_STRAY_MV);
+        if (k) assert(l.curve.mv[k] > l.curve.mv[k - 1]);
+        moved += l.curve.mv[k] != zd_bc_typical.mv[k];
+    }
+    assert(moved >= 3 && l.curve.mv[0] == zd_bc_typical.mv[0]); // nothing below where it got to
+    // the same again and again brings the curve closer to what this battery does
+    int before = abs(zd_bc_percent(&zd_bc_typical, cell_mv(70)) - 70);
+    for (int i = 0; i < 8; i++) l.mark = 0, zd_bc_learn(held, NULL, 101, &l);
+    assert(abs(zd_bc_percent(&l.curve, cell_mv(70)) - 70) <= before);
+    // too short says nothing
+    l            = (zd_bc_learned_t){.curve = zd_bc_typical};
+    recs[12]     = (zd_bl_rec_t){recs[11].time + 60, 4000, 90, ZD_BL_CABLE};
+    assert(!zd_bc_learn(held, NULL, 13, &l));
+    // the clock set back: what follows counts again
+    l.mark = 0xF0000000u;
+    assert(zd_bc_learn(held, NULL, 13, &l) && l.mark <= recs[12].time);
+    memcpy(recs, saved, sizeof recs);
 }
 
 static void step_tests(void) {
