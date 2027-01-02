@@ -809,6 +809,7 @@ static void handle_event(uint32_t bits, uint32_t now) {
 }
 
 static uint8_t bat_reads; // battery answers so far (wraps)
+static uint8_t bat_module = ZW_BATTERY_UNKNOWN; // the module's own figure
 
 // "+BATSTATE:a,b,c,d": b = percent, d = millivolts (spec A.5).
 // GAP: number radix is not stated; decimal assumed.
@@ -827,6 +828,7 @@ static void parse_batstate(const char *p) {
         // GAP: plausibility window for a Li-ion cell in mV.
         if (n >= 4) g.bat_mv = (v[3] >= 2500 && v[3] <= 5000) ? (uint16_t)v[3] : 0;
         uint8_t pct = zd_batlog_level((uint8_t)v[1], n >= 4 ? g.bat_mv : 0, zw_usb_power() || zw_is_charging());
+        bat_module = (uint8_t)v[1];
         bat_reads++;
         if (pct != g.bat_pct) {
             g.bat_pct = pct;
@@ -1140,6 +1142,10 @@ uint8_t radio_bat_probe_state(void) {
     return probe_state;
 }
 #endif
+
+uint8_t radio_battery_module_percent(void) {
+    return bat_module;
+}
 
 uint8_t radio_battery_reads(void) {
     return bat_reads;

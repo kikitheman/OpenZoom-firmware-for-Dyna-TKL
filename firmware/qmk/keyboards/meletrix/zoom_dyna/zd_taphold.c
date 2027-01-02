@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Self-tuning Mod-Tap, see zd_taphold.h and zd_taphold_core.h. QMK asks for the times through get_tapping_term() and friends.
 #include "quantum.h"
+#include "zd_health.h"
 #include "zd_smart.h"
 #include "zd_taphold.h"
 #include "zd_taphold_core.h"
@@ -60,12 +61,14 @@ void zd_taphold_forget(void) {
     memset(key, 0, sizeof key);
     memset(now_, 0, sizeof now_);
     last.key = 0xFF;
+    zd_health_changed(true); // or the next start brings it back from flash
 }
 
 static void released(uint8_t i, uint16_t ms) {
     now_[i].down = false;
     if (!now_[i].decided) return;
     zt_key_t *k = &key[i];
+    zd_health_changed(false); // saved also when switch health does not count
     if (now_[i].held) {
         zt_count(k, &k->holds);
         if (now_[i].inside) zt_hold(k, now_[i].inside, 16);

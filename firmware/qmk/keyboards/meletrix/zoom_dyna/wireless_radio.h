@@ -61,4 +61,5 @@ enum { ZD_PROBE_NONE, ZD_PROBE_WAIT, ZD_PROBE_OK, ZD_PROBE_ERROR, ZD_PROBE_SILEN
 bool      radio_bat_probe(uint8_t which, uint8_t percent);
 uint8_t   radio_bat_probe_state(void);
 #endif
+uint8_t   radio_battery_module_percent(void); // the module's own figure; radio_battery_percent() is what is shown
 uint8_t   radio_battery_reads(void);   // counts up with every answer from the module (battery log: is the level fresh?)

@@ -70,6 +70,7 @@ static zd_bl_rec_t sample(uint32_t now) {
     if (zw_output_is_wireless()) r.flags |= ZD_BL_WIRELESS | (zw_radio_channel() == ZW_CH_24G ? ZD_BL_24G : 0);
     if (rgb_matrix_is_enabled()) r.flags |= ZD_BL_LIGHTS;
     if (zd_game_on()) r.flags |= ZD_BL_GAME;
+    if (radio_battery_module_percent() <= ZD_BC_EMPTY) r.flags |= ZD_BL_EMPTY;
     return r;
 }
 

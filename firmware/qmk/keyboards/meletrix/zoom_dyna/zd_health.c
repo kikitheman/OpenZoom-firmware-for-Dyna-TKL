@@ -109,6 +109,12 @@ void zd_health_flush(void) {
     while (at < ZH_PLACE && !broken) broken = !step();
 }
 
+// The copy in flash holds the Mod-Tap memory as well: it says when that changed. at_once: forgotten, write it at the next quiet moment.
+void zd_health_changed(bool at_once) {
+    edges++;
+    if (at_once) soon = true;
+}
+
 bool zd_health_get(uint8_t index, uint8_t *out) {
     if (index >= CELLS) return false;
     for (uint8_t i = 0; i < 3; i++) {

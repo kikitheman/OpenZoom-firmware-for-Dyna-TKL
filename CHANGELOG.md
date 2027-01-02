@@ -32,6 +32,7 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 - **App:** live data comes back after switching it off and on quickly; the audio lights follow a new output device; an edit made during an automatic save is kept; Cancel works before a Bluetooth picture upload; the weather page shows the city typed last; graphics card values appear on laptops that report no power.
 - **App:** before flashing a keyboard that is already in flash mode, the app always asks which board it is.
 - **App:** choosing another picture while one is being prepared no longer mixes into the upload; a Bluetooth command held up by a theme upload is dropped, not run late.
+- **Keyboard:** resetting what Mod-Tap learned stays after unplugging, and what it learns is kept also with switch health counting off; battery calibration no longer drifts, or learns from two discharges run together. [built; not tried on a keyboard]
 - **Flasher (Windows):** the window no longer breaks off with a syntax error after flashing. [not run on Windows]
 
 ## v1.1.2-beta.1 (beta, for testing)

@@ -74,6 +74,27 @@ static void curve_tests(void) {
     recs[0].percent = 100;
     for (uint32_t i = 1; i < 12; i++) recs[i].percent = 91, recs[i].mv = recs[i].mv > 4080 ? 4080 : recs[i].mv;
     assert(zd_bc_learn(held, NULL, n, &d));
+
+    // "empty" is not taken from `percent`, which comes from the curve itself
+    zd_bl_rec_t saved[600];
+    memcpy(saved, recs, sizeof recs);
+    for (uint32_t i = 0; i < n; i++)
+        if (recs[i].mv < 3500) recs[i].mv = 3500, recs[i].percent = 2;
+    assert(!zd_bc_learn(held, NULL, n, &c));
+    recs[n - 1].flags |= ZD_BL_EMPTY; // the module's own figure says so
+    assert(zd_bc_learn(held, NULL, n, &c));
+    // charged where the log did not see it: the discharge ends there, and what follows is not part of it
+    memcpy(recs, saved, sizeof recs);
+    assert(zd_bc_learn(held, NULL, n, &d));
+    for (uint32_t i = n; i < n + 40; i++) recs[i] = (zd_bl_rec_t){.time = recs[n - 1].time + (i - n + 1) * 1800, .mv = 4000, .percent = 80, .flags = 4};
+    assert(zd_bc_learn(held, NULL, n + 40, &c) && !memcmp(&c, &d, sizeof c));
+    // a record half written as the power went is not "on the cable with a full battery"
+    memcpy(recs, saved, sizeof recs);
+    recs[0] = (zd_bl_rec_t){.time = 900, .mv = 0xFFFF, .percent = 0xFF, .flags = 0xFF};
+    for (uint32_t i = 1; i < n; i++)
+        if (recs[i].mv > 3900) recs[i].mv = 3900, recs[i].percent = 70; // from here on: a partial discharge
+    assert(!zd_bc_learn(held, NULL, n, &c));
+    memcpy(recs, saved, sizeof recs);
     assert(zd_bc_percent(&zd_bc_typical, 3840) == 50 && zd_bc_percent(&zd_bc_typical, 4200) == 100 && zd_bc_percent(&zd_bc_typical, 3270) == 0);
 
     assert(!zd_bc_learn(held, NULL, 100, &c)); // not run down to empty

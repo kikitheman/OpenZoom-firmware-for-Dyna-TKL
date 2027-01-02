@@ -249,11 +249,26 @@ when its caller gave up ran later anyway (`ble_feed.py` `Radio._wait` drops it a
 
 Looked at what the pass above had not, and found no further bug:
 - Random input under sanitizers: auto-correct (damaged word lists with a right checksum, random packets), theme lights and lamps
-  (`tests/fuzz/`). The smart-key and battery-log channels: bounds read again, not fuzzed.
+  (`tests/fuzz/`). The smart-key and battery-log channels: fuzzed below.
 - App drawing code: 1500 random setups over all 26 theme designs, and 250 over the screen's own pages with odd text; `screentheme.py`
   lines 1850 to 2424 and `themeimg.py` read. `designkit`, `designs`, `design_*`, `looks`, `scene_view` were run, not read line by line.
 - Screen test images (`ble_test`, `hello`, `v1`, `psram_*`, `ble_beacon`): they build; not read. Developer scripts: a static check
   (pyflakes) only. The board design and the theme-art renderers' output were not reviewed.
+
+### Smart keys and battery log (2027-01-02)
+`FW` = `firmware/qmk/keyboards/meletrix/zoom_dyna`. Not tried on a keyboard.
+
+| ID | Severity | Where | Trigger | Fix | Checked by |
+|---|---|---|---|---|---|
+| D1 | Medium | `FW/zd_taphold.c` `zd_taphold_forget` | Reset what Mod-Tap learned, then unplug: it all came back (only RAM was cleared) | written to flash at the next quiet moment | `tests/fuzz/fuzz_smart.c`, fails on the old code |
+| D2 | Medium | `FW/zd_health.c` `zd_health_task` | Switch health counting off: what Mod-Tap learned was lost at every unplug (only the health counter caused a save) | Mod-Tap changes count too | same |
+| D3 | Medium | `FW/zd_batcal_core.h` `zd_bc_learn` | "Empty" was judged by the shown level, which comes from the learned curve itself: the empty point could creep up with each discharge | judged by the module's own figure (new log flag) or 3.45 V | `tests/batlog` |
+| D4 | Low/Medium | same | A charge the log did not see (clock not set yet) joined two discharges into one | a rise of 0.3 V ends the discharge | `tests/batlog` |
+| D5 | Low | same | A record half written as the power went counted as "cable, battery full": the next partial discharge could calibrate | such a record is skipped | `tests/batlog` |
+
+Also run: random keys, app packets, restarts and power cuts for switch health, Mod-Tap, macros after the fact and cat mode together
+(`fuzz_smart.c`, 600 000 steps) and for the battery log (`fuzz_batlog.c`, 96 000 records, 702 writes cut off), under sanitizers; the
+app's battery summary and key health with random data. No memory error.
 
 ## Phase 1: map
 

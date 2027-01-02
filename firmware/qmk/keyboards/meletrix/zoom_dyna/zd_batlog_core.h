@@ -22,6 +22,7 @@
 #define ZD_BL_LIGHTS 16  // key lights switched on
 #define ZD_BL_GAME 32    // game mode on
 #define ZD_BL_START 64   // first record after the keyboard started
+#define ZD_BL_EMPTY 128  // the radio module's own figure says empty (`percent` is what the keyboard shows, from the curve)
 
 #define ZD_BL_EVERY_S 3600u // at least this often while awake
 #define ZD_BL_STEP_S 300u   // at most this often when only the level moved (it may flicker between two values)

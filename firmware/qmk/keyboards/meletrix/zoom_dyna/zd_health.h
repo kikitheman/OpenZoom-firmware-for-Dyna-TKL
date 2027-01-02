@@ -14,5 +14,6 @@ void zd_health_task(void);  // housekeeping, every pass
 void zd_health_flush(void); // before a restart: write now what is not in flash yet
 
 // PC app (zd_smart.h). The numbers given out are renewed once a minute: read faster they would show which key was just pressed.
+void zd_health_changed(bool at_once); // something else kept in the same copy changed (zd_taphold.c)
 bool zd_health_get(uint8_t index, uint8_t *out); // three keys of 8 bytes (zh_pack) from cell `index` = row * 16 + column
 void zd_health_reset(uint8_t index);             // a new switch in this place; 0xFF = all keys

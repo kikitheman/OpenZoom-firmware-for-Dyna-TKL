@@ -17,6 +17,7 @@
 #define ZD_BC_MIN_S (3u * 3600u) // awake, for a discharge to say something
 #define ZD_BC_MIN_RECS 20
 #define ZD_BC_MIN_MV 300 // from empty to full
+#define ZD_BC_CHARGED_MV 300 // this far above the lowest of a discharge: it was charged where the log did not see it
 
 typedef struct {
     uint16_t mv[ZD_BC_POINTS];
@@ -68,9 +69,11 @@ static inline bool zd_bc_learn(zd_bc_get_t get, const void *ctx, uint32_t count,
     bool     found = false, run = false, empty = false;
     uint32_t start = 0, end = 0;
     uint8_t  was = 0, was_pct = 0;
+    uint16_t low = 0xFFFF; // of the discharge under way
     for (uint32_t i = 0; i < count; i++) {
         zd_bl_rec_t r = get(i, ctx);
         if (r.time == 0xFFFFFFFFu) continue; // an unwritten place
+        if (r.flags == 0xFF && r.percent > 100) continue; // half written: the power went
         bool cable   = r.flags & ZD_BL_CABLE;
         bool changed = i && (was & ZD_BL_CABLE) && !cable; // written as the cable came out: its voltage is from before
         bool topped  = changed && was_pct >= ZD_BC_FULL; // the charger's last word; under load the voltage alone reads lower
@@ -81,15 +84,22 @@ static inline bool zd_bc_learn(zd_bc_get_t get, const void *ctx, uint32_t count,
             run = false;
             continue;
         }
+        if (run && r.mv && r.mv > (uint32_t)low + ZD_BC_CHARGED_MV) { // with the keyboard off, or while it did not know the time
+            if (empty) found |= zd_bc_fit(get, ctx, start, end, out);
+            run = false;
+        }
         if (!run) {
             if (!topped && (r.percent < ZD_BC_FULL || r.percent > 100) && r.mv < ZD_BC_FULL_MV) continue;
             run   = true;
             empty = false;
+            low   = 0xFFFF;
             start = changed && i + 1 < count ? i + 1 : i;
         }
         if (i > start) {
             end = i;
-            empty |= r.percent <= ZD_BC_EMPTY || (r.mv && r.mv <= ZD_BC_EMPTY_MV);
+            // never `percent`: that comes from the curve itself, and the empty point would creep up with each discharge
+            empty |= (r.flags & ZD_BL_EMPTY) || (r.mv && r.mv <= ZD_BC_EMPTY_MV);
+            if (r.mv && r.mv < low) low = r.mv;
         }
     }
     if (run && empty) found |= zd_bc_fit(get, ctx, start, end, out);
