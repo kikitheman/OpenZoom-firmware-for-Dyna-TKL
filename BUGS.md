@@ -234,8 +234,6 @@ Started at `b8be3f2`. No keyboard was connected: nothing below was tried on real
 **Found, not changed**
 - B15 (release signing): needs the owner's key.
 - Old tkinter window (not in the releases, left alone on purpose): Cancel during the USB check of a GIF does not stop the Bluetooth upload; a program added under Programs first takes the lights shown before; clearing the city during a search leaves the grey placeholder; loading a theme file does not refresh the "Also show" lists; a macro recorded on the keyboard while the Macros page is open can be overwritten by Save.
-- A picture chosen while another is being packed for the screen could mix the two (`gifbridge.py`); very short window, not reproduced.
-- Changing the theme over Bluetooth while the radio waits more than 30 s: a command runs late once more; harmless.
 
 **How deeply**
 - Read line by line: all keyboard firmware (stock and Hall Effect board; not `board.h` and `keyboard.json` in detail), the released screen firmware (not its art tables), all Python of both app windows except part of `screentheme.py` (lines 1850 to 2424), `designkit`, `designs`, `design_*`, `looks`, `scene_view`, `motion`, `themeimg` and `aclayouts`, the sensor helper, the large QML pages, the flasher, the workflows, build and release scripts, `winhid`, `kbflash`, `screenwrite`, `batprobe` and the Bluetooth tools.
@@ -243,6 +241,19 @@ Started at `b8be3f2`. No keyboard was connected: nothing below was tried on real
 - Not reached: the test images `ble_test`, `hello`, `v1`, `psram_*`, parts of `live3d`; the renderers that made the theme art (`tools/render_*`, `tools/scenes`, `tools/blackhole`, `tools/make_model.py`, guide and manual makers); the board design.
 - Run with sanitizers and random input, no errors: themes, parts, scenes, and the settings channels for advanced keys, program names, game mode, steering, SOCD, layer and program lights. The other settings channels (auto-correct, theme lights, smart keys, battery log, lamps) were read only.
 - Not run: `tests/he_test/run.py` and `tests/zoom_dyna_he/run.py`, which need a netlist made by KiCad.
+
+### Follow-up (2027-01-02)
+Fixed the two rare cases found above, both with a test: a picture chosen while another is being packed could mix into the upload
+(`gifbridge.py`, the upload now keeps the picture it started with); a Bluetooth command still waiting behind a long theme upload
+when its caller gave up ran later anyway (`ble_feed.py` `Radio._wait` drops it and says "busy").
+
+Looked at what the pass above had not, and found no further bug:
+- Random input under sanitizers: auto-correct (damaged word lists with a right checksum, random packets), theme lights and lamps
+  (`tests/fuzz/`). The smart-key and battery-log channels: bounds read again, not fuzzed.
+- App drawing code: 1500 random setups over all 26 theme designs, and 250 over the screen's own pages with odd text; `screentheme.py`
+  lines 1850 to 2424 and `themeimg.py` read. `designkit`, `designs`, `design_*`, `looks`, `scene_view` were run, not read line by line.
+- Screen test images (`ble_test`, `hello`, `v1`, `psram_*`, `ble_beacon`): they build; not read. Developer scripts: a static check
+  (pyflakes) only. The board design and the theme-art renderers' output were not reviewed.
 
 ## Phase 1: map
 
