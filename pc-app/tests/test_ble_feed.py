@@ -128,3 +128,37 @@ def test_threads_that_start_together_share_one_loop(monkeypatch):
     ts = [threading.Thread(target=lambda: radio.send(screenfeed.value_frames({0: 1}))) for _ in range(4)]
     [t.start() for t in ts], [t.join(10) for t in ts]
     assert len(made) == 1
+
+
+def test_a_command_that_never_got_its_turn_is_dropped():
+    import asyncio, threading, time
+    from openzoom_app import ble_feed, oza
+    ran = []
+
+    class Link:
+        errors = []
+
+        async def connect(self): pass
+        async def negotiate(self): pass
+        async def set_time(self, dt=None): return 0
+        async def close(self): pass
+
+    r, hold = ble_feed.Radio(Link), threading.Event()
+
+    async def long_upload(link):
+        while not hold.is_set():
+            await asyncio.sleep(0.01)
+
+    async def command(link):
+        ran.append(1)
+    first = r._submit(r._job(long_upload))
+    try:
+        r._wait(command, 0.2)
+        assert False, "no error"
+    except oza.OzaError:
+        pass
+    hold.set()
+    first.result(5)
+    time.sleep(0.2)
+    assert not ran
+    r.close()

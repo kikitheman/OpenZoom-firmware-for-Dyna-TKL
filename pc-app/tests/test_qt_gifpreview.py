@@ -52,5 +52,17 @@ def test_cancel_before_the_bluetooth_upload_has_begun(tmp_path, monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "bleak", __import__("types").SimpleNamespace(BleakClient=None))
     b.finished.connect(lambda ok, m: ended.append((ok, m)))
     b._cancel.clear()
-    b._run(G.MODES[0], 20, True)
+    b._run(b.src, G.MODES[0], 20, True)
     assert ended == [(False, "Cancelled")]
+
+
+def test_picture_chosen_while_one_is_packed(tmp_path, monkeypatch):
+    """The upload keeps the picture it was started with."""
+    from openzoom_qt import gifbridge as G
+    b, got = _bridge(tmp_path, monkeypatch), []
+    first, second = object(), object()
+    monkeypatch.setattr(G.threading, "Thread", lambda args, **kw: type("T", (), {"start": lambda s: got.extend(args)})())
+    b.src = first
+    b.upload()
+    b.src = second
+    assert got[0] is first

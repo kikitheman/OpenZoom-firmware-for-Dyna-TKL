@@ -188,7 +188,7 @@ class GifBridge(QObject):
         self._busy = True
         self._cancel = threading.Event()
         self.busyChanged.emit()
-        threading.Thread(target=self._run, args=(self._mode, self._speed, self._compression == COMPRESSION[0]), daemon=True,
+        threading.Thread(target=self._run, args=(self.src, self._mode, self._speed, self._compression == COMPRESSION[0]), daemon=True,
                          name="oz-qt-gif").start()
 
     @Slot()
@@ -214,13 +214,13 @@ class GifBridge(QObject):
             finally:
                 hid_guard.close_transport(t)
 
-    def _usb_upload(self, mode, fit):
+    def _usb_upload(self, src, mode, fit):
         if not self._with_screen(lambda link: True):
             return False
         self.status.emit("OpenZoom screen firmware found (USB). Compressing frames")
-        frames, delays = self.src.all_frames_for(mode), self.src.all_delays_ms()
+        frames, delays = src.all_frames_for(mode), src.all_delays_ms()
         img, how = oza.build_fit(frames, delays, log=self._log) if fit else (oza.build(frames, delays), "lossless")
-        self.status.emit("Writing %d frame(s), %d KB compressed, %s" % (len(self.src.keep), len(img) // 1024, how))
+        self.status.emit("Writing %d frame(s), %d KB compressed, %s" % (len(src.keep), len(img) // 1024, how))
 
         def job(link):
             oza.upload(link, img, lambda f: self.progressChanged.emit(f), self._cancel, self._log)
@@ -237,20 +237,20 @@ class GifBridge(QObject):
     def logText(self):
         return "\n".join(self._log_lines)
 
-    def _run(self, mode, speed, fit):
+    def _run(self, src, mode, speed, fit):     # src: the picture chosen now; another one may be loaded while this works
         self._log_lines = []
         self.logChanged.emit()
         ok, msg = True, "Uploaded"
         try:
             try:
-                done = self._usb_upload(mode, fit)
+                done = self._usb_upload(src, mode, fit)
             except oza.Cancelled as e:
                 raise Cancelled(str(e))
             except oza.OzaError as e:
                 raise UploadError(str(e))
             if not done:
                 self.status.emit("Uploading over Bluetooth")
-                blob = P.build_image_blob([to_rgb565(f) for f in self.src.frames_for(mode)], P.speed_to_delay(speed), 2)
+                blob = P.build_image_blob([to_rgb565(f) for f in src.frames_for(mode)], P.speed_to_delay(speed), 2)
                 self._uploader = Uploader(self._log, lambda f: self.progressChanged.emit(f))
                 if self._cancel.is_set():            # pressed while the cable was tried or the frames were made
                     self._uploader.cancel()

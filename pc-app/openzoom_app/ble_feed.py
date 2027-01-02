@@ -135,6 +135,22 @@ class Radio:
                 await self._drop()
                 raise oza.OzaError("Bluetooth: %s" % (str(e) or type(e).__name__))
 
+    def _wait(self, job, timeout=30):
+        """Runs job(link) and waits for it. One that has not had its turn by then (a theme upload holds the link) is dropped: left in
+        the queue it would run later, after its caller had given up or sent it again."""
+        started = threading.Event()
+
+        async def run(link):
+            started.set()
+            return await job(link)
+        future = self._submit(self._job(run))
+        try:
+            return future.result(timeout)
+        except concurrent.futures.TimeoutError:
+            if not started.is_set():
+                future.cancel()
+            raise oza.OzaError("Bluetooth: busy, try again")
+
     async def _frames(self, link, frames):
         if time.monotonic() - self._refreshed > REFRESH_S:
             self._refreshed = time.monotonic()
@@ -157,7 +173,7 @@ class Radio:
         async def job(link):
             if await link.set_time(dt):
                 raise oza.OzaError("The screen refused the time.")
-        self._submit(self._job(job)).result(30)
+        self._wait(job)
 
     def send_weather(self, city: str):
         """The weather for `city` to the screen now (no cable: the cable's weather report goes through the keyboard)."""
@@ -168,7 +184,7 @@ class Radio:
         self.send(frames + [screenfeed.string_frame(T.STR_WEATHER, screenextras.screen_text(w["name"]))])
 
     def send(self, frames):
-        self._submit(self._job(lambda link: self._frames(link, frames))).result(30)
+        self._wait(lambda link: self._frames(link, frames))
 
     def stream(self, frame: bytes):
         """The spectrum: not waited for. A frame is dropped while the one before it is still on its way."""
@@ -186,7 +202,7 @@ class Radio:
 
     def call(self, cmd: int, payload: bytes, timeout: float = 3.0):
         """One command and its answer -> (status, data)."""
-        return self._submit(self._job(lambda link: link.request(cmd, payload, timeout=timeout))).result(30)
+        return self._wait(lambda link: link.request(cmd, payload, timeout=timeout))
 
     def upload_theme(self, image: bytes, progress=None):
         self._submit(self._job(lambda link: link.upload_theme(image, progress))).result(300 + len(image) // 1500)     # about 4 to 7 KB/s
