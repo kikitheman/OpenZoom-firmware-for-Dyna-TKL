@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from openzoom_app import oza, spectrum as S, weather
+from openzoom_app import oza, spectrum as S
 
 SR = 48000
 
@@ -281,23 +281,6 @@ def test_spectrum_leaves_the_keyboard_alone_during_an_upload():
         s.send(S.spectrum_frame([0] * S.BANDS))
         assert s.t is None and not dev.open
     assert not oza.UPLOAD_ACTIVE.is_set() and not weather._send_lock.locked()
-
-
-def test_theme_upload_keeps_the_link_to_itself(monkeypatch):
-    from types import SimpleNamespace
-    from openzoom_app import oza, theme_tab, weather
-    seen = []
-
-    class Tab:
-        _busy, feeder, send_btn = False, None, SimpleNamespace(config=lambda **k: None, begin=lambda: None, progress=lambda f: None, finish=lambda *a: None)
-        set_status = after = lambda *a: None
-
-        def _open(self):
-            seen.append((oza.UPLOAD_ACTIVE.is_set(), weather._send_lock.locked()))
-            return SimpleNamespace(close=lambda: None), "link"
-    monkeypatch.setattr(theme_tab.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
-    theme_tab.ThemeTab._work(Tab(), lambda link: seen.append((oza.UPLOAD_ACTIVE.is_set(), weather._send_lock.locked())), "", "")
-    assert seen == [(True, True)] * 2 and not weather._send_lock.locked()
 
 
 def test_an_upload_overtakes_a_cover_being_sent():

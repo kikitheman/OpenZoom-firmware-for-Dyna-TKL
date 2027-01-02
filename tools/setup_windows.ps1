@@ -9,7 +9,7 @@ $ErrorActionPreference = "Continue"
 $QmkRepo   = "https://github.com/qmk-arterytek/qmk_firmware.git"   # same pin as .github/workflows/firmware-build.yml
 $QmkCommit = "12c465554b23b20440a55d2932abe67720e6f4fc"
 $QmkDir    = "C:\qmk_work\qmk_firmware"
-$Packages  = "bleak psutil pillow darkdetect tkinterdnd2 pytest sounddevice pyinstaller reportlab pymupdf"
+$Packages  = "bleak psutil pillow darkdetect pytest sounddevice pyinstaller reportlab pymupdf"
 
 function Have($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 function Step($t) { Write-Host "`n== $t" -ForegroundColor Cyan }

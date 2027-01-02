@@ -12,11 +12,9 @@ Mark each item `[x] pass` or `[x] fail` and write what you saw in the Notes line
 - Windows PC, keyboard on its USB cable, screen module attached (top half on).
 - From source: in `pc-app`, `pip install -r requirements-qt.txt`, then `python -m openzoom_qt`.
   Packaged: run `OpenZoomQt.exe` from the build folder (no install; about 186 MB folder).
-- Close the classic app first (both would fight over the keyboard's USB link).
+- Close any other OpenZoom app first (two would fight over the keyboard's USB link).
 - Have a recovery path ready before Tier 3: the release zip with the flasher (`Flash_OpenZoom.bat`, [flashing.md](flashing.md)),
   a settings backup file, and for the screen the notes in [screen-update.md](screen-update.md).
-- **Back to the classic app:** close the Qt window (tray icon > Quit, or the window close button if close-to-tray is off), then
-  double-click `run_openzoom.bat` in `pc-app`. Nothing the Qt app stores blocks the classic one: both read the same settings.
 
 ## Tier 0: look only (no keyboard needed, unplug it or leave it unconnected)
 

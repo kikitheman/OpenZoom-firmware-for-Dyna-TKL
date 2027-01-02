@@ -120,7 +120,9 @@ class FakeVia:
     def smart_get(self): return dict(self.__dict__.setdefault("_smart", {"health": 3, "retro_s": 0, "retro_slot": 15, "cat": 0, "tap": 1})) if self.new else None
     def smart_set(self, d): self._smart = dict(d); self.log.append(("smart", dict(d)))
     def health_read(self): return dict(self.health)
-    def health_reset(self, r=None, c=None): self.log.append(("healthreset", r, c))
+    def health_reset(self, r=None, c=None):
+        self.health = {k: v for k, v in self.health.items() if r is not None and k != (r, c)}      # as the keyboard: a read after it no longer has them
+        self.log.append(("healthreset", r, c))
     def cat_state(self): return self.cat, False
     def cat_lock(self, on): self.cat = on; self.log.append(("lock", on))
     def taphold_read(self): return [dict(t) for t in self.taps]

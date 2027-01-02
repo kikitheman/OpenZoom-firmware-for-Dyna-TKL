@@ -11,12 +11,11 @@ the hidraw read/write path, the screen uploader (Bluetooth) and the GUI still ne
 
 ## Install (Debian/Ubuntu example)
 ```sh
-sudo apt install python3 python3-venv python3-tk bluez fonts-dejavu
+sudo apt install python3 python3-venv bluez fonts-dejavu
 python3 -m venv .venv
-.venv/bin/pip install -r pc-app/requirements.txt
-.venv/bin/python pc-app/run_openzoom.pyw
+.venv/bin/pip install -r pc-app/requirements-qt.txt
+cd pc-app && ../.venv/bin/python -m openzoom_qt
 ```
-Fedora: `python3-tkinter`; Arch: `tk`.
 
 ## Permission to talk to the keyboard
 Normal users cannot open `/dev/hidraw*`. Create `/etc/udev/rules.d/99-openzoom.rules`:
@@ -34,4 +33,3 @@ then `sudo udevadm control --reload && sudo udevadm trigger` and replug the keyb
 ## Known gaps
 - No packaged binary yet (PyInstaller on Linux is untested). Run from source.
 - macOS is not supported (the USB backend returns "not supported").
-- Drag and drop needs `tkinterdnd2`; if it fails to load, use the file button.

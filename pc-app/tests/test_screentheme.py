@@ -199,38 +199,6 @@ def test_theme_upload_needs_screen_firmware_v5():
     assert bytes(dev.flash[:8]) == b"\xff" * 8                # nothing was written
 
 
-def test_theme_tab_builds_and_sends(tmp_path, monkeypatch):
-    import tkinter as tk
-    from test_oza import FakeKeyboardScreen
-    from openzoom_app import settings, theme_tab
-    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "s.json"))
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
-    dev, status = FakeKeyboardScreen(), []
-    dev.close = lambda: None
-    try:
-        tab = theme_tab.ThemeTab(root, lambda *a: status.append(a), find_path=lambda: "x", make_transport=lambda p: dev)
-        tab.preset.set("Terminal")
-        tab._apply_preset()
-        root.update()
-        tab._refresh_now()
-        assert tab._img and tab._img[:4] == b"OZT1"
-        tab.send()
-        for _ in range(200):
-            root.update()
-            if status and status[-1][0] in ("Done", "Error"):
-                break
-            import time
-            time.sleep(0.02)
-        assert status[-1][0] == "Done", status
-        assert bytes(dev.theme_flash[:len(tab._img)]) == tab._img
-        assert settings.load()["screen_theme"]["clock"] == T.PRESETS["Terminal"]["clock"]
-    finally:
-        root.destroy()
-
-
 def test_iso_week_matches_the_calendar():
     import datetime
     d = datetime.date(2000, 1, 1)
@@ -552,34 +520,6 @@ def test_song_name_rows():
     assert not any(w.slot == T.SLOTS["media_left"] for w in T.now_playing_widgets({}, "A", "B") if w.type == T.T_VALUE)
 
 
-def test_unticked_pages_leave_the_screen_and_the_preview(tmp_path, monkeypatch):
-    import tkinter as tk
-    from openzoom_app import extras_card, settings, spectrum_card, theme_tab
-    monkeypatch.setattr(settings, "path", lambda: str(tmp_path / "s.json"))
-    sent = []
-    monkeypatch.setattr(extras_card, "send", lambda tab, frames: sent.extend(frames))
-    monkeypatch.setattr(theme_tab.ThemeTab, "_feed_toggled", lambda self: None)
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
-    try:
-        tab = theme_tab.ThemeTab(root, lambda *a: None)
-        for key in ("bp_timer", "bp_pet"):
-            tab.v[key].set(False)
-        extras_card._pages(tab)
-        tab._refresh_now()
-        names = tab.page_cb.cget("values")
-        assert "Timer" not in names and "Typing pet" not in names and "Now playing" in names
-        assert sent[-1][5] == 0x0F                              # mask: system, weather, notifications, now playing
-        tab.page_v.set("Now playing")
-        tab._refresh_now()
-        assert tab._img
-        assert settings.load()["screen_theme"]["bp_pet"] is False
-    finally:
-        root.destroy()
-
-
 @pytest.mark.parametrize("show", [0, 1, 2])
 def test_notifications_page_from_the_pc(c_renderer, tmp_path, show):
     long = ("A Very Long Application Name", "Someone With A Very Long Name Indeed", "word " * 60)
@@ -612,12 +552,6 @@ def test_now_playing_colours_reach_their_parts():
     assert {w.slot: w.fg for w in ws if w.type == T.T_VALUE} == {T.SLOTS["media_pos"]: h("#0000ff"), T.SLOTS["media_left"]: h("#ff00ff")}
 
 
-def test_now_playing_colour_sets_are_complete():
-    from openzoom_app import nowplaying_card as C
-    assert all(len(c) == len(C.COLOURS) for c in C.SETS.values())
-    assert C.set_name(T.DEFAULT_OPTIONS) == "Classic" and C.set_name({**T.DEFAULT_OPTIONS, "np_c1": "#123456"}) == "Custom"
-
-
 def test_the_firmware_has_the_same_letters_and_all_of_ascii():
     """Both copies of the built-in font; a message may hold any printable character."""
     import ast
@@ -627,46 +561,6 @@ def test_the_firmware_has_the_same_letters_and_all_of_ascii():
     rows = [tuple(int(v, 16) for v in r.split(",")) for r in re.findall(r"^    \{([^}]*)\},", head, re.M)]
     assert len(rows) == len(chars) and {c: tuple(r) for c, r in T._GLYPHS.items()} == dict(zip(chars, rows))
     assert {chr(c) for c in range(32, 127)} - {chr(c) for c in range(97, 123)} | {T.DEGREE} == set(chars)
-
-
-def test_theme_tab_notifications_and_colour_controls(tmp_path, monkeypatch):
-    tk = pytest.importorskip("tkinter")
-    from tkinter import ttk
-    from openzoom_app import nowplaying_card as C, settings, theme_tab
-    monkeypatch.setattr(settings, "load", lambda: {"screen_theme": {**T.DEFAULT_OPTIONS, "live_feed": False}})
-    monkeypatch.setattr(settings, "update", lambda *a, **k: None)
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
-    root.withdraw()
-    try:
-        tab = theme_tab.ThemeTab(root, lambda *a: None)
-
-        def boxes(w):
-            for ch in w.winfo_children():
-                if isinstance(ch, ttk.Combobox):
-                    yield ch
-                yield from boxes(ch)
-
-        def choose(value):
-            for box in (b for b in boxes(tab) if value in b.cget("values")):
-                if "Fire" in box.cget("values") and "Mint" in box.cget("values") and box.cget("width") != 20:
-                    continue                                    # the spectrum card has sets with the same names
-                box.set(value)
-                box.event_generate("<<ComboboxSelected>>")
-                root.update()
-        choose("App, sender and message")
-        assert tab.o["nt_show"] == T.NOTIF_MESSAGE and tab.page_v.get() == "Notifications"
-        tab._refresh_now()
-        choose("Fire")
-        assert tuple(tab.o[k] for k, _ in C.COLOURS) == C.SETS["Fire"] and tab.page_v.get() == "Now playing"
-        tab._refresh_now()
-        tab.preset.set("Terminal")
-        tab._apply_preset()                                     # a look of the theme leaves these pages alone
-        assert tab.o["np_c1"] == C.SETS["Fire"][0] and tab.o["nt_show"] == T.NOTIF_MESSAGE
-    finally:
-        root.destroy()
 
 
 ALL_SPOTS = {"spot_top": "CPU temperature", "spot_mid": "Weather temperature", "spot_low": "Notifications"}

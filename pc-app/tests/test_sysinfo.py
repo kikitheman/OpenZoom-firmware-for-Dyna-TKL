@@ -1,6 +1,5 @@
 import os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import pytest
 from collections import namedtuple
 from openzoom_app import sysinfo as S, weather as W, settings
 
@@ -128,7 +127,6 @@ def test_settings_defaults():
 
 
 # ---- the card in the Weather tab, with a fake sensor layer and a fake USB sender
-tk = pytest.importorskip("tkinter")
 
 
 def _pump(root, cond, secs=6.0):
@@ -139,45 +137,6 @@ def _pump(root, cond, secs=6.0):
             return True
         time.sleep(0.01)
     return False
-
-
-@pytest.fixture
-def mon_tab(tmp_path, monkeypatch):
-    monkeypatch.setenv("APPDATA", str(tmp_path))
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
-    from openzoom_app import theme, weather_tab as WT
-    theme.apply(root, "dark")
-    settings.update(sysinfo_interval_s=1, time_autosync=False)
-    sent = []
-    mon = S.Monitor(FakeSources(rows=ROWS, smi="62\n", net=[(0.0, 0, 0), (1.0, 100000, 100000), (2.0, 300000, 300000)]))
-    t = WT.WeatherTab(root, lambda s, d="": None, sender=sent.append, monitor=mon)
-    t.pack()
-    yield root, t, sent
-    root.destroy()
-
-
-def test_tab_sends_system_info_by_default(mon_tab):
-    root, t, sent = mon_tab
-    assert t.mon_on.get() is True                      # default on
-    assert _pump(root, lambda: len(sent) >= 2)
-    r = sent[1]
-    assert r[8:10] == bytes([0xA5, 0xFF])
-    assert r[12:23] == bytes([0, 0, 58, 0, 62, 0, 0, 0x04, 0x9C, 0, 10])  # cpu 58, gpu 62, fan 1180, net 100000 B/s / 10000
-    assert "CPU temperature: 58" in t.mon_info.get() and "Sent to the keyboard" in t.mon_info.get()
-
-
-def test_tab_toggle_off_stops_sending(mon_tab):
-    root, t, sent = mon_tab
-    assert _pump(root, lambda: len(sent) >= 1)
-    t.mon_on.set(False)
-    t._mon_toggled()
-    assert settings.get("sysinfo_enabled") is False
-    n = len(sent)
-    _pump(root, lambda: False, secs=2.5)
-    assert len(sent) == n and t.mon_info.get() == "Off."
 
 
 def test_parse_gpu_adapters():

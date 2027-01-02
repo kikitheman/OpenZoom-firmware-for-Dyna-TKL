@@ -21,20 +21,9 @@ Use the zip of a release: unzip the whole folder and start `OpenZoomTKLToolbox.e
 `python -m pip install -r requirements-qt.txt`, then `python -m openzoom_qt`. `bash tools/make_pcapp_package.sh <tag>` builds the zip
 (PyInstaller, `tools/OpenZoomToolbox.spec`).
 
-The older tkinter window (`python -m openzoom_app`, `run_openzoom.bat`) is deprecated and not part of releases; parts of the text below
-still describe it.
-
 Close the phone app first. Select a file, choose Fill (crop) / Fit (black bars) /
 Stretch, check the animated preview (exactly what is uploaded), then Upload to keyboard.
 Cancel stops between writes.
-
-## Look and feel
-Theme: ttk `clam` with our own dark/light colours (`theme.py`); follows Windows light/dark via darkdetect;
-DPI-aware, pixel-sized fonts. sv-ttk was dropped: its image-based widgets cost 60-170 ms per widget per
-resize step (measured ~500 ms per step for this window); now ~17-30 ms per step. While the window is being
-resized the notebook is swapped for an empty frame (every Tk widget is a Windows child window) and restored
-~120 ms after the last size change; the keyboard drawing and GIF preview are redrawn once after resizing.
-Drag-and-drop of an image onto the window uses tkinterdnd2 (optional).
 
 ## OpenZoom screen firmware (USB upload, no frame limit)
 If the screen runs the OpenZoom screen firmware (it answers the info query with "OZSCR"), Upload to keyboard goes over
@@ -51,7 +40,7 @@ Only slot 2 is used. A Slot 1 experiment (swapping table ids 3/4 in the blob) wi
 `docs/investigation-gif-slots.md`; the code stays in `protocol.build_image_blob(slot=...)` for a future
 two-GIF package but is not shown in the UI.
 
-## Keyboard tab (USB cable only)
+## Keys and lights (USB cable only)
 Native replacement for the web configurator, using the open VIA protocol (HID 0xFF60/0x61, 32-byte
 reports) with the OpenZoom firmware as reference. Pages: Keymap (a vector-drawn TKL: click a key,
 click a code in the categorised palette; each click is written to the keyboard at once and shown as
@@ -76,21 +65,21 @@ Verified against the firmware source and a read-only query of a real keyboard. O
 The effect list is derived from the firmware's enabled effects. Stray 0x1C screen reports on the same HID interface
 are skipped while waiting for a VIA reply.
 
-The Lighting page has two sub-pages. **Per-key colours** (`perkey_tab.py`, raw HID 0x2A) writes colours to the real LEDs;
+**Per-key colours** (`perkey.py`, raw HID 0x2A) writes colours to the real LEDs;
 if the keyboard is not running the per-key effect, writing colours switches it to that effect automatically
 (the "Use per-key effect on keyboard" button does the same by hand).
 
 Owner write tests still open: change brightness and Save, unplug/replug; set debounce mode/ms and Apply;
 set USB rate 2000 Hz, replug, check the rate; Reset keymap.
 
-## Theme tab (status page look)
+## Screen theme (status page look)
 
 Colours, 12/24-hour clock, seconds, which items show (connection, battery, layer, system, Caps Lock, date, weekday), an own
 text, the page after power-up, presets, and fonts: any font installed on the PC (or a font file you pick) becomes a bitmap
 font on the screen. The preview shows what the screen will draw; "Send theme to screen" uploads it over the USB cable
 (screen firmware v5 or later), "Back to default" removes it. Details: [../docs/screen-themes.md](../docs/screen-themes.md).
 
-## Screen tab (weather, time, system monitor)
+## Weather, time and system monitor
 Looks up a city (Open-Meteo geocoding + forecast, no key; only the city name goes to the geocoder, the forecast
 request carries the resulting coordinates) and sends the screen's weather frame over USB:
 screen cmd `0xFE`, payload `00 | icon | current | max | min` (temps = |degC| x 10 big-endian, bit 15 = negative),
@@ -142,23 +131,11 @@ Covers blob building, packet framing, xor, RGB565, frame sampling, crop, VIA, la
 sensor helper client, tray, preferences and the Linux hidraw lookup (fake sysfs data).
 
 ## Layout
-- `openzoom_app/protocol.py` pure protocol helpers
-- `openzoom_app/imaging.py` image loading, sampling, crop
-- `openzoom_app/ble.py` bleak transport + upload flow
-- `openzoom_app/gui.py` tkinter GUI
-- `openzoom_app/keyboard_tab.py`, `perkey_tab.py`, `weather_tab.py`, `settings_tab.py` the pages; `via.py` VIA protocol; `perkey.py` per-key client
+- `openzoom_qt/` the window (Qt Quick; pages in `openzoom_qt/qml`), see [docs/gpu-ui.md](../docs/gpu-ui.md)
+- `openzoom_app/protocol.py` pure protocol helpers; `imaging.py` image loading, sampling, crop; `ble.py` upload over Bluetooth
+- `openzoom_app/via.py` VIA protocol; `perkey.py` per-key client
 - `openzoom_app/hid_win.py` / `hid_linux.py` raw-HID transports (`hid.py` picks one); `sysinfo.py`, `hwsensors.py`, `weather.py` data for the screen
-- `openzoom_app/tray.py` tray icon, single instance, Start with Windows; `settings.py` preferences
-
-## Settings tab, auto-connect, resizing
-Settings (saved in `%APPDATA%\OpenZoom\settings.json`): UI scale 75-200 %, font size, theme dark/light/system (these three
-apply after a restart; the tab offers "Restart now"), open on last tab, remember window size/position, auto-connect,
-default GIF speed (start-up speed; 0 = last used), weather refresh interval and C/F units (display only; the keyboard
-always gets Celsius), Reset to defaults, About (licence GPL-3.0-or-later).
-Auto-connect: a background thread checks for the keyboard's raw-HID interface every 2 s; the Keyboard tab connects when
-it appears (USB reads are overlapped I/O with a timeout, no thread per exchange) and drops the connection when the cable is pulled. Switch it off in
-Settings to use only the Connect / refresh button.
-All tabs resize with the window (grid weights; the colour wheel and keyboard drawing re-render once after a resize).
+- `openzoom_app/tray.py` tray icon, single instance, Start with Windows; `settings.py` preferences (`%APPDATA%\OpenZoom\settings.json`)
 
 ## Always-on use (Windows)
 The app puts an icon in the notification area (tray). Closing the window hides it there and the app keeps

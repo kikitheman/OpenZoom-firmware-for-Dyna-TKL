@@ -10,6 +10,9 @@ Test status tags (from [docs/testing.md](docs/testing.md)):
 
 ## Unreleased
 
+### Removed
+- **App:** the old tkinter window (`python -m openzoom_app`, `run_openzoom.bat`), which no release shipped. Start the app from source with `python -m openzoom_qt`.
+
 ### Changed
 - **Keyboard:** the battery level is steadier (never up on battery, never down on the cable), comes from the voltage and a usual Li-ion curve, and can be calibrated to your battery by one full discharge; the app's Battery page says when it is. [built; not tried on a keyboard]
 - **App (Windows):** resting the pointer on the tray icon shows the keyboard's own battery level. [built; not tried on Windows]

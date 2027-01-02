@@ -1,6 +1,5 @@
 import datetime, os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import pytest
 from openzoom_app import screentime as T, weather as W, settings
 
 
@@ -31,7 +30,6 @@ def test_time_report_sunday_and_year_edges():
 
 
 # ---- Weather tab flow with a fake HTTP layer and a fake USB sender
-tk = pytest.importorskip("tkinter")
 
 
 def _pump(root, cond, secs=5.0):
@@ -44,101 +42,8 @@ def _pump(root, cond, secs=5.0):
     return False
 
 
-@pytest.fixture
-def tab(tmp_path, monkeypatch):
-    monkeypatch.setenv("APPDATA", str(tmp_path))
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
-    from openzoom_app import theme, weather_tab as WT
-    settings.update(sysinfo_enabled=False)  # the system monitor has its own tests (test_sysinfo.py)
-    theme.apply(root, "dark")
-    monkeypatch.setattr(WT, "DEBOUNCE_MS", 60)
-    urls, sent = [], []
-
-    def fetch(url):
-        urls.append(url)
-        if "geocoding" in url:
-            name = "Alpha" if "name=Alpha" in url else "Beta"
-            return {"results": [{"name": name, "country": "Land", "latitude": 1.5, "longitude": 2.5}]}
-        return {"current": {"temperature_2m": 12.3, "weather_code": 61, "is_day": 1},
-                "daily": {"temperature_2m_max": [14.0], "temperature_2m_min": [9.5]}}
-    status = []
-    t = WT.WeatherTab(root, lambda s, d="": status.append((s, d)), fetch=fetch, sender=sent.append,
-                      now=lambda: datetime.datetime(2026, 10, 19, 12, 30, 45))
-    t.pack()
-    yield root, t, urls, sent, status
-    root.destroy()
-
-
 def geo_calls(urls):
     return [u for u in urls if "geocoding" in u]
-
-
-def test_no_dry_run_widget(tab):
-    root, t, *_ = tab
-    assert not hasattr(t, "dry")
-
-
-def test_lookup_starts_by_itself_after_typing(tab):
-    root, t, urls, sent, _ = tab
-    for ch in "Alpha":
-        t.city.set(t.city.get() + ch)  # typing: only the last pause triggers one lookup
-    assert not urls
-    assert _pump(root, lambda: t.data is not None)
-    assert len(geo_calls(urls)) == 1 and "Alpha" in t.summary.get() and not sent
-
-
-def test_lookup_error_is_inline(tab):
-    root, t, urls, sent, _ = tab
-    t.fetch = lambda u: {"results": []}
-    t.city.set("Nowhere")
-    assert _pump(root, lambda: "not found" in t.summary.get().lower())
-
-
-def test_send_uses_cached_result_when_fresh(tab):
-    root, t, urls, sent, status = tab
-    t.city.set("Alpha")
-    assert _pump(root, lambda: t.data is not None)
-    n = len(geo_calls(urls))
-    t.send()
-    assert _pump(root, lambda: len(sent) == 1)
-    assert len(geo_calls(urls)) == n and sent[0][0] == 0x1C and sent[0][9] == 0xFE
-
-
-def test_send_looks_up_first_when_city_changed_or_stale(tab):
-    root, t, urls, sent, _ = tab
-    t.city.set("Alpha")
-    assert _pump(root, lambda: t.data is not None)
-    t.city.set("Beta")       # typed, then Send clicked before the debounce fires: one click does both
-    t.send()
-    assert _pump(root, lambda: len(sent) == 1)
-    assert t.data_city == "Beta" and len(geo_calls(urls)) == 2
-    t.data_time -= 3600      # older than a few minutes: looked up again
-    t.send()
-    assert _pump(root, lambda: len(sent) == 2)
-    assert len(geo_calls(urls)) == 3
-
-
-def test_send_failure_shown_inline(tab):
-    root, t, urls, sent, status = tab
-
-    def bad(rep):
-        raise W.WeatherError("Keyboard not found.")
-    t.sender = bad
-    t.city.set("Alpha")
-    assert _pump(root, lambda: t.data is not None)
-    t.send()
-    assert _pump(root, lambda: "Not sent" in t.summary.get())
-
-
-def test_sync_time_sends_local_time_frame_and_shows_last_sync(tab):
-    root, t, urls, sent, status = tab
-    t.sync_time()
-    assert _pump(root, lambda: len(sent) == 1)
-    assert sent[0] == T.time_report(datetime.datetime(2026, 10, 19, 12, 30, 45))
-    assert _pump(root, lambda: "Last sync: 2026-10-19 12:30:45" in t.time_info.get())
 
 
 def test_time_settings_defaults_and_persist(tmp_path, monkeypatch):

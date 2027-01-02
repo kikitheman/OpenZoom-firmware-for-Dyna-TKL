@@ -59,7 +59,7 @@ helper is missing from this build").
 - Scaling at 125-200 % Windows display scaling, light mode, and the typeface setting in QML.
 - Packaging: trimming the folder, a clean-PC run, antivirus behaviour, and the release workflow / flasher zip.
 
-## Migration plan (each step ships on its own, the tkinter app stays the default until the last one)
+## Migration plan (done; the tkinter app has since been removed)
 
 1. Done: Settings, Screen (without monitor), Theme (core), GIF upload.
 2. Keyboard connection layer as a `QObject` model (replaces `keyboard_tab.py` state): keymap, layers, lighting, macros, SOCD, per-layer

@@ -233,7 +233,7 @@ Started at `b8be3f2`. No keyboard was connected: nothing below was tried on real
 
 **Found, not changed**
 - B15 (release signing): needs the owner's key.
-- Old tkinter window (not in the releases, left alone on purpose): Cancel during the USB check of a GIF does not stop the Bluetooth upload; a program added under Programs first takes the lights shown before; clearing the city during a search leaves the grey placeholder; loading a theme file does not refresh the "Also show" lists; a macro recorded on the keyboard while the Macros page is open can be overwritten by Save.
+- The old tkinter window and its faults: removed on 2027-01-02.
 
 **How deeply**
 - Read line by line: all keyboard firmware (stock and Hall Effect board; not `board.h` and `keyboard.json` in detail), the released screen firmware (not its art tables), all Python of both app windows except part of `screentheme.py` (lines 1850 to 2424), `designkit`, `designs`, `design_*`, `looks`, `scene_view`, `motion`, `themeimg` and `aclayouts`, the sensor helper, the large QML pages, the flasher, the workflows, build and release scripts, `winhid`, `kbflash`, `screenwrite`, `batprobe` and the Bluetooth tools.

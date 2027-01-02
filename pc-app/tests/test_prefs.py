@@ -1,7 +1,7 @@
-import os, sys, time
+import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pytest
-from openzoom_app import settings as S, autoconnect as A, theme as T
+from openzoom_app import settings as S
 
 
 @pytest.fixture(autouse=True)
@@ -36,63 +36,3 @@ def test_geometry_fit():
 
 def test_units():
     assert S.fmt_temp(0, "C") == "0.0 C" and S.fmt_temp(100, "F") == "212.0 F" and S.fmt_temp(-40, "F") == "-40.0 F"
-
-
-def test_font_scaling():
-    T._fs, T._scale = 13, 100
-    plain, bold = ("Segoe UI", "Segoe UI Semibold") if os.name == "nt" else ("DejaVu Sans", "DejaVu Sans Bold")
-    assert T.font(13) == (plain, -13) and T.font(17, True) == (bold, -17)
-    T._fs, T._scale = 13, 150
-    assert T.font(13) == (plain, -20)
-    T._fs, T._scale = 16, 100
-    assert T.font(13)[1] == -16
-    T._fs, T._scale = 13, 100
-
-
-def test_resolve_mode():
-    assert T.resolve_mode("dark") == "dark" and T.resolve_mode("light") == "light"
-    assert T.resolve_mode("system") in ("dark", "light")
-
-
-def test_next_action():
-    na = A.next_action
-    assert na(True, True, False, False) == "connect"
-    assert na(False, True, False, False) is None           # auto-connect off: manual button only
-    assert na(True, False, True, False) == "disconnect"    # unplugged
-    assert na(False, False, True, False) == "disconnect"
-    assert na(True, True, True, False) is None
-    assert na(True, True, False, True) is None             # busy connecting
-
-
-def test_watcher_follows_probe():
-    state = {"v": False}
-    w = A.Watcher(lambda: state["v"], interval=0.01)
-    w.start()
-    try:
-        time.sleep(0.05)
-        assert not w.present
-        state["v"] = True
-        for _ in range(100):
-            if w.present:
-                break
-            time.sleep(0.01)
-        assert w.present and w.running
-        state["v"] = False
-        for _ in range(100):
-            if not w.present:
-                break
-            time.sleep(0.01)
-        assert not w.present
-    finally:
-        w.stop()
-    assert not w.running
-
-
-def test_watcher_survives_probe_errors():
-    def boom():
-        raise OSError("x")
-    w = A.Watcher(boom, interval=0.01)
-    w.start()
-    time.sleep(0.05)
-    assert w.running and not w.present
-    w.stop()

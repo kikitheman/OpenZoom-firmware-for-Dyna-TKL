@@ -1,4 +1,4 @@
-# Only for the GPU-drawn interface preview (python -m openzoom_qt). The tkinter app does not need it.
+# What the app needs (python -m openzoom_qt).
 PySide6-Essentials>=6.8
 pillow>=10.0
 psutil>=5.9
